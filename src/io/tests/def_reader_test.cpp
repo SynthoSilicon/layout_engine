@@ -790,8 +790,11 @@ namespace le
     TEST(DEFReaderComponentPlacements, ReadsOnlyComponentsRescaled)
     {
         DEFReader reader;
-        std::vector<DefComponentPlacement> placements;
-        ASSERT_EQ(reader.read_component_placements(std::string(IO_TEST_FIXTURES_DIR) + "/component_placements.def", 1000.0, placements), 0);
+        DefComponentPlacements read;
+        ASSERT_EQ(reader.read_component_placements(std::string(IO_TEST_FIXTURES_DIR) + "/component_placements.def", 1000.0, read), 0);
+        EXPECT_EQ(read.design, "top");
+        EXPECT_TRUE(read.invalid.empty());
+        const std::vector<DefComponentPlacement> &placements = read.components;
         ASSERT_EQ(placements.size(), 3u);
 
         EXPECT_EQ(placements[0].name, "a");
@@ -827,7 +830,7 @@ namespace le
                                "REGIONS 1 ;\n- r1 ( 0 0 ) ( 10 10 ) ;\nEND REGIONS\nEND DESIGN\n";
 
         DEFReader reader;
-        std::vector<DefComponentPlacement> placements;
+        DefComponentPlacements placements;
         ASSERT_EQ(reader.read_component_placements(path.string(), 1000.0, placements), 0);
         ASSERT_EQ(reader.read_def(path.string(), root, "lib"), 0);
         const DesignId top = find_design_by_name(root, "top");
@@ -837,26 +840,39 @@ namespace le
         const size_t designs = root.get_design_ids().size();
         ASSERT_EQ(reader.read_component_placements(path.string(), 1000.0, placements), 0);
         EXPECT_EQ(root.get_design_ids().size(), designs);
-        EXPECT_EQ(placements.size(), 1u);
+        EXPECT_EQ(placements.components.size(), 1u);
         std::filesystem::remove_all(path.parent_path());
     }
 
     TEST(DEFReaderComponentPlacements, UnknownTechnologyUnitsKeepTheFileValues)
     {
         DEFReader reader;
-        std::vector<DefComponentPlacement> placements;
+        DefComponentPlacements placements;
         ASSERT_EQ(reader.read_component_placements(std::string(IO_TEST_FIXTURES_DIR) + "/component_placements.def", 0, placements), 0);
-        ASSERT_FALSE(placements.empty());
-        ASSERT_TRUE(placements[0].location);
-        EXPECT_EQ(placements[0].location->x, 2000);
+        ASSERT_FALSE(placements.components.empty());
+        ASSERT_TRUE(placements.components[0].location);
+        EXPECT_EQ(placements.components[0].location->x, 2000);
     }
 
     TEST(DEFReaderComponentPlacements, AMissingFileIsAnError)
     {
         DEFReader reader;
-        std::vector<DefComponentPlacement> placements;
+        DefComponentPlacements placements;
         EXPECT_EQ(reader.read_component_placements("/nonexistent/path.def", 1000.0, placements), 1);
-        EXPECT_TRUE(placements.empty());
+        EXPECT_TRUE(placements.components.empty());
+    }
+
+    TEST(DEFReaderComponentPlacements, AFileWithNoComponentsIsAnError)
+    {
+        const std::filesystem::path path = std::filesystem::path(test::scratch_path("def_reader_no_components")) / "rows.def";
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << "VERSION 5.8 ;\nDESIGN top ;\nUNITS DISTANCE MICRONS 1000 ;\n"
+                               "REGIONS 1 ;\n- r1 ( 0 0 ) ( 10 10 ) ;\nEND REGIONS\nEND DESIGN\n";
+        DEFReader reader;
+        DefComponentPlacements placements;
+        EXPECT_EQ(reader.read_component_placements(path.string(), 1000.0, placements), 3);
+        EXPECT_TRUE(std::ranges::any_of(reader.messages(), [](const std::string &m) { return m.find("no COMPONENTS section") != std::string::npos; }));
+        std::filesystem::remove_all(path.parent_path());
     }
 
     // unit_scale_mismatch.def declares UNITS DISTANCE MICRONS 500 - coarser

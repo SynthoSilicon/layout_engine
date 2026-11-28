@@ -480,7 +480,16 @@ int read_def_placements_cmd(const char *path, const char *layout_token)
     if (layout_token && *layout_token && !layout.valid())
         return fail(std::format("unknown layout '{}'", layout_token));
     const auto report = view.read_def_placements(path ? path : "", layout);
-    return report ? 0 : fail(report.error());
+    if (!report)
+        return fail(report.error());
+    // The rest is applied, but a component left unchanged as an error
+    // fails the command so a script notices.
+    std::string error;
+    for (const auto &[what, names] : {std::pair{"places a different cell", &report->cell_mismatches},
+                                      std::pair{"has an unrecognized orientation", &report->invalid}})
+        for (const std::string &name : *names)
+            error += std::format("{}COMPONENT {} {}", error.empty() ? "" : "; ", name, what);
+    return error.empty() ? 0 : fail(error + " - left unchanged");
 }
 
 // paths is a space-separated list of one or more filenames - same

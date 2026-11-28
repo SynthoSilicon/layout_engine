@@ -119,7 +119,7 @@ TEST_F(DefPlacements, UndoRestoresEveryPlacementInOneStepIncludingALockedOne)
                                         layout);
     ASSERT_TRUE(report) << report.error();
     EXPECT_EQ(report->updated, 2u);
-    EXPECT_EQ(placement("b").location->x, 700) << "a FIXED placement takes the DEF's location";
+    EXPECT_EQ(placement("b").location, (le::Point{.x = 700, .y = 800})) << "a FIXED placement takes the DEF's location";
     EXPECT_EQ(placement("b").placement_status, le::PlacementStatus::FIXED);
     EXPECT_EQ(placement("a").placement_status, le::PlacementStatus::FIXED);
 
@@ -134,7 +134,7 @@ TEST_F(DefPlacements, UndoRestoresEveryPlacementInOneStepIncludingALockedOne)
     EXPECT_TRUE(read().root().get_layout(layout)) << "the layout read before stays";
 
     ASSERT_EQ(write().redo(), true);
-    EXPECT_EQ(placement("a").location->x, 300);
+    EXPECT_EQ(placement("a").location, (le::Point{.x = 300, .y = 400}));
 }
 
 TEST_F(DefPlacements, ACellMismatchIsAnErrorAndLeavesThatPlacementUnchanged)
@@ -148,9 +148,9 @@ TEST_F(DefPlacements, ACellMismatchIsAnErrorAndLeavesThatPlacementUnchanged)
     ASSERT_TRUE(report) << report.error();
     EXPECT_EQ(report->cell_mismatches, std::vector<std::string>{"a"});
     EXPECT_EQ(report->updated, 1u);
-    EXPECT_EQ(placement("a").location->x, 0);
+    EXPECT_EQ(placement("a").location, (le::Point{.x = 0, .y = 0}));
     EXPECT_EQ(placement("a").reference_design, design_named("TESTCELL"));
-    EXPECT_EQ(placement("b").location->x, 30) << "the other components still apply";
+    EXPECT_EQ(placement("b").location, (le::Point{.x = 30, .y = 40})) << "the other components still apply";
 }
 
 TEST_F(DefPlacements, TheChangeLogSeesEachUpdateWithoutSaturating)
@@ -189,4 +189,50 @@ TEST_F(DefPlacements, AnUnchangedPlacementIsNotUpdated)
                                         layout);
     ASSERT_TRUE(report) << report.error();
     EXPECT_EQ(report->updated, 0u);
+}
+
+TEST_F(DefPlacements, AComponentWithNoPlacementLeavesItsPlacementAsItIs)
+{
+    const le::PlacementData b_before = placement("b");
+    const auto report = read_placements(def("placements.def", "UNITS DISTANCE MICRONS 1000 ;\n"
+                                                              "COMPONENTS 2 ;\n"
+                                                              "- a TESTCELL ;\n"
+                                                              "- b TESTCELL + UNPLACED ;\n"
+                                                              "END COMPONENTS\n"),
+                                        layout);
+    ASSERT_TRUE(report) << report.error();
+    EXPECT_EQ(report->updated, 0u);
+    EXPECT_EQ(placement("a").placement_status, le::PlacementStatus::PLACED);
+    const le::PlacementData b = placement("b");
+    EXPECT_EQ(b.placement_status, le::PlacementStatus::FIXED) << "the lock stays";
+    EXPECT_EQ(b.location, b_before.location);
+}
+
+TEST_F(DefPlacements, AnotherDesignsDefChangesNothing)
+{
+    const fs::path path = dir / "other.def";
+    std::ofstream(path) << "VERSION 5.8 ;\nDESIGN other ;\nUNITS DISTANCE MICRONS 1000 ;\n"
+                           "COMPONENTS 1 ;\n- a TESTCELL + PLACED ( 10 20 ) N ;\nEND COMPONENTS\nEND DESIGN\n";
+    const auto report = read_placements(path.string(), layout);
+    ASSERT_FALSE(report);
+    EXPECT_NE(report.error().find("design other, not of top"), std::string::npos) << report.error();
+    EXPECT_EQ(placement("a").location, (le::Point{.x = 0, .y = 0}));
+}
+
+TEST_F(DefPlacements, ADefWithNoComponentsIsAnError)
+{
+    const auto report = read_placements(def("placements.def", "UNITS DISTANCE MICRONS 1000 ;\n"), layout);
+    ASSERT_FALSE(report);
+    EXPECT_NE(report.error().find("no COMPONENTS section"), std::string::npos) << report.error();
+}
+
+TEST_F(DefPlacements, ADeletedLayoutIsNamedAsSuch)
+{
+    const auto report = read_placements(def("placements.def", "UNITS DISTANCE MICRONS 1000 ;\n"
+                                                              "COMPONENTS 1 ;\n"
+                                                              "- a TESTCELL + PLACED ( 10 20 ) N ;\n"
+                                                              "END COMPONENTS\n"),
+                                        le::LayoutId{.index = layout.index, .generation = layout.generation + 1});
+    ASSERT_FALSE(report);
+    EXPECT_NE(report.error().find("does not exist"), std::string::npos) << report.error();
 }

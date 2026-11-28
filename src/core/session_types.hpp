@@ -102,5 +102,7 @@ namespace le
         std::vector<std::string> unmatched;
         /// @brief Components placing a different cell than their Placement; left unchanged.
         std::vector<std::string> cell_mismatches;
+        /// @brief Components with an unrecognized orientation; left unchanged.
+        std::vector<std::string> invalid;
     };
 }

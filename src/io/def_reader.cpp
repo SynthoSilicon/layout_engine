@@ -1362,6 +1362,12 @@ namespace le
         return 0;
     }
 
+    int DEFReader::defrPlacementDesignCbkFn(defrCallbackType_e /*typ*/, const char *name, void *user_data)
+    {
+        static_cast<DEFReader *>(user_data)->component_placements_.design = name ? name : "";
+        return 0;
+    }
+
     int DEFReader::defrPlacementUnitsCbkFn(defrCallbackType_e /*typ*/, double units, void *user_data)
     {
         auto reader = static_cast<DEFReader *>(user_data);
@@ -1385,8 +1391,9 @@ namespace le
             .status = placement_status_from_component(component),
         };
         if (!component_placement(component, reader->unit_scale_, placement.location, placement.orientation))
-            return 0;
-        reader->component_placements_.push_back(std::move(placement));
+            reader->component_placements_.invalid.push_back(std::move(placement.name));
+        else
+            reader->component_placements_.components.push_back(std::move(placement));
         return 0;
     }
 
@@ -1398,7 +1405,7 @@ namespace le
         return STOP_PARSE;
     }
 
-    int DEFReader::read_component_placements(const std::string &filename, double database_units, std::vector<DefComponentPlacement> &placements)
+    int DEFReader::read_component_placements(const std::string &filename, double database_units, DefComponentPlacements &placements)
     {
         const std::lock_guard<std::mutex> lefdef_lock(lefdef_mutex());
         spdlog::info("read_def: reading the placements in '{}'...", filename);
@@ -1407,6 +1414,7 @@ namespace le
         defrUnsetCallbacks(); // as read_def_contents
         messages_.clear();
         le::reader_messages::pending().clear();
+        defrSetDesignCbk(defrPlacementDesignCbkFn);
         defrSetUnitsCbk(defrPlacementUnitsCbkFn);
         defrSetComponentCbk(defrPlacementComponentCbkFn);
         defrSetComponentEndCbk(defrPlacementComponentEndCbkFn);
@@ -1417,7 +1425,7 @@ namespace le
         unit_scale_ = 1.0;
         components_done_ = false;
         components_seen_.clear();
-        component_placements_.clear();
+        component_placements_ = {};
 
         std::unique_ptr<FILE, int (*)(FILE *)> file(fopen(filename.c_str(), "r"), &fclose);
         if (!file)
@@ -1437,17 +1445,27 @@ namespace le
             log_error("Reading DEF file {} failed: {}", filename, error.what());
             result = -1;
         }
+        // Without COMPONENTS there is nothing to read: most likely the
+        // wrong file.
+        const bool no_components = result == 0 && !components_done_;
+        if (no_components)
+            log_error("DEF file {} has no COMPONENTS section.", filename);
         messages_ = std::move(le::reader_messages::pending());
+        if (no_components)
+        {
+            component_placements_ = {};
+            return 3;
+        }
         if (result != 0 && !components_done_)
         {
             if (messages_.empty())
                 messages_.push_back(fmt::format("ERROR: Could not parse DEF file {}.", filename));
             spdlog::error("Could not parse DEF file {}.", filename);
-            component_placements_.clear();
+            component_placements_ = {};
             return 2;
         }
         placements = std::move(component_placements_);
-        component_placements_.clear();
+        component_placements_ = {};
         return 0;
     }
 }

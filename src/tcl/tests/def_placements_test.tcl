@@ -59,5 +59,21 @@ check "undo restores U1 status" PLACED [get_properties $u1 .placement_status]
 check "the current layout by default" 0 [read_def -placements_only $def_path]
 check "U1 moved again" {{5 6}} [get_properties $u1 .location]
 
+set fd [file tempfile mismatch_path le_def_placements_mismatch_[pid].def]
+puts $fd "VERSION 5.8 ;
+DESIGN TOP ;
+UNITS DISTANCE MICRONS 1000 ;
+COMPONENTS 2 ;
+- U1 OTHERCELL + PLACED ( 0 0 ) N ;
+- U2 TESTCELL + PLACED ( 2000 3000 ) N ;
+END COMPONENTS
+END DESIGN"
+close $fd
+check "a cell mismatch fails" 1 [read_def -placements_only $mismatch_path]
+check "the mismatch is named" 1 [string match "*COMPONENT U1 places a different cell*" [last_error_cmd]]
+check "U1 left unchanged" {{5 6}} [get_properties $u1 .location]
+check "U2 still moved" {{2 3}} [get_properties $u2 .location]
+file delete $mismatch_path
+
 file delete $def_path
 puts "all def_placements checks passed"
