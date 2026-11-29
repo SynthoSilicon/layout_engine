@@ -12,7 +12,7 @@ struct ObjectKindInfo
 };
 constexpr ObjectKindInfo kObjectKinds[] = {
 {% for klass in classes %}
-    {"{{klass.to_snake_case()}}", {{'true' if klass.tcl_friendly_id_field() else 'false'}}},
+    {"{{klass.to_snake_case()}}", {{'true' if klass.tcl_id_is_name() else 'false'}}},
 {% endfor %}
 };
 

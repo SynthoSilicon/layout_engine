@@ -486,6 +486,13 @@ def extend(schema):
   `default`, else 0, `""`, `False` or the enum's first value). The build
   fails on a missing one, and generates tests from them (see
   [Testing](#testing)).
+- **Names:** `index=True` on a `str` field makes it unique across the
+  database and the class's Tcl id (`my_ext_tag:NAME`). With
+  `unique_per_parent=True` too, it's unique within the one parent:
+  `create_<type>` refuses a sibling with the same name, and
+  `get_<type>s -of <parent> NAME` finds it. Under a `Layout`, `Abstract`
+  or `Schematic` the Tcl id is `my_ext_marker:NAME`, resolved in the
+  current one; under any other parent it stays numeric.
 - **Classes you don't own are read-only.** You can't add, change or
   remove fields of core classes or another extension's classes. Keep
   per-object data in a class of your own with `parent=` on theirs. The
@@ -964,3 +971,7 @@ The first version.
 - Tcl help: an extension's commands are tagged as its own
   (`register_command_help`'s optional attributes dict), so Layout Engine's
   command reference leaves them out.
+- Unique-per-parent names on extension classes (added in 0.3, without a
+  version bump: it can't break an extension): `index=True,
+  unique_per_parent=True` builds, with a name-based Tcl id under a
+  `Layout`, `Abstract` or `Schematic`.

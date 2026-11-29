@@ -50,7 +50,22 @@ expect "notes read back" [llength [get_hello_notes -of library:notes_lib]] 1
 create_technology -database_units_microns 1000
 create_design -library library:notes_lib -name marked
 set layout [create_layout -design design:marked]
+current_layout $layout
 set marker [create_hello_marker -layout $layout -name clock_root]
+
+# A marker's name is unique within its layout, so it is the marker's id
+# there: get_hello_markers finds it by name, and a duplicate is refused.
+expect "the marker's id is its name" $marker hello_marker:clock_root
+expect "found by name" [get_hello_markers -of $layout clock_root] $marker
+expect "found by name in the current layout" [get_hello_markers clock_*] $marker
+if {![catch {create_hello_marker -layout $layout -name clock_root}]} {
+    error "a second clock_root marker in one layout should fail"
+}
+create_design -library library:notes_lib -name other
+set other_layout [create_layout -design design:other]
+create_hello_marker -layout $other_layout -name clock_root
+expect "the same name in another layout" [llength [get_hello_markers -of $other_layout clock_root]] 1
+
 set shape [create_shape -hello_marker $marker -purpose DEBUG -rects {{{0 0} {2 1}}}]
 expect "the marker's shapes" [get_shapes -of $marker] $shape
 le_repl_eval "delete_hello_marker $marker"
@@ -58,7 +73,6 @@ expect "the marker is gone" [llength [get_hello_markers -of $layout]] 0
 expect "the shape went with its marker (no properties left)" [get_properties $shape] {}
 
 # hello_add_marker acts on the current layout, as one undo step.
-current_layout $layout
 hello_add_marker reset_root
 expect "a marker on the current layout" [dict get [get_properties [get_hello_markers -of $layout]] name] reset_root
 undo

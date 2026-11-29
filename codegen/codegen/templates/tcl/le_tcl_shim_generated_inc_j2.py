@@ -7,15 +7,15 @@ TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
 
 // --- Friendly-id resolve/format, emitted before anything formatting
 // another class's ids (e.g. a child list). A name-based id looks the name
-// up; a numeric one only parses, and an id naming nothing is invalid. ---
+// up, globally or within the current Abstract/Layout/Schematic (a
+// Schematic's also by Instance path from the current one); a numeric one
+// only parses, and an id naming nothing is invalid. ---
 {% for klass in classes %}
 {%- set snake = klass.to_snake_case() %}
 {%- set id_field = klass.tcl_indexed_id_field() %}
-{%- set custom_id_field = klass.tcl_friendly_id_field() if id_field is none else none %}
-{%- if custom_id_field %}
-// {{klass.name}}'s friendly id uses `{{custom_id_field.name}}`, which is only unique
-// within its parent, so its resolve/format pair is hand-written
-// (le_tcl_shim.cpp), scoped by the current objects.
+{%- set scope_field = klass.tcl_id_scope_field() %}
+{%- if klass.tcl_id_hand_written %}
+// {{klass.name}}'s resolve/format pair is hand-written (le_tcl_shim.cpp).
 {% else -%}
 constexpr std::string_view k{{klass.name}}Prefix = "{{snake}}:";
 {% if id_field -%}
@@ -29,6 +29,35 @@ le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
 {
     const std::optional<std::string> value = strip_prefix(s, k{{klass.name}}Prefix);
     return value ? lk.root.get_{{snake}}_by_{{id_field.name}}(*value) : le::{{klass.name}}Id{};
+}
+{% elif scope_field and scope_field.type == "Schematic" -%}
+{%- set name_field = klass.tcl_friendly_id_field() %}
+std::string format_{{snake}}_id(const Lookup &lk, le::{{klass.name}}Id id)
+{
+    const le::{{klass.name}}Data *data = lk.root.get_{{snake}}(id);
+    return std::string(k{{klass.name}}Prefix) + (data ? schematic_token_name(lk, data->{{scope_field.accessor}}, data->{{name_field.name}}) : "");
+}
+
+le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
+{
+    const std::optional<std::string> value = strip_prefix(s, k{{klass.name}}Prefix);
+    if (!value)
+        return le::{{klass.name}}Id{};
+    return schematic_object_by_token_name<le::{{klass.name}}Id>(lk, *value, [](const le::Root &root, le::SchematicId schematic, const std::string &name)
+                                                               { return root.get_{{snake}}_by_{{name_field.name}}(schematic, name); });
+}
+{% elif scope_field -%}
+{%- set name_field = klass.tcl_friendly_id_field() %}
+std::string format_{{snake}}_id(const Lookup &lk, le::{{klass.name}}Id id)
+{
+    const le::{{klass.name}}Data *data = lk.root.get_{{snake}}(id);
+    return std::string(k{{klass.name}}Prefix) + (data ? data->{{name_field.name}} : "");
+}
+
+le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
+{
+    const std::optional<std::string> value = strip_prefix(s, k{{klass.name}}Prefix);
+    return value ? lk.root.get_{{snake}}_by_{{name_field.name}}(lk.{{scope_field._type_klass.to_snake_case()}}, *value) : le::{{klass.name}}Id{};
 }
 {% else -%}
 le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &, const char *s) { return resolve_numeric_friendly_id<le::{{klass.name}}Id>(s, k{{klass.name}}Prefix); }
