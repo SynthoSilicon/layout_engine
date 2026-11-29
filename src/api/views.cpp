@@ -475,6 +475,22 @@ namespace le
         return edit::write_lef(*handle_, path, abstracts, library, layers);
     }
     std::expected<void, std::string> WriteView::write_def(const std::string &path, LayoutId layout) { return edit::write_def(*handle_, path, layout); }
+
+    std::expected<ReportTableId, std::string> WriteView::replace_report_table(ReportTableData table)
+    {
+        return edit::replace_report_table(*handle_, std::move(table));
+    }
+
+    std::expected<size_t, std::string> WriteView::delete_report_tables(std::string_view source)
+    {
+        return edit::delete_report_tables_by_source(*handle_, source);
+    }
+
+    std::expected<std::vector<std::string>, std::string> WriteView::write_report_csv(const std::string &directory,
+                                                                                     std::span<const ReportTableId> tables)
+    {
+        return edit::write_report_csv(*root_, tables, directory);
+    }
     std::expected<void, std::string> WriteView::write_db(const std::string &path, bool with_session) { return edit::write_db(*handle_, path, with_session); }
     std::expected<void, std::string> WriteView::write_verilog_stubs(const std::string &path, LibraryId library)
     {

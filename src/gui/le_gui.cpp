@@ -12,6 +12,7 @@
 #include "components/secondary_toolbar.hpp"
 #include "components/settings_panel.hpp"
 #include "components/info_panel.hpp"
+#include "components/reports_panel.hpp"
 #include "components/design_saver.hpp"
 #include "components/file_dialog.hpp"
 #include "components/compact_button.hpp"
@@ -503,6 +504,7 @@ namespace le::gui
         constexpr const char *kLayersWindowTitle = "Layers";
         constexpr const char *kSettingsWindowTitle = "Settings";
         constexpr const char *kInfoWindowTitle = "Info";
+        constexpr const char *kReportsWindowTitle = "Reports";
         constexpr const char *kLayoutWindowTitle = "Layout";
 
         // The dark gray line separating
@@ -662,6 +664,8 @@ namespace le::gui
                         }});
             // The current mode's instructions, below the Browser.
             panels.add({kInfoWindowTitle, kInfoWindowTitle, DockSlot::LEFT_BOTTOM, [&provider] { draw_info_panel(provider); }});
+            panels.add({kReportsWindowTitle, kReportsWindowTitle, DockSlot::BOTTOM,
+                        [&provider, reports = std::make_shared<ReportsPanel>()] { reports->draw(provider); }, false});
             for (const ExtensionWindow &registered : extension_windows())
             {
                 const ext::GuiWindow &window = registered.window;

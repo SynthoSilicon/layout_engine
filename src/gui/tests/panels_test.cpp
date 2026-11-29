@@ -4,6 +4,7 @@
 #include "components/design_saver.hpp"
 #include "components/icon.hpp"
 #include "components/library_browser.hpp"
+#include "components/reports_panel.hpp"
 #include "components/settings_panel.hpp"
 #include "theme.hpp"
 
@@ -521,4 +522,72 @@ TEST(Theme, TheSettingsPanelReadsAndQueuesTheTheme)
     });
     provider.set_theme(*le::find_theme("teal"));
     EXPECT_EQ(session.queued(), "set_theme teal");
+}
+
+namespace
+{
+    le::ReportTableData checks_table()
+    {
+        return le::ReportTableData{.name = "checks",
+                                   .source = "test",
+                                   .columns = {{.name = "pin", .type = le::ReportColumnType::STRING, .units = ""},
+                                               {.name = "slack", .type = le::ReportColumnType::REAL, .units = "ns"}},
+                                   .rows = {{.status = "fail", .cells = {"b", "10"}},
+                                            {.status = "pass", .cells = {"a", "9"}},
+                                            {.status = "fail", .cells = {"c", "-1.5"}},
+                                            {.status = "review", .cells = {"d", "n/a"}}}};
+    }
+}
+
+TEST(ReportsPanel, CountsEachStatusInFirstSeenOrder)
+{
+    const auto counts = le::gui::report_status_counts(checks_table());
+    ASSERT_EQ(counts.size(), 3u);
+    EXPECT_EQ(counts[0].status, "fail");
+    EXPECT_EQ(counts[0].count, 2u);
+    EXPECT_EQ(counts[1].status, "pass");
+    EXPECT_EQ(counts[1].count, 1u);
+    EXPECT_EQ(counts[2].status, "review");
+    EXPECT_EQ(counts[2].count, 1u);
+}
+
+TEST(ReportsPanel, ViewRowsFilterAndSort)
+{
+    using le::gui::report_view_rows;
+    const le::ReportTableData table = checks_table();
+    EXPECT_EQ(report_view_rows(table, "", -2, true), (std::vector<uint32_t>{0, 1, 2, 3}));
+    EXPECT_EQ(report_view_rows(table, "fail", -2, true), (std::vector<uint32_t>{0, 2}));
+    // REAL compares as numbers ("10" after "9"), text after every number.
+    EXPECT_EQ(report_view_rows(table, "", 1, true), (std::vector<uint32_t>{2, 1, 0, 3}));
+    EXPECT_EQ(report_view_rows(table, "", 1, false), (std::vector<uint32_t>{3, 0, 1, 2}));
+    EXPECT_EQ(report_view_rows(table, "", 0, true), (std::vector<uint32_t>{1, 0, 2, 3}));
+    // By status; ties keep table order.
+    EXPECT_EQ(report_view_rows(table, "", -1, true), (std::vector<uint32_t>{0, 2, 1, 3}));
+}
+
+TEST(ReportsPanel, DrawsEveryTableHeadless)
+{
+    HeadlessImGui imgui;
+    Session session;
+    ASSERT_TRUE(session.session.write().create_report_table(checks_table()).has_value());
+    le::gui::GuiProvider provider(session.handle);
+    le::gui::ReportsPanel panel;
+    for (int i = 0; i < 2; ++i)
+        imgui.frame([&] {
+            ImGui::Begin("Reports");
+            panel.draw(provider);
+            ImGui::End();
+        });
+    ASSERT_EQ(provider.report_tables().size(), 1u);
+    EXPECT_EQ(provider.report_tables()[0].content->rows.size(), 4u);
+
+    // A replaced table is a new entry, with the new rows.
+    ASSERT_TRUE(session.session.write().replace_report_table(le::ReportTableData{.name = "checks"}).has_value());
+    imgui.frame([&] {
+        ImGui::Begin("Reports");
+        panel.draw(provider);
+        ImGui::End();
+    });
+    ASSERT_EQ(provider.report_tables().size(), 1u);
+    EXPECT_TRUE(provider.report_tables()[0].content->rows.empty());
 }

@@ -124,6 +124,8 @@ def _klass_descriptor(klass: Klass) -> Dict[str, Any]:
     for f in klass.fields:
         if f.synthesized_by is not None:
             continue
+        if f._type_klass is not None and not f._type_klass.persistent:
+            continue
         if not f.owner:
             fields.append(_field_descriptor(f))
         elif not any(d["kind"] == "owner" for d in fields):
@@ -147,7 +149,7 @@ def build_descriptor(schema: Schema) -> Dict[str, Any]:
         "name": schema.name,
         "namespace": schema.namespace,
         "version": schema.version,
-        "classes": [_klass_descriptor(k) for k in schema.classes if k.extension is None],
+        "classes": [_klass_descriptor(k) for k in schema.classes if k.extension is None and k.persistent],
     }
 
 
@@ -162,7 +164,7 @@ def build_extension_descriptor(schema: Schema, extension: str, version: str) -> 
         "name": extension,
         "namespace": schema.namespace,
         "version": version,
-        "classes": [_klass_descriptor(k) for k in schema.classes if k.extension == extension],
+        "classes": [_klass_descriptor(k) for k in schema.classes if k.extension == extension and k.persistent],
     }
 
 

@@ -515,6 +515,20 @@ namespace le
         /// Designs; an invalid `library` means the only one.
         std::expected<void, std::string> write_verilog_stubs(const std::string &path, LibraryId library = {});
 
+        // Report tables: check results kept in the session, never saved
+        // by write_db. create_report_table makes one from scratch.
+
+        /// @brief Creates `table`, first deleting the table of the same
+        /// name if there is one; nothing changes if `table` is refused.
+        std::expected<ReportTableId, std::string> replace_report_table(ReportTableData table);
+        /// @brief Deletes every table whose source is `source`, so a check
+        /// can replace its own earlier results: how many.
+        std::expected<size_t, std::string> delete_report_tables(std::string_view source);
+        /// @brief Writes each of `tables` (every table if empty) to
+        /// `<directory>/<name>.csv`: the paths written.
+        std::expected<std::vector<std::string>, std::string> write_report_csv(const std::string &directory,
+                                                                              std::span<const ReportTableId> tables = {});
+
     private:
         LeHandle *handle_;
         std::unique_lock<std::shared_mutex> lock_;

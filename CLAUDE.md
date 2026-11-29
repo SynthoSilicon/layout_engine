@@ -135,6 +135,11 @@ fails on a temp path that isn't unique to its process.
     loading it, including the migrations it needs (`kMigrations`);
     `migrate_db` rewrites one with the current schema. Design in
     `plans/NATIVE_FILE_FORMAT_RESEARCH.md`.
+- Report tables (`ReportTable`, session-only): `api/report_ops.cpp`
+  (`le::edit::replace_report_table`, `delete_report_tables_by_source`,
+  `report_table_csv`/`write_report_csv`), the Tcl `replace_report_table`/
+  `delete_report_tables`/`write_report_csv`, and the GUI's Reports panel
+  (`gui/components/reports_panel.*`).
 - `src/editing/` — undo/redo: `CommandHistory` (one per handle),
   `Transaction`, `ICommand`. Every generated create/update/delete and
   shape op records itself into the recording transaction (in `le::edit`,
@@ -371,6 +376,11 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   Tcl keeps a flag per owner. An extension
   class owning Shapes (`owner=True` on its child list) gets a synthesized
   owner option, which just adds a kind.
+- `Klass.persistent=False` keeps a class (and the embedded structs/enums
+  only it uses, marked the same) out of the native format and the schema
+  fingerprint, so changing it needs no version bump or migration; a
+  persistent class can't store one (`PersistentFieldsRule`).
+  `ReportTable` is one: check results, never saved by `write_db`.
 - `Root` keeps a change log (`change_log()`, a fixed ring): every
   generated create/update/delete records the object and its owner(s), so
   consumers update incrementally. An edit through a mutable `get_x()`

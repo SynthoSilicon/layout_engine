@@ -3087,6 +3087,54 @@ schema = Schema(
                 Field(name="rects", example={"ll": {"x": 0, "y": 0}, 'ur': {'x': 400, 'y': 200}}, description="The region's rects (a region can be a multi-rect rectilinear area)", type="Rect", is_list=True),
             ],
         ),
+        Klass(
+            name="ReportTable",
+            persistent=False,
+            tcl_category="General",
+            create_check="check_report_table_create",
+            update_check="check_report_table_update",
+            description="A table of check results: named columns and one row per result, each with a status such as pass, fail, review or error. Report tables are not saved by write_db",
+            fields=[
+                Field(name="name", description="The name of the table, unique among report tables", type="str", example="pin_coverage", index=True),
+                Field(name="description", description="What the table reports", type="str", example="Pins without a physical terminal", is_optional=True),
+                Field(name="source", description="The tool or check that made the table", type="str", example="pin_check"),
+                Field(name="columns", description="The columns, in order", type="ReportColumn", is_list=True),
+                Field(name="rows", description="The rows, in order", type="ReportRow", is_list=True),
+            ],
+        ),
+        Klass(
+            name="ReportColumnType",
+            persistent=False,
+            description="How a report column's cells compare when sorted: as text, integers or real numbers",
+            is_enum=True,
+            has_pool=False,
+            fields=[
+                Field(name="STRING", description="Text", type="int", value=0),
+                Field(name="INTEGER", description="Whole numbers", type="int", value=1),
+                Field(name="REAL", description="Real numbers", type="int", value=2),
+            ],
+        ),
+        Klass(
+            name="ReportColumn",
+            persistent=False,
+            description="One column of a report table",
+            has_pool=False,
+            fields=[
+                Field(name="name", description="The column heading", type="str", example="pin"),
+                Field(name="type", description="The type of the column's cells", type="ReportColumnType", example="REAL"),
+                Field(name="units", description="The units of the column's values, e.g. um", type="str", example="um"),
+            ],
+        ),
+        Klass(
+            name="ReportRow",
+            persistent=False,
+            description="One row of a report table",
+            has_pool=False,
+            fields=[
+                Field(name="status", description="The row's status label, e.g. pass, fail, review or error", type="str", example="fail"),
+                Field(name="cells", description="One cell per column, as text", type="str", is_list=True),
+            ],
+        ),
     ],
     # What the renderer draws, each toggled as one column across every layer
     # (codegen --target render). Declaration order is the enum order.

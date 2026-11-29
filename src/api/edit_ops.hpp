@@ -38,6 +38,12 @@ namespace le::edit
     /// @brief update_instance's check (Klass.update_check): the same rule
     /// as check_instance_create, for a new reference_design or schematic.
     std::optional<std::string> check_instance_update(const Root &root, const InstanceData &before, const InstanceChanges &changes);
+    /// @brief create_report_table's check (Klass.create_check): a name
+    /// usable as a file name, a status on every row and one cell per column.
+    std::optional<std::string> check_report_table_create(const Root &root, const ReportTableData &data);
+    /// @brief update_report_table's check (Klass.update_check): a new name
+    /// follows check_report_table_create's rule.
+    std::optional<std::string> check_report_table_update(const Root &root, const ReportTableData &before, const ReportTableChanges &changes);
 
 #include "generated/api/edit_ops_decls.inc"
 
@@ -391,6 +397,23 @@ namespace le::edit
     /// @brief Saves the whole database (and, with `with_session`, the
     /// session) to a native database file.
     std::expected<void, std::string> write_db(LeHandle &handle, const std::string &path, bool with_session);
+    // --- Report tables ---
+    // Tables of check results. They live in the session only: write_db
+    // doesn't save them.
+
+    /// @brief Creates `data`, first deleting the table of the same name if
+    /// there is one; nothing changes if `data` is refused.
+    std::expected<ReportTableId, std::string> replace_report_table(LeHandle &handle, ReportTableData data);
+    /// @brief Deletes every table whose source is `source`: how many.
+    std::expected<size_t, std::string> delete_report_tables_by_source(LeHandle &handle, std::string_view source);
+    /// @brief `table` as CSV: a `Status,<column names>` header, then one
+    /// line per row; a field holding a comma, quote or line break is quoted.
+    std::string report_table_csv(const ReportTableData &table);
+    /// @brief Writes each of `tables` (every table if empty) to
+    /// `<directory>/<name>.csv`, creating the directory: the paths written.
+    std::expected<std::vector<std::string>, std::string> write_report_csv(const Root &root, std::span<const ReportTableId> tables,
+                                                                          const std::string &directory);
+
     /// @brief Writes stub Verilog modules for `library`'s Abstract-only
     /// Designs; an invalid `library` means the only Library.
     std::expected<void, std::string> write_verilog_stubs(LeHandle &handle, const std::string &path, LibraryId library);

@@ -366,6 +366,37 @@ class OwnerFieldsRule(BaseRule):
         return errors
 
 
+class PersistentFieldsRule(BaseRule):
+    """
+    Rule that checks a persistent class stores no field whose type is a
+    non-persistent class (Klass.persistent=False): the native file format
+    would have nothing to save it as. A child list (is_child) is derived,
+    not stored, so a persistent parent may list non-persistent children.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        by_name = {k.name: k for k in schema.classes}
+        for klass in schema.classes:
+            if not klass.persistent:
+                continue
+            for field in klass.fields:
+                if field.is_child:
+                    continue
+                target = by_name.get(field.type)
+                if target is not None and not target.persistent:
+                    errors.append(
+                        RuleError(
+                            f"Field {field.name} in persistent klass {klass.name} has type {field.type}, which is not persistent"
+                        )
+                    )
+        return errors
+
+
 class SchemaContainsOneRootKlassRule(BaseRule):
     """
     Rule that checks if the schema contains one root klass
@@ -413,6 +444,10 @@ class SchemaRuleSet(RuleSet):
             OwnerFieldsRule(
                 "OwnerFieldsRule",
                 "Checks owner=True fields are single, non-optional parent fields",
+            ),
+            PersistentFieldsRule(
+                "PersistentFieldsRule",
+                "Checks persistent klasses store no non-persistent klass",
             ),
             FieldDefaultMatchesTypeRule(
                 "FieldDefaultMatchesTypeRule",

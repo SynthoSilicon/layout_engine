@@ -33,6 +33,7 @@
 %{
 #include "le_tcl_shim.hpp"
 #include "le/extension_tcl.hpp"
+#include <string>
 #include <vector>
 %}
 
@@ -97,9 +98,50 @@
 }
 
 
+// --- String-list typemaps ---
+//
+// A Tcl list of strings, and a Tcl list of such lists, as the vectors the
+// report-table commands take; `temp` lives for the whole wrapper.
+%typemap(in) const std::vector<std::string> &STRING_LIST (std::vector<std::string> temp) {
+    int listc;
+    Tcl_Obj **listv;
+    if (Tcl_ListObjGetElements(interp, $input, &listc, &listv) != TCL_OK) {
+        SWIG_fail;
+    }
+    for (int i = 0; i < listc; i++) {
+        temp.emplace_back(Tcl_GetString(listv[i]));
+    }
+    $1 = &temp;
+}
+%typemap(in) const std::vector<std::vector<std::string>> &STRING_TABLE (std::vector<std::vector<std::string>> temp) {
+    int listc;
+    Tcl_Obj **listv;
+    if (Tcl_ListObjGetElements(interp, $input, &listc, &listv) != TCL_OK) {
+        SWIG_fail;
+    }
+    temp.resize(static_cast<size_t>(listc));
+    for (int i = 0; i < listc; i++) {
+        int rowc;
+        Tcl_Obj **rowv;
+        if (Tcl_ListObjGetElements(interp, listv[i], &rowc, &rowv) != TCL_OK) {
+            SWIG_fail;
+        }
+        for (int j = 0; j < rowc; j++) {
+            temp[static_cast<size_t>(i)].emplace_back(Tcl_GetString(rowv[j]));
+        }
+    }
+    $1 = &temp;
+}
+%apply const std::vector<std::string> &STRING_LIST { const std::vector<std::string> &tables };
+%apply const std::vector<std::vector<std::string>> &STRING_TABLE { const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows };
+
 int read_lef(const char *path, const char *library_name);
 int read_def(const char *path, const char *library_name);
 int read_def_placements_cmd(const char *path, const char *layout_token);
+const char *replace_report_table_cmd(const char *name, const char *description, const char *source,
+                                     const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows);
+int delete_report_tables_cmd(const char *source);
+const char *write_report_csv_cmd(const char *directory, const std::vector<std::string> &tables);
 int read_verilog_cmd(const char *paths, int is_netlist, const char *library_name);
 int link_unresolved_instances_cmd();
 int write_verilog_stubs_cmd(const char *path, const char *library_token);

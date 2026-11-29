@@ -12,7 +12,7 @@ Every Tcl command le_shell provides. Objects are named by tokens such as `layer:
 - [Schematic](#schematic) (32 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (29 commands)
-- [General](#general) (40 commands)
+- [General](#general) (47 commands)
 
 ## Technology
 
@@ -3552,7 +3552,7 @@ Returns 1 if <kind> offers <mode> and there's something to snap to: always for n
 
 ## General
 
-[`command_history`](#command_history), [`create_design`](#create_design), [`create_library`](#create_library), [`create_shape`](#create_shape), [`db_info`](#db_info), [`delete_design`](#delete_design), [`delete_library`](#delete_library), [`delete_shape`](#delete_shape), [`get_designs`](#get_designs), [`get_libraries`](#get_libraries), [`get_properties`](#get_properties), [`get_shapes`](#get_shapes), [`history`](#history), [`migrate_db`](#migrate_db), [`read_db`](#read_db), [`redo`](#redo), [`remove_shape_path`](#remove_shape_path), [`remove_shape_polygon`](#remove_shape_polygon), [`remove_shape_rect`](#remove_shape_rect), [`report_properties`](#report_properties), [`shape_and`](#shape_and), [`shape_bbox`](#shape_bbox), [`shape_change_layer`](#shape_change_layer), [`shape_copy`](#shape_copy), [`shape_not`](#shape_not), [`shape_or`](#shape_or), [`shape_path`](#shape_path), [`shape_paths`](#shape_paths), [`shape_polygons`](#shape_polygons), [`shape_rects`](#shape_rects), [`shape_size`](#shape_size), [`shape_to_polygon`](#shape_to_polygon), [`shape_to_rects`](#shape_to_rects), [`source`](#source), [`undo`](#undo), [`unsaved_changes`](#unsaved_changes), [`update_design`](#update_design), [`update_library`](#update_library), [`update_shape`](#update_shape), [`write_db`](#write_db)
+[`command_history`](#command_history), [`create_design`](#create_design), [`create_library`](#create_library), [`create_report_table`](#create_report_table), [`create_shape`](#create_shape), [`db_info`](#db_info), [`delete_design`](#delete_design), [`delete_library`](#delete_library), [`delete_report_table`](#delete_report_table), [`delete_report_tables`](#delete_report_tables), [`delete_shape`](#delete_shape), [`get_designs`](#get_designs), [`get_libraries`](#get_libraries), [`get_properties`](#get_properties), [`get_report_tables`](#get_report_tables), [`get_shapes`](#get_shapes), [`history`](#history), [`migrate_db`](#migrate_db), [`read_db`](#read_db), [`redo`](#redo), [`remove_shape_path`](#remove_shape_path), [`remove_shape_polygon`](#remove_shape_polygon), [`remove_shape_rect`](#remove_shape_rect), [`replace_report_table`](#replace_report_table), [`report_properties`](#report_properties), [`shape_and`](#shape_and), [`shape_bbox`](#shape_bbox), [`shape_change_layer`](#shape_change_layer), [`shape_copy`](#shape_copy), [`shape_not`](#shape_not), [`shape_or`](#shape_or), [`shape_path`](#shape_path), [`shape_paths`](#shape_paths), [`shape_polygons`](#shape_polygons), [`shape_rects`](#shape_rects), [`shape_size`](#shape_size), [`shape_to_polygon`](#shape_to_polygon), [`shape_to_rects`](#shape_to_rects), [`source`](#source), [`undo`](#undo), [`unsaved_changes`](#unsaved_changes), [`update_design`](#update_design), [`update_library`](#update_library), [`update_report_table`](#update_report_table), [`update_shape`](#update_shape), [`write_db`](#write_db), [`write_report_csv`](#write_report_csv)
 
 ### command_history
 
@@ -3581,6 +3581,18 @@ Creates a Library and returns its token. Library: A library containing designs
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-name` | `str` | yes | The name of the library |
+
+### create_report_table
+
+`create_report_table -name <str> [-description <str>] -source <str> [-help]`
+
+Creates a ReportTable and returns its token. ReportTable: A table of check results: named columns and one row per result, each with a status such as pass, fail, review or error. Report tables are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-name` | `str` | yes | The name of the table, unique among report tables |
+| `-description` | `str` | no | What the table reports |
+| `-source` | `str` | yes | The tool or check that made the table |
 
 ### create_shape
 
@@ -3642,6 +3654,26 @@ Deletes a Library, or a list of them, and everything they own.
 | --- | --- | --- | --- |
 | `<ids>` | `token` | yes | Token of the Library to delete, or a list of them |
 
+### delete_report_table
+
+`delete_report_table <ids> [-help]`
+
+Deletes a ReportTable, or a list of them, and everything they own.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<ids>` | `token` | yes | Token of the ReportTable to delete, or a list of them |
+
+### delete_report_tables
+
+`delete_report_tables -source <label> [-help]`
+
+Deletes every report table whose source is <label>, leaving the others, so a check can clear its earlier results before writing new ones. Returns how many it deleted. It is one undo step.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-source` | `str` | yes | The source label to delete the tables of |
+
 ### delete_shape
 
 `delete_shape <ids> [-help]`
@@ -3685,6 +3717,17 @@ Returns the properties of one or more objects: all of them, or the ones named (e
 | --- | --- | --- | --- |
 | `<tokens>` | `token...` | yes | An object's token, or a list of them (e.g. the result of get_terminals) |
 | `<property_names>` | `str...` | no | A property path such as .name, or a list of them - every property if omitted |
+
+### get_report_tables
+
+`get_report_tables [<name-expr>...] [-filter <expr>] [-help]`
+
+Returns the ReportTable objects matching the given names and filters, as tokens. ReportTable: A table of check results: named columns and one row per result, each with a status such as pass, fail, review or error. Report tables are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
 
 ### get_shapes
 
@@ -3763,6 +3806,20 @@ Removes the rect at <index> from a shape; later rects move down one index. Retur
 | --- | --- | --- | --- |
 | `<id>` | `token` | yes | A shape: token |
 | `<index>` | `int` | yes | Rect index, from 0 |
+
+### replace_report_table
+
+`replace_report_table -name <name> [-description <text>] [-source <label>] [-columns <list>] [-rows <list>] [-help]`
+
+Creates a table of check results and returns its token, first deleting the report table of the same name if there is one. Each column is {name ?type? ?units?}, type STRING, INTEGER or REAL (STRING if omitted, and how the Reports panel sorts it). Each row is {status cell...}: a status label such as pass, fail, review or error, then one cell per column. Report tables live in the session only: write_db doesn't save them. It is one undo step.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-name` | `str` | yes | The table's name, also its CSV file's name |
+| `-description` | `str` | no | What the table reports |
+| `-source` | `str` | no | The tool or check that made it, for delete_report_tables -source |
+| `-columns` | `str` | no | The columns, each {name ?type? ?units?} |
+| `-rows` | `str` | no | The rows, each {status cell...} |
 
 ### report_properties
 
@@ -3973,6 +4030,18 @@ Changes the given fields of a Library; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-name` | `str` | no | The name of the library |
 
+### update_report_table
+
+`update_report_table <id> [-name <str>] [-description <str>] [-source <str>] [-help]`
+
+Changes the given fields of a ReportTable; omitted flags leave a field unchanged.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-name` | `str` | no | The name of the table, unique among report tables |
+| `-description` | `str` | no | What the table reports |
+| `-source` | `str` | no | The tool or check that made the table |
+
 ### update_shape
 
 `update_shape <id> [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
@@ -4004,4 +4073,15 @@ Saves everything read or created so far - technology, libraries, designs, schema
 | --- | --- | --- | --- |
 | `<filename>` | `file` | yes | Output .led file path |
 | `-no_session` | `flag` | no | Save the database only, not the session |
+
+### write_report_csv
+
+`write_report_csv [-tables <tokens>] <directory> [-help]`
+
+Writes each report table in -tables (every report table if omitted) to <directory>/<name>.csv, creating the directory and replacing existing files. The first line is Status followed by the column names, then one line per row; a value holding a comma, quote or line break is quoted. Returns the paths written.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-tables` | `str` | no | Report table tokens, e.g. report_table:drc - every table if omitted |
+| `<directory>` | `file` | yes | Directory to write the CSV files into |
 

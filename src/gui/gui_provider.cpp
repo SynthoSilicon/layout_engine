@@ -263,6 +263,34 @@ namespace le::gui
         return libraries_;
     }
 
+    const std::vector<GuiProvider::ReportTableEntry> &GuiProvider::report_tables()
+    {
+        const ReadView view(handle_);
+        const Root &root = view.root();
+        if (report_tables_version_ == root.mutation_version())
+            return report_tables_;
+        std::vector<ReportTableEntry> previous = std::move(report_tables_);
+        report_tables_.clear();
+        for (const ReportTableId id : root.get_report_table_ids())
+        {
+            const ReportTableData *table = root.get_report_table(id);
+            if (!table)
+                continue;
+            const auto kept = std::ranges::find(previous, id, &ReportTableEntry::id);
+            report_tables_.push_back(ReportTableEntry{
+                .id = id,
+                .name = table->name,
+                .description = table->description.value_or(""),
+                .source = table->source,
+                .content = kept != previous.end() ? kept->content
+                                                  : std::make_shared<const ReportTableData>(ReportTableData{
+                                                        .columns = table->columns, .rows = table->rows}),
+            });
+        }
+        report_tables_version_ = root.mutation_version();
+        return report_tables_;
+    }
+
     void GuiProvider::open_design_abstract(DesignId design)
     {
         WriteView view(handle_);

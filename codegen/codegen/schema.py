@@ -377,6 +377,12 @@ class Schema:
         """
         return [klass for klass in self.classes if klass.has_pool and not klass.is_enum]
 
+    def get_persistent_pool_classes(self) -> List["Klass"]:
+        """
+        The pooled classes the native file format saves, in schema order.
+        """
+        return [klass for klass in self.get_pool_classes() if klass.persistent]
+
     def get_non_pool_classes(self) -> List["Klass"]:
         """
         Return a list of klasses that do not need pools.
@@ -471,6 +477,13 @@ class Klass:
     # a class with many objects that each fill few of their lists (Shape).
     # The native format stores lists the same either way.
     compact_lists: bool = False
+
+    # False keeps this class out of the native file format: write_db never
+    # saves its objects and its shape is not part of the schema fingerprint,
+    # so adding or changing it needs no version bump or migration. A
+    # persistent class can't store a reference to one (the
+    # PersistentFieldsRule).
+    persistent: bool = True
 
     # The extension whose schema_ext.py added this class (None: core).
     # Set by codegen.extension_schema; such classes stay out of the core

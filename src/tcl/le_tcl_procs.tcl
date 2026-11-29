@@ -151,6 +151,7 @@ foreach {_le_category _le_names} {
         shape_and shape_or shape_not shape_bbox shape_copy shape_size shape_change_layer
         shape_rects shape_to_rects shape_polygons shape_to_polygon shape_path shape_paths
         remove_shape_rect remove_shape_polygon remove_shape_path
+        replace_report_table delete_report_tables write_report_csv
     }
 } {
     foreach _le_name $_le_names {
@@ -1917,6 +1918,70 @@ register_command_help write_db \
     {
         {<filename> {type file required 1 description {Output .led file path}}}
         {-no_session {type flag required 0 description {Save the database only, not the session}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc replace_report_table {args} {
+    _return_usage_if_help replace_report_table $args
+    set opts [_parse_options replace_report_table {-name {} -description {} -source {} -columns {} -rows {}} $args]
+    _require_options replace_report_table $opts {-name}
+    set table [replace_report_table_cmd [dict get $opts -name] [dict get $opts -description] [dict get $opts -source] \
+        [dict get $opts -columns] [dict get $opts -rows]]
+    if {$table eq {}} {
+        error [last_error_cmd]
+    }
+    return $table
+}
+register_command_help replace_report_table \
+    "replace_report_table -name <name> \[-description <text>\] \[-source <label>\] \[-columns <list>\] \[-rows <list>\] \[-help\] - Creates a report table, replacing any of the same name" \
+    "Creates a table of check results and returns its token, first deleting the report table of the same name if there is one. Each column is {name ?type? ?units?}, type STRING, INTEGER or REAL (STRING if omitted, and how the Reports panel sorts it). Each row is {status cell...}: a status label such as pass, fail, review or error, then one cell per column. Report tables live in the session only: write_db doesn't save them. It is one undo step." \
+    {
+        {-name {type str required 1 description {The table's name, also its CSV file's name}}}
+        {-description {type str required 0 description {What the table reports}}}
+        {-source {type str required 0 description {The tool or check that made it, for delete_report_tables -source}}}
+        {-columns {type str required 0 description {The columns, each {name ?type? ?units?}}}}
+        {-rows {type str required 0 description {The rows, each {status cell...}}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc delete_report_tables {args} {
+    _return_usage_if_help delete_report_tables $args
+    set opts [_parse_options delete_report_tables {-source {}} $args]
+    if {![dict exists $args -source]} {
+        error "delete_report_tables: -source is required"
+    }
+    set deleted [delete_report_tables_cmd [dict get $opts -source]]
+    if {$deleted < 0} {
+        error "delete_report_tables: [last_error_cmd]"
+    }
+    return $deleted
+}
+register_command_help delete_report_tables \
+    "delete_report_tables -source <label> \[-help\] - Deletes every report table made by one source" \
+    "Deletes every report table whose source is <label>, leaving the others, so a check can clear its earlier results before writing new ones. Returns how many it deleted. It is one undo step." \
+    {
+        {-source {type str required 1 description {The source label to delete the tables of}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc write_report_csv {args} {
+    _return_usage_if_help write_report_csv $args
+    set opts [_parse_options write_report_csv {-tables {}} $args {} positional]
+    if {[llength $positional] != 1} {
+        error "write_report_csv: expected exactly one <directory> argument, got \"$positional\""
+    }
+    set written [write_report_csv_cmd [_expand_path [lindex $positional 0]] [dict get $opts -tables]]
+    if {$written eq {} && [last_error_cmd] ne {}} {
+        error [last_error_cmd]
+    }
+    return [split $written \n]
+}
+register_command_help write_report_csv \
+    "write_report_csv \[-tables <tokens>\] <directory> \[-help\] - Writes report tables as CSV files" \
+    "Writes each report table in -tables (every report table if omitted) to <directory>/<name>.csv, creating the directory and replacing existing files. The first line is Status followed by the column names, then one line per row; a value holding a comma, quote or line break is quoted. Returns the paths written." \
+    {
+        {-tables {type str required 0 description {Report table tokens, e.g. report_table:drc - every table if omitted}}}
+        {<directory> {type file required 1 description {Directory to write the CSV files into}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
