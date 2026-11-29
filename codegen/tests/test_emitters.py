@@ -184,7 +184,7 @@ class TestScalarListFields(unittest.TestCase):
 
     def test_tcl_call_passes_the_list(self):
         self.assertEqual(tcl_procs.cmd_tcl_call_args(self.fields["tags"], "update"),
-                         ["[expr {$opts(-tags) ne {} ? 1 : 0}]", "$opts(-tags)"])
+                         ["[_flag_given $args -tags]", "$opts(-tags)"])
 
     def test_property_is_a_tcl_list(self):
         prop = self.fields["tags"].wrap_with_to_display_property("value.tags", "t")

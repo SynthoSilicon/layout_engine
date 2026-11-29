@@ -186,6 +186,18 @@ proc _return_usage_if_help {command arguments} {
     }
 }
 
+# Whether `flag` is one of the `-flag value` pairs in `arguments`, whatever
+# its value - so a list flag given as {} (clear the list) differs from one
+# left out (leave it unchanged).
+proc _flag_given {arguments flag} {
+    foreach {given value} $arguments {
+        if {$given eq $flag} {
+            return 1
+        }
+    }
+    return 0
+}
+
 # Parses `arguments` for `command` into a dict: every flag of `defaults`
 # (flag -> default value) with the given ones applied. Without
 # `positional_var`, `arguments` are `-flag value` pairs and anything else

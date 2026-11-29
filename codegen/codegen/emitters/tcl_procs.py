@@ -419,6 +419,9 @@ def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
     if field.create_needs_has_flag(mode):
         if ck is not None or field.list_compound_kind() is not None:
             args.append(f"$has_{field.name}")
+        elif field.scalar_list_kind() is not None:
+            # Given at all, even as {}: an empty list clears it.
+            args.append(f"[_flag_given $args -{field.name}]")
         else:
             args.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
     if field.scalar_list_kind() is not None:
@@ -483,7 +486,8 @@ def list_compound_tcl_preamble(field, cmd_name: str) -> str:
     flat_var = f"{field.name}_flat"
     lines = [
         f"    set {vals_var} $opts(-{field.name})",
-        f"    set {has_var} [expr {{[llength ${vals_var}] > 0 ? 1 : 0}}]",
+        # Given at all, even as {}: an empty list clears it.
+        f"    set {has_var} [_flag_given $args -{field.name}]",
         f"    set {flat_var} {{}}",
     ]
     if kind == "flat":

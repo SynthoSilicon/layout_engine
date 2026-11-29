@@ -344,7 +344,8 @@ check_true "a non-number in a number list fails" [catch {update_shape $shape -re
 check "a fraction in an int list fails with its reason" 1 \
     [string match "*1.5 is not an integer*" [expr {[catch {update_shape $shape -rect_masks {1.5}} message] ? $message : {}}]]
 check "a refused update leaves the list unchanged" {1 2} [get_properties $shape .rect_masks]
-update_shape $shape -rect_masks {0}
+update_shape $shape -rect_masks {}
+check "an empty -rect_masks clears it" {} [get_properties $shape .rect_masks]
 
 # Two rects stay unambiguously grouped (not flattened into one 4-point
 # list) - update_shape -rects replaces the whole list, so pass both the
@@ -883,5 +884,9 @@ check "redo re-applies the update" 1 [redo]
 check "the new list is back after redo" c [get_properties $rule .use_via_names]
 check "an omitted list flag leaves it unchanged" c \
     [get_properties [update_non_default_rule $rule -hard_spacing 1] .use_via_names]
+le_repl_eval "update_non_default_rule $rule -use_via_names {}"
+check "an empty list flag clears the list" {} [get_properties $rule .use_via_names]
+check "undo restores the cleared list" 1 [undo]
+check "the list is back after undo" c [get_properties $rule .use_via_names]
 
 puts "le_tcl CRUD test passed"
