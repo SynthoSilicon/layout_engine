@@ -1,6 +1,7 @@
 #include "reports_panel.hpp"
 
 #include "../gui_provider.hpp"
+#include "selectable_text.hpp"
 
 #include <imgui_internal.h>
 
@@ -195,22 +196,35 @@ namespace le::gui
 
         const size_t first = state.page * kRowsPerPage;
         const size_t count = std::min(kRowsPerPage, state.rows.size() - std::min(first, state.rows.size()));
+        // Each cell is selectable text; no frame padding keeps the rows as
+        // tall as plain text and lines the text up with the headings.
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(count));
         while (clipper.Step())
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
             {
-                const ReportRow &row = content.rows[state.rows[first + static_cast<size_t>(i)]];
+                const uint32_t index = state.rows[first + static_cast<size_t>(i)];
+                const ReportRow &row = content.rows[index];
+                ImGui::PushID(static_cast<int>(index));
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextColored(report_status_color(row.status), "%s", row.status.c_str());
+                ImGui::PushStyleColor(ImGuiCol_Text, report_status_color(row.status));
+                selectable_text("##status", row.status);
+                ImGui::PopStyleColor();
                 for (int c = 0; c + 1 < columns; ++c)
                 {
                     ImGui::TableNextColumn();
                     if (static_cast<size_t>(c) < row.cells.size())
-                        ImGui::TextUnformatted(row.cells[static_cast<size_t>(c)].c_str());
+                    {
+                        ImGui::PushID(c);
+                        selectable_text("##cell", row.cells[static_cast<size_t>(c)]);
+                        ImGui::PopID();
+                    }
                 }
+                ImGui::PopID();
             }
+        ImGui::PopStyleVar();
         ImGui::EndTable();
     }
 }

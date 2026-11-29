@@ -39,7 +39,8 @@ namespace le::gui
 
     // The Reports panel: a tab per report table with its description, a
     // button per status count (and All) that filters the table, and the
-    // rows, paged and sortable by any column. Draws into the current
+    // rows, paged and sortable by any column, each cell's text selectable
+    // and copyable. Draws into the current
     // ImGui window.
     class ReportsPanel
     {
