@@ -107,6 +107,31 @@ TEST(Editing, UpdateCommandUndoRedoRoundTrip)
     EXPECT_EQ(root.get_shape(id)->rects[0].ll.x, 5);
 }
 
+// rollback_to undoes and drops only the steps after the mark, giving back
+// the slot of a create it undoes.
+TEST(Editing, RollbackToUndoesOnlyTheStepsAfterTheMark)
+{
+    Cell cell;
+    Transaction txn("read");
+    const TerminalId kept = cell.root.create_terminal(make_terminal_data(cell.abstract, "KEPT"));
+    txn.record_create(kept);
+    const size_t mark = txn.size();
+
+    const TerminalData before = *cell.root.get_terminal(kept);
+    TerminalData after = before;
+    after.name = "RENAMED";
+    ASSERT_TRUE(apply_terminal_snapshot(cell.root, kept, after));
+    txn.record_update<TerminalId, TerminalData>(kept, before, after, apply_terminal_snapshot);
+    const TerminalId dropped = cell.root.create_terminal(make_terminal_data(cell.abstract, "DROPPED"));
+    txn.record_create(dropped);
+
+    EXPECT_EQ(txn.rollback_to(cell.root, mark), 0u);
+    EXPECT_EQ(txn.size(), mark);
+    EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"KEPT"});
+    EXPECT_EQ(cell.root.create_terminal(make_terminal_data(cell.abstract, "NEXT")).index, dropped.index)
+        << "the undone create's slot is free again";
+}
+
 TEST(Editing, DeleteCommandUndoRedoKeepsTheId)
 {
     Cell cell;

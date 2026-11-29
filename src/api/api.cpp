@@ -362,6 +362,107 @@ namespace le::edit
         return {};
     }
 
+    std::expected<DefPlacementsReport, std::string> read_def_placements(LeHandle &handle, const std::string &path, LayoutId layout)
+    {
+        Root &root = handle.root;
+        if (!layout.valid())
+        {
+            layout = handle.current_layout_id;
+            if (!root.get_layout(layout))
+                return logged_error("read_def", "no Layout given and no current Layout set");
+        }
+        const LayoutData *target = root.get_layout(layout);
+        if (!target)
+            return logged_error("read_def", "the given Layout does not exist");
+
+        const auto technology_ids = root.get_technology_ids();
+        const TechnologyData *technology = technology_ids.empty() ? nullptr : root.get_technology(technology_ids.front());
+        le::DEFReader reader;
+        le::DefComponentPlacements read;
+        if (const int result = reader.read_component_placements(path, technology ? technology->database_units_microns : 0, read);
+            result != 0)
+            return std::unexpected(io_failure("read_def", path, reader.messages(), result));
+
+        // Another design's DEF would move every placement that happens to
+        // share a name and cell (generated names often do).
+        const DesignData *design = root.get_design(target->design);
+        const std::string design_name = design ? design->name : "";
+        if (!read.design.empty() && read.design != design_name)
+            return logged_error("read_def", fmt::format("'{}' is a DEF of design {}, not of {}", path, read.design, design_name));
+
+        // Planned in full before anything changes. A component placing a
+        // different cell than its placement is an error, and left out; so
+        // is one with no placement (UNPLACED, or none given), which keeps
+        // whatever placement it has.
+        DefPlacementsReport report{.invalid = std::move(read.invalid)};
+        std::vector<std::pair<PlacementId, PlacementChanges>> plan;
+        for (le::DefComponentPlacement &component : read.components)
+        {
+            const PlacementId id = root.get_placement_by_name(layout, component.name);
+            const PlacementData *placement = root.get_placement(id);
+            if (!placement)
+            {
+                report.unmatched.push_back(std::move(component.name));
+                continue;
+            }
+            const DesignData *cell = root.get_design(placement->reference_design);
+            if (!cell || cell->name != component.cell)
+            {
+                spdlog::error("read_def: COMPONENT {} places cell {}, but its placement places {} - left unchanged", component.name,
+                              component.cell, cell ? cell->name : "no cell");
+                report.cell_mismatches.push_back(std::move(component.name));
+                continue;
+            }
+            if (!component.location)
+                continue;
+            const bool moves = !placement->location || placement->location->x != component.location->x ||
+                               placement->location->y != component.location->y;
+            const bool turns = component.orientation && *component.orientation != placement->orientation;
+            if (!moves && !turns && component.status == placement->placement_status)
+                continue;
+            plan.emplace_back(id, PlacementChanges{.placement_status = component.status,
+                                                   .location = component.location,
+                                                   .orientation = component.orientation});
+        }
+
+        const auto names = [](const std::vector<std::string> &all)
+        {
+            constexpr size_t kShown = 10;
+            std::string text;
+            for (size_t i = 0; i < std::min(all.size(), kShown); ++i)
+                text += (i ? ", " : "") + all[i];
+            return all.size() > kShown ? fmt::format("{} and {} more", text, all.size() - kShown) : text;
+        };
+        if (!report.unmatched.empty())
+            spdlog::warn("read_def: {} component(s) match no placement: {}", report.unmatched.size(), names(report.unmatched));
+
+        // All or nothing: a refused update undoes the ones before it.
+        api_detail::OwnStep step(handle, "read_def");
+        editing::Transaction *const transaction = handle.command_history.current();
+        const size_t mark = transaction ? transaction->size() : 0;
+        const auto roll_back = [&](const std::string &error)
+        {
+            if (transaction)
+                transaction->rollback_to(root, mark);
+            step.fail();
+            return logged_error("read_def", error);
+        };
+        for (auto &[id, changes] : plan)
+        {
+            // The DEF's placement wins over a lock: unlock first, so the
+            // update may move it and lock it again.
+            const PlacementData before = *root.get_placement(id);
+            if (check_placement_update(root, before, changes))
+                if (const auto unlocked = update_placement(handle, id, PlacementChanges{.placement_status = PlacementStatus::PLACED}); !unlocked)
+                    return roll_back(unlocked.error());
+            if (const auto updated = update_placement(handle, id, std::move(changes)); !updated)
+                return roll_back(updated.error());
+            ++report.updated;
+        }
+        spdlog::info("read_def: updated {} placement(s) from '{}'", report.updated, path);
+        return report;
+    }
+
     std::expected<void, std::string> read_verilog(LeHandle &handle, std::span<const std::string> files, bool netlist, const std::string &library)
     {
         LeHandle *const h = &handle;

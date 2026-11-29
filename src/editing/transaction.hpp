@@ -63,6 +63,22 @@ namespace le::editing
             return failed;
         }
 
+        /// @brief Undo and drop every step after the first `size` ones,
+        /// last first, so an operation failing partway leaves the
+        /// transaction (and the Root) as before it started. Returns how
+        /// many undos failed.
+        size_t rollback_to(Root &root, size_t size)
+        {
+            size_t failed = 0;
+            while (steps_.size() > size)
+            {
+                failed += steps_.back()->undo(root) ? 0 : 1;
+                steps_.back()->release(root);
+                steps_.pop_back();
+            }
+            return failed;
+        }
+
         /// @brief Redo every step, first first. Returns how many failed.
         size_t redo_all(Root &root)
         {
