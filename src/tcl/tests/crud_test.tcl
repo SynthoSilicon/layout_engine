@@ -336,10 +336,16 @@ check_true "rects_count is no longer a property (removed, confusing once the lis
     [expr {![dict exists $shape_props rects_count]}]
 check_true "polygons_count is no longer a property" [expr {![dict exists $shape_props polygons_count]}]
 check_true "paths_count is no longer a property" [expr {![dict exists $shape_props paths_count]}]
-# A list of a plain scalar (not an embedded Klass) is untouched - still a
-# count, since there's no per-element to_property_string() to expand into.
-check "rect_masks_count is unaffected (list of a plain int, not an object)" \
-    0 [dict get $shape_props rect_masks_count]
+# A list of plain values reads back as a Tcl list of them.
+check "rect_masks is an (empty) list of ints" {} [dict get $shape_props rect_masks]
+update_shape $shape -rect_masks {1 2}
+check "update -rect_masks sets an int list" {1 2} [get_properties $shape .rect_masks]
+check_true "a non-number in a number list fails" [catch {update_shape $shape -rect_masks {x}}]
+check "a fraction in an int list fails with its reason" 1 \
+    [string match "*1.5 is not an integer*" [expr {[catch {update_shape $shape -rect_masks {1.5}} message] ? $message : {}}]]
+check "a refused update leaves the list unchanged" {1 2} [get_properties $shape .rect_masks]
+update_shape $shape -rect_masks {}
+check "an empty -rect_masks clears it" {} [get_properties $shape .rect_masks]
 
 # Two rects stay unambiguously grouped (not flattened into one 4-point
 # list) - update_shape -rects replaces the whole list, so pass both the
@@ -864,5 +870,23 @@ check "undo removes everything the read made" 1 [undo]
 check "the library is gone after undo" {} [get_libraries undone_read]
 check "redo reads it back" 1 [redo]
 check "the library is back after redo" library:undone_read [get_libraries undone_read]
+
+# A list of plain values takes a Tcl list on create and update; update
+# replaces the whole list, undoably.
+set rule [create_non_default_rule -name LIST_RULE -use_via_names {a {b c}}]
+check "create -use_via_names keeps each element" {a {b c}} [get_properties $rule .use_via_names]
+check "an element with a space reads back as one" {b c} [lindex [get_properties $rule .use_via_names] 1]
+le_repl_eval "update_non_default_rule $rule -use_via_names {c}"
+check "update -use_via_names replaces the list" c [get_properties $rule .use_via_names]
+check "undo restores the old list" 1 [undo]
+check "the old list is back after undo" {a {b c}} [get_properties $rule .use_via_names]
+check "redo re-applies the update" 1 [redo]
+check "the new list is back after redo" c [get_properties $rule .use_via_names]
+check "an omitted list flag leaves it unchanged" c \
+    [get_properties [update_non_default_rule $rule -hard_spacing 1] .use_via_names]
+le_repl_eval "update_non_default_rule $rule -use_via_names {}"
+check "an empty list flag clears the list" {} [get_properties $rule .use_via_names]
+check "undo restores the cleared list" 1 [undo]
+check "the list is back after undo" c [get_properties $rule .use_via_names]
 
 puts "le_tcl CRUD test passed"

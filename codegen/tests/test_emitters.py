@@ -129,3 +129,65 @@ class TestTheModelHoldsNoEmitters(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScalarListFields(unittest.TestCase):
+    """A list of plain values gets a create/update flag taking a Tcl list,
+    a <Type>Changes member and a Tcl-list property."""
+
+    def setUp(self):
+        self.color = Klass(name="Color", description="", is_enum=True,
+                           fields=[Field(name="RED", description="", type="int", value=0),
+                                   Field(name="BLUE", description="", type="int", value=1)])
+        self.klass = Klass(name="Marker", description="", fields=[
+            Field(name="tags", description="", type="str", is_list=True, example="a"),
+            Field(name="widths", description="", type="dbu", is_list=True, example=10),
+            Field(name="counts", description="", type="int", is_list=True, example=1),
+            Field(name="colors", description="", type="Color", is_list=True, example="RED"),
+            Field(name="hidden", description="", type="int", is_list=True, create_excluded=True),
+        ])
+        Schema(name="t", description="", namespace="t", classes=[self.color, self.klass], version="1.0.0").link()
+        self.fields = {f.name: f for f in self.klass.fields}
+
+    def test_kinds(self):
+        self.assertEqual(self.fields["tags"].scalar_list_kind(), "str")
+        self.assertEqual(self.fields["colors"].scalar_list_kind(), "str")
+        self.assertEqual(self.fields["widths"].scalar_list_kind(), "number")
+        self.assertIsNone(self.fields["hidden"].scalar_list_kind())
+        self.assertEqual([f.name for f in self.klass.get_create_fields()], ["tags", "widths", "counts", "colors"])
+
+    def test_slots_and_changes(self):
+        self.assertEqual(self.fields["tags"].cmd_param_slots("update"),
+                         [("int32_t", "has_tags"), ("const std::vector<std::string> &", "tags_list")])
+        self.assertEqual(self.fields["widths"].cmd_param_slots("create"),
+                         [("int32_t", "has_widths"), ("const double *", "widths_values"), ("int32_t", "widths_value_count")])
+        self.assertIn(("std::vector<int64_t>", "widths"), self.klass.edit_changes_members())
+        self.assertIn(("std::vector<Color>", "colors"), self.klass.edit_changes_members())
+        self.assertIn("const std::vector<std::string> &tags_list", self.klass.update_shim_params())
+
+    def test_swig_applies(self):
+        applies = self.klass.list_compound_swig_applies()
+        self.assertIn("&STRING_LIST { const std::vector<std::string> &tags_list }", applies)
+        self.assertIn("{ (const double *widths_values, int32_t widths_value_count) }", applies)
+
+    def test_parsing(self):
+        from codegen.emitters import tcl_shim
+        create = tcl_shim.create_native_body(self.klass)
+        self.assertIn("tags_value = std::vector<std::string>(tags_list.begin(), tags_list.end());", create)
+        self.assertIn("widths_value.push_back(to_dbu(item, *dbu_per_um));", create)
+        self.assertIn("if (item != std::floor(item))", create)
+        self.assertIn("le::color_from_string(item.c_str())", create)
+        self.assertIn(".tags = std::move(tags_value)", create)
+        update = tcl_shim.update_native_body(self.klass)
+        self.assertIn("if (has_tags)", update)
+        self.assertIn("changes.tags = has_tags ? std::optional<std::vector<std::string>>(std::move(tags_value)) : std::nullopt;", update)
+
+    def test_tcl_call_passes_the_list(self):
+        self.assertEqual(tcl_procs.cmd_tcl_call_args(self.fields["tags"], "update"),
+                         ["[_flag_given $args -tags]", "$opts(-tags)"])
+
+    def test_property_is_a_tcl_list(self):
+        prop = self.fields["tags"].wrap_with_to_display_property("value.tags", "t")
+        self.assertIn('make_string("tags", t::to_tcl_list(value.tags', prop)
+        prop = self.fields["widths"].wrap_with_to_display_property("value.widths", "t")
+        self.assertIn("t::format_coordinate_um(t::to_um(item, dbu_per_um))", prop)

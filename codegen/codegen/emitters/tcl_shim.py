@@ -43,8 +43,8 @@ def create_native_body(klass) -> str:
     owner_fields = klass.get_owner_fields()
     create_fields = klass.get_create_fields()
     reference_fields = klass.get_reference_create_fields()
-    enum_fields = [f for f in create_fields if f.is_enum_type()]
-    small_uint_fields = [f for f in create_fields if f.type in SMALL_UINT_MAX]
+    enum_fields = [f for f in create_fields if f.is_enum_type() and not f.is_list]
+    small_uint_fields = [f for f in create_fields if f.type in SMALL_UINT_MAX and not f.is_list]
     dbu_fields = [f for f in create_fields if f.cmd_uses_dbu()]
 
     for f in create_fields:
@@ -118,6 +118,10 @@ def create_native_body(klass) -> str:
     for f in list_compound_fields:
         add()
         lines.extend(f.list_compound_parse_lines("create", fail))
+    for f in create_fields:
+        if f.scalar_list_kind() is not None:
+            add()
+            lines.extend(f.scalar_list_parse_lines("create", fail))
 
     add()
     add(f"le::{klass.name}Data new_data{{")
@@ -167,7 +171,7 @@ def update_native_body(klass) -> str:
     parent_fields = klass.get_parent_fields()
     create_fields = klass.get_create_fields()
     reference_fields = klass.get_reference_create_fields()
-    enum_fields = [f for f in create_fields if f.is_enum_type()]
+    enum_fields = [f for f in create_fields if f.is_enum_type() and not f.is_list]
     dbu_fields = [f for f in create_fields if f.cmd_uses_dbu()]
     single_parent = parent_fields[0] if len(parent_fields) == 1 else None
 
@@ -187,7 +191,7 @@ def update_native_body(klass) -> str:
             add("}")
 
     for f in create_fields:
-        if f.type not in SMALL_UINT_MAX:
+        if f.type not in SMALL_UINT_MAX or f.is_list:
             continue
         add()
         add(f"if (has_{f.name} && ({f.name} < 0 || {f.name} > {SMALL_UINT_MAX[f.type]}))")
@@ -220,6 +224,10 @@ def update_native_body(klass) -> str:
     for f in list_compound_fields:
         add()
         lines.extend(f.list_compound_parse_lines("update", fail))
+    for f in create_fields:
+        if f.scalar_list_kind() is not None:
+            add()
+            lines.extend(f.scalar_list_parse_lines("update", fail))
 
     add()
     add(f"le::{klass.name}Changes changes;")

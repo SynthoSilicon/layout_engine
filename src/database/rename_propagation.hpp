@@ -176,7 +176,7 @@ namespace le
             if (!existing)
                 continue;
             const RouteData before = *existing;
-            if (root.update_route(id, LayoutId{}, std::nullopt, name, std::nullopt, std::nullopt, std::nullopt))
+            if (root.update_route(id, LayoutId{}, std::nullopt, name, std::nullopt, std::nullopt, std::nullopt, std::nullopt))
             {
                 on_route_renamed(id, before, *root.get_route(id));
                 ++result.routes_renamed;

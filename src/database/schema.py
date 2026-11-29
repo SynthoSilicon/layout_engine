@@ -631,7 +631,7 @@ schema = Schema(
                 Field(name="layer", description="Parent layer", type="Layer", parent="spacing_table_two_widths"),
                 Field(name="width", description="In database units", type="dbu", example=1500),
                 Field(name="prl", example=200, description="Optional PRL (parallel run length), in database units", type="dbu", is_optional=True),
-                Field(name="spacings", description="One spacing value per column, in database units", type="dbu", is_list=True),
+                Field(name="spacings", description="One spacing value per column, in database units", type="dbu", example=200, is_list=True),
             ],
         ),
         Klass(
@@ -687,8 +687,8 @@ schema = Schema(
                 Field(name="type", description="PEAK, AVERAGE, or RMS", type="str", example="AVERAGE"),
                 Field(name="one_entry", description="Plain-scalar form value, in the LEF file's declared units", type="double", example=5.5, is_optional=True),
                 Field(name="frequency", description="AC-only FREQUENCY row, in Hz - no dbu conversion", type="double", example=1000000.0, is_list=True),
-                Field(name="width", description="WIDTH row (ROUTING layers), in database units", type="dbu", is_list=True),
-                Field(name="cutarea", description="CUTAREA row (CUT layers), in database units squared", type="dbu2", is_list=True),
+                Field(name="width", description="WIDTH row (ROUTING layers), in database units", type="dbu", example=200, is_list=True),
+                Field(name="cutarea", description="CUTAREA row (CUT layers), in database units squared", type="dbu2", example=40000, is_list=True),
                 Field(name="table_entries", description="Flat TABLEENTRIES row - interpreted against the frequency/width/cutarea counts", type="double", example=0.0000005, is_list=True),
             ],
         ),
@@ -3004,7 +3004,7 @@ schema = Schema(
                 Field(name="use", description="What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset", type="SignalUse", example="POWER", is_optional=True),
                 Field(name="wires", description="Routed wiring and vias, one Wire per layer (DEF NETS/SPECIALNETS ROUTED/NEW)", type="Wire", is_list=True, is_child=True),
                 Field(name="shapes", description="Routed geometry a Wire can't hold: non-Manhattan or out-of-range segments, via arrays, vias that don't name a known via, and SPECIALNETS RECT and POLYGON shapes", type="Shape", is_list=True, is_child=True),
-                Field(name="shield_nets", description="The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index", type="str", is_list=True),
+                Field(name="shield_nets", description="The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index", type="str", example="VSS", is_list=True),
             ],
         ),
         Klass(

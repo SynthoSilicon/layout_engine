@@ -802,7 +802,7 @@ class Klass:
         parts = []
         for f in self.get_create_fields():
             for ctype, pname in f.cmd_param_slots(mode):
-                parts.append(f"{ctype}{pname}" if ctype.endswith("*") else f"{ctype} {pname}")
+                parts.append(f"{ctype}{pname}" if ctype.endswith(("*", "&")) else f"{ctype} {pname}")
         return parts
 
     def _create_field_forward_parts(self, mode: str) -> List[str]:
@@ -862,8 +862,9 @@ class Klass:
     def list_compound_swig_applies(self) -> str:
         """
         `%apply` lines (le_api.i) letting each of this class's own
-        list_compound_kind() create fields reuse the existing
-        POINTS_ARRAY_UM/POINTS_COORD_COUNT typemap (le_api.i's own
+        list_compound_kind() and "number" scalar_list_kind() create fields
+        reuse the existing POINTS_ARRAY_UM/POINTS_COORD_COUNT typemap (a
+        "str" one the STRING_LIST typemap) (le_api.i's own
         coordinate-list typemap, hand-written there since it needs real
         Tcl_Interp/Tcl_ListObjGetElements access no generated code
         touches) under its own `<field>_flat_um`/
@@ -882,6 +883,17 @@ class Klass:
                 lines.append(
                     "%apply (const double *POINTS_ARRAY_UM, int32_t POINTS_COORD_COUNT) "
                     f"{{ (const double *{f.list_compound_c_param_name()}, int32_t {f.name}_flat_count) }};"
+                )
+            elif f.scalar_list_kind() == "number":
+                values, count = f.scalar_list_c_param_names()
+                lines.append(
+                    "%apply (const double *POINTS_ARRAY_UM, int32_t POINTS_COORD_COUNT) "
+                    f"{{ (const double *{values}, int32_t {count}) }};"
+                )
+            elif f.scalar_list_kind() == "str":
+                lines.append(
+                    "%apply const std::vector<std::string> &STRING_LIST "
+                    f"{{ const std::vector<std::string> &{f.scalar_list_c_param_names()[0]} }};"
                 )
         return "\n".join(lines)
 
@@ -1810,6 +1822,105 @@ class Field:
         """The flat-array C parameter name for this list-compound create field - `<field>_flat_um`."""
         return f"{self.name}_flat_um"
 
+    def scalar_list_kind(self) -> Optional[str]:
+        """
+        Whether this is_list field is a list of plain values eligible for
+        its own create_<type>/update_<type> flag, which takes a Tcl list:
+        "str" for a list of str or of an enum (crossing the Tcl shim as a
+        `const std::vector<std::string> &`, an enum's values by name),
+        "number" for a list of int/double/dbu/bool (a `const double *`
+        plus count, a dbu list in microns). None for anything else,
+        including a list of embedded structs (see list_compound_kind()).
+        """
+        if not self.is_list or self.has_parent() or self.is_child or self.create_excluded:
+            return None
+        tk = self._type_klass
+        if tk is not None:
+            return "str" if tk.is_enum else None
+        if self.type == "str":
+            return "str"
+        if self.type in ("int", "double", "bool") or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX:
+            return "number"
+        return None
+
+    def scalar_list_c_param_names(self) -> List[str]:
+        """The C parameter name(s) of this scalar-list create field's value:
+        `<field>_list` for a "str" list, `<field>_values`/`<field>_value_count`
+        for a "number" list."""
+        if self.scalar_list_kind() == "str":
+            return [f"{self.name}_list"]
+        return [f"{self.name}_values", f"{self.name}_value_count"]
+
+    def scalar_list_parse_lines(self, mode: str, fail: Callable[[str], List[str]]) -> List[str]:
+        """
+        Tcl-shim statements (8-space indented, like
+        list_compound_parse_lines()) turning this scalar-list create
+        field's slots into a `<field>_value` local of root_value_cpp_type():
+        always parsed in create mode (an omitted flag is an empty list),
+        only when `has_<field>` is set in update mode. An enum list parses
+        each name, an int list refuses a fraction and a small unsigned
+        type a value out of its range, a dbu list converts microns
+        (needs `dbu_per_um`, see cmd_uses_dbu()).
+        """
+        name = self.name
+        lines: List[str] = []
+
+        def add(text: str = "", depth: int = 0) -> None:
+            lines.append(f"        {'    ' * depth}{text}" if text else "")
+
+        add(f"{self.root_value_cpp_type()} {name}_value;")
+        guarded = mode == "update"
+        if guarded:
+            add(f"if (has_{name})")
+            add("{")
+        d = 1 if guarded else 0
+        tk = self._type_klass
+        if self.scalar_list_kind() == "str":
+            (param,) = self.scalar_list_c_param_names()
+            if tk is None:
+                add(f"{name}_value = {self.root_value_cpp_type()}({param}.begin(), {param}.end());", d)
+            else:
+                add(f"for (const std::string &item : {param})", d)
+                add("{", d)
+                add(f"    const std::optional<le::{self.type}> parsed = le::{tk.to_snake_case()}_from_string(item.c_str());", d)
+                add("    if (!parsed)", d)
+                add("    {", d)
+                for fail_line in fail(f"-{name}: unrecognized value '{{}}'", "item"):
+                    add(f"        {fail_line}", d)
+                add("    }", d)
+                add(f"    {name}_value.push_back(*parsed);", d)
+                add("}", d)
+        else:
+            param, count = self.scalar_list_c_param_names()
+            add(f"for (int32_t i = 0; i < {count}; ++i)", d)
+            add("{", d)
+            add(f"    const double item = {param}[i];", d)
+            if self.type in DBU_TYPES:
+                value = f"{_to_dbu_fn(self.type)}(item, *dbu_per_um)"
+            elif self.type == "bool":
+                value = "item != 0.0"
+            elif self.type == "double":
+                value = "item"
+            else:
+                cpp_type = "int" if self.type == "int" else self.type
+                if self.type in SMALL_UINT_MAX:
+                    bad = f"item != std::floor(item) || item < 0 || item > {SMALL_UINT_MAX[self.type]}"
+                    message = f"-{name}: {{}} is not an integer from 0 to {SMALL_UINT_MAX[self.type]}"
+                else:
+                    bad = "item != std::floor(item)"
+                    message = f"-{name}: {{}} is not an integer"
+                add(f"    if ({bad})", d)
+                add("    {", d)
+                for fail_line in fail(message, "item"):
+                    add(f"        {fail_line}", d)
+                add("    }", d)
+                value = f"static_cast<{cpp_type}>(item)"
+            add(f"    {name}_value.push_back({value});", d)
+            add("}", d)
+        if guarded:
+            add("}")
+        return lines
+
     def list_compound_parse_lines(self, mode: str, fail: Callable[[str], List[str]]) -> List[str]:
         """
         Tcl-shim-layer statements (8-space indented, matching tcl_shim.create_native_body()/
@@ -1968,17 +2079,17 @@ class Field:
         Symmetry/DensityCheckWindow/... - see is_compound_create_field()),
         exploded into one flag with several C slots, or a *list* of
         flattenable embedded structs (see list_compound_kind() - e.g.
-        Shape.rects/polygons/paths). A plain scalar list (e.g.
-        Shape.rect_masks) or a non-flattenable embedded struct (e.g.
-        ParallelRunLengthSpacingTable, a genuine variable-size table)
-        stays excluded, deferred to a future add_X/set_X round. Never
+        Shape.rects/polygons/paths), or a list of plain values (see
+        scalar_list_kind() - e.g. Shape.rect_masks). A non-flattenable
+        embedded struct (e.g. ParallelRunLengthSpacingTable, a genuine
+        variable-size table) stays excluded. Never
         True if create_excluded is set, regardless of what this field
         would otherwise structurally qualify as.
         """
         if self.create_excluded or self.has_parent() or self.is_child:
             return False
         if self.is_list:
-            return self.list_compound_kind() is not None
+            return self.list_compound_kind() is not None or self.scalar_list_kind() is not None
         if self._type_klass is None or self._type_klass.is_enum:
             return True
         return self.is_compound_create_field()
@@ -2011,7 +2122,7 @@ class Field:
             return False
         if self.is_compound_create_field():
             return False
-        if self.list_compound_kind() is not None:
+        if self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return False
         return not self.is_optional
 
@@ -2043,7 +2154,7 @@ class Field:
           is required there), and in create mode whenever create_required()
           is False.
         """
-        if self.is_compound_create_field() or self.list_compound_kind() is not None:
+        if self.is_compound_create_field() or self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return True
         if mode == "update":
             return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX
@@ -2103,6 +2214,13 @@ class Field:
             slots.append(("const double *", self.list_compound_c_param_name()))
             slots.append(("int32_t", f"{self.name}_flat_count"))
             return slots
+        if self.scalar_list_kind() == "str":
+            slots.append(("const std::vector<std::string> &", self.scalar_list_c_param_names()[0]))
+            return slots
+        if self.scalar_list_kind() == "number":
+            values, count = self.scalar_list_c_param_names()
+            slots += [("const double *", values), ("int32_t", count)]
+            return slots
         ck = self.compound_klass()
         if ck is None:
             slots.append((self.create_c_type(), self.create_c_param_name()))
@@ -2134,6 +2252,8 @@ class Field:
             exprs.append(self.list_compound_c_param_name())
             exprs.append(f"{self.name}_flat_count")
             return exprs
+        if self.scalar_list_kind() is not None:
+            return exprs + self.scalar_list_c_param_names()
         ck = self.compound_klass()
         if ck is not None:
             for flat, leaf in ck.embedded_scalar_leaves():
@@ -2233,6 +2353,9 @@ class Field:
             # move, never optional-wrapped - ShapeData.rects etc. are
             # themselves plain std::vector<T>, never std::optional<...>.
             return f"std::move({self.name}_value)"
+        if self.scalar_list_kind() is not None:
+            # Parsed by Field.scalar_list_parse_lines(); stored as a plain list.
+            return f"std::move({self.name}_value)"
         name = self.create_c_param_name()
         if self.is_enum_type():
             return f"*parsed_{self.name}" if self.create_required() else f"parsed_{self.name}"
@@ -2272,8 +2395,11 @@ class Field:
         "le::"; `qualified=False` (root_hpp_j2.py's own parameter
         declaration, already inside `namespace le`) leaves it bare.
         """
-        if self.list_compound_kind() is not None:
-            element = f"le::{self.type}" if qualified else self.type
+        if self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
+            if self.list_compound_kind() is not None or self.is_enum_type():
+                element = f"le::{self.type}" if qualified else self.type
+            else:
+                element = TYPEMAP[self.type][0] if self.type in TYPEMAP else self.type
             container = self.list_container()
             if container != "std::vector" and qualified:
                 container = "le::" + container
@@ -2316,6 +2442,8 @@ class Field:
         though it's fetched unconditionally, since the surrounding
         ternary only evaluates the branch it selects.
         """
+        if self.scalar_list_kind() is not None:
+            return f"has_{self.name} ? std::optional<{self.root_value_cpp_type()}>(std::move({self.name}_value)) : std::nullopt"
         if self.is_enum_type():
             return f"parsed_{self.name}"
         if self.type == "str":
@@ -2596,6 +2724,26 @@ class Field:
             return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}), {namespace}::PropertyValue::Unit::{unit})'
         return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'  # int/bool/etc.
 
+    def _scalar_list_item_display_expr(self, item: str, namespace: str, dbu_var: str) -> Optional[str]:
+        """
+        A std::string expression showing one element `item` of this list
+        of plain values (str, enum, number, bool) the way a scalar field
+        of its type shows - a dbu in microns, a bool as 0/1. None for a
+        list of anything else.
+        """
+        tk = self._type_klass
+        if tk is not None:
+            return f"{namespace}::to_string({item})" if tk.is_enum else None
+        if self.type == "str":
+            return f"std::string({item})"
+        if self.type in DBU_TYPES:
+            return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({item}, {dbu_var}))"
+        if self.type in ("float", "double", "long double"):
+            return f"std::format(\"{{}}\", static_cast<double>({item}))"
+        if self.type in ("int", "bool") or self.type in SMALL_UINT_MAX:
+            return f"std::to_string(static_cast<int64_t>({item}))"
+        return None
+
     def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um") -> str:
         """
         The to_properties()-facing sibling of wrap_with_to_property(),
@@ -2607,12 +2755,19 @@ class Field:
         to_property_list_string() call threads `dbu_var` through so a
         `dbu` field nested inside an embedded struct (e.g. Point.x via
         Rect.ll) converts too, so every type's embedded
-        Rect/Point/Polygon/Path fields show clean microns.
+        Rect/Point/Polygon/Path fields show clean microns. A list of plain
+        values shows as a Tcl list of them under its own name.
         """
         name = self.name
         if self.is_list:
             if self.is_reference() and self._references_embedded_klass():
                 return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_property_list_string({code}, {dbu_var}))'
+            item = self._scalar_list_item_display_expr("item", namespace, dbu_var)
+            if item is not None:
+                return (
+                    f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_tcl_list({code}, '
+                    f"[&](const auto &item) {{ return {item}; }}))"
+                )
             return f'{namespace}::PropertyValue::make_int("{name}_count", static_cast<int64_t>({code}.size()))'
 
         if self._optional_enum_needs_unset_guard():
