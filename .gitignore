@@ -6,6 +6,7 @@ test_data
 # Debug (ctest) and Release (le_shell/le_tcl) trees - see docs/BUILD.md.
 build/
 build_release/
+build_*/
 
 # lefdef produces these during `make`; not source, don't commit them.
 # Every subdirectory (lef/, clef/, clefzlib/, lefdiff/, lefrw/, lefwrite/,
