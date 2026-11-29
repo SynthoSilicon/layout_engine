@@ -492,6 +492,74 @@ int read_def_placements_cmd(const char *path, const char *layout_token)
     return error.empty() ? 0 : fail(error + " - left unchanged");
 }
 
+const char *replace_report_table_cmd(const char *name, const char *description, const char *source,
+                                     const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows)
+{
+    le::ReportTableData table{.name = name ? name : "", .source = source ? source : ""};
+    if (description && *description)
+        table.description = description;
+    for (const std::vector<std::string> &column : columns)
+    {
+        if (column.empty() || column.size() > 3)
+            return fail_text(std::format("replace_report_table: a column is {{name ?type? ?units?}}, got {} values", column.size()));
+        le::ReportColumn &added = table.columns.emplace_back(le::ReportColumn{.name = column[0]});
+        if (column.size() > 1)
+        {
+            const std::optional<le::ReportColumnType> type = le::report_column_type_from_string(column[1]);
+            if (!type)
+                return fail_text(std::format("replace_report_table: column '{}' has unknown type '{}' (STRING, INTEGER or REAL)", column[0], column[1]));
+            added.type = *type;
+        }
+        if (column.size() > 2)
+            added.units = column[2];
+    }
+    for (const std::vector<std::string> &row : rows)
+    {
+        if (row.empty())
+            return fail_text("replace_report_table: a row is {status cell...}, got an empty one");
+        table.rows.push_back(le::ReportRow{.status = row[0], .cells = {row.begin() + 1, row.end()}});
+    }
+    le::WriteView view = write_view();
+    const auto created = view.replace_report_table(std::move(table));
+    if (!created)
+        return fail_text("replace_report_table: " + created.error());
+    return return_string(format_report_table_id(lookup(view), *created));
+}
+
+int delete_report_tables_cmd(const char *source)
+{
+    const auto deleted = write_view().delete_report_tables(source ? source : "");
+    if (!deleted)
+    {
+        last_error() = deleted.error();
+        return -1;
+    }
+    return static_cast<int>(*deleted);
+}
+
+const char *write_report_csv_cmd(const char *directory, const std::vector<std::string> &tables)
+{
+    // No tables writes nothing and returns "" too: the Tcl proc tells the
+    // two apart by last_error_cmd.
+    last_error().clear();
+    le::WriteView view = write_view();
+    std::vector<le::ReportTableId> ids;
+    for (const std::string &token : tables)
+    {
+        const le::ReportTableId id = resolve_report_table_id(lookup(view), token.c_str());
+        if (!id.valid())
+            return fail_text(std::format("write_report_csv: unknown report table '{}'", token));
+        ids.push_back(id);
+    }
+    const auto written = view.write_report_csv(directory ? directory : "", ids);
+    if (!written)
+        return fail_text("write_report_csv: " + written.error());
+    std::string lines;
+    for (const std::string &path : *written)
+        lines += (lines.empty() ? "" : "\n") + path;
+    return return_string(std::move(lines));
+}
+
 // paths is a space-separated list of one or more filenames - same
 // plain-word-split convention write_lef_cmd's own abstract_tokens uses
 // above (no filename this project's own test fixtures/workflow uses

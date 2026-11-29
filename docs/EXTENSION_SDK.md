@@ -356,6 +356,27 @@ database change, except reading a file. Every read is on `ReadView` and
 | `read_def_placements(path, layout)` | Sets each Placement of `layout` (the current Layout if invalid) that a placed DEF component names to the component's status, location and orientation, reading only DESIGN, UNITS and COMPONENTS. Fails, changing nothing, if the DEF is of another design, has no COMPONENTS, or an update is refused. A component with no placement is skipped; one placing another cell or with an unrecognized orientation is left out. Returns a `le::DefPlacementsReport` (how many changed, unmatched components, cell mismatches, invalid components); recorded like any edit, so mutation listeners see each changed Placement. |
 | `write_lef(path, abstracts, library, layers)`, `write_def(path, layout)`, `write_db(path, with_session)`, `write_verilog_stubs(path, library)` | Write one; leaving out the Abstracts, Layout or Library means the current one, as in Tcl. |
 
+**Report tables.** A `le::ReportTable` holds a check's results for the
+Reports panel and CSV: a name (unique, used as its file name), a
+description, a `source` label naming your check, `columns`
+(`le::ReportColumn`: name, `le::ReportColumnType` STRING/INTEGER/REAL, units)
+and `rows` (`le::ReportRow`: a status such as `pass`, `fail`, `review` or
+`error`, and one cell string per column). They live in the session only:
+`write_db` doesn't save them. Make one with `create_report_table(data)`, or
+with `replace_report_table(data)` to replace the table of the same name;
+`delete_report_tables(source)` deletes every table of a source, and
+`write_report_csv(directory, tables)` writes `<name>.csv` files (every
+table if `tables` is empty). All three are on `WriteView` and undoable.
+
+```cpp
+le::ext::WriteView view = ctx.write("my_ext_check");
+view.delete_report_tables("my_ext");
+le::ReportTableData table{.name = "unplaced", .source = "my_ext",
+                          .columns = {{.name = "cell"}, {.name = "area", .type = le::ReportColumnType::REAL, .units = "um2"}}};
+table.rows.push_back({.status = "fail", .cells = {"u1", "12.5"}});
+view.replace_report_table(std::move(table));
+```
+
 The ones that can fail return `std::expected<void, std::string>`. A file
 read or write also logs what it reports, as the Tcl commands do, so there is
 no need to log its error again. Reading a large file holds the session's
@@ -529,6 +550,12 @@ def extend(schema):
   fill alpha of 0 draws outlines only. Colors style the purpose's own row;
   `per_layer` columns keep their layer's color, but take `fill_pattern`.
   The user's color from the Layers panel still overrides yours.
+- **Session-only classes:** `Klass(..., persistent=False)` keeps a class
+  out of `.led` files: `write_db` doesn't save its objects, and it isn't
+  part of your schema's history, so adding or changing it needs no
+  `VERSION` bump or migration. Mark the embedded structs and enums only
+  it uses the same way. A persistent class can't store one (the build
+  fails), though it may list one as children.
 - **History:** the build writes `schema_history/<VERSION>.json` beside
   `schema_ext.py`. Commit it. Changing the schema without bumping
   `VERSION` fails the build, as for core. While a version is not yet
@@ -929,6 +956,11 @@ The first version.
   functions, `ExtensionContext::handle()` and `le::ext::to_c`/`from_c` are
   gone. Use the views; make a session with `le::Session` and give
   `session.handle()` to `ExtensionContext`.
+- Report tables on `WriteView` (added in 0.3, without a version bump):
+  `create_report_table`, `replace_report_table`, `delete_report_tables`
+  and `write_report_csv`, with `ReportTableData`, `ReportColumn`,
+  `ReportColumnType` and `ReportRow`; and `Klass(persistent=False)` for
+  session-only database classes.
 - Tcl help: an extension's commands are tagged as its own
   (`register_command_help`'s optional attributes dict), so Layout Engine's
   command reference leaves them out.

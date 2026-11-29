@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -194,6 +195,20 @@ namespace le::gui
         /// only when the database has changed.
         const std::vector<LibraryEntry> &libraries();
 
+        // The Reports panel. A table's columns and rows are copied once per
+        // id: only creating a table sets them (replacing one makes a new id).
+        struct ReportTableEntry
+        {
+            ReportTableId id;
+            std::string name;
+            std::string description;
+            std::string source;
+            std::shared_ptr<const ReportTableData> content;
+        };
+        /// @brief Every report table, in database order; re-read only when
+        /// the database has changed.
+        const std::vector<ReportTableEntry> &report_tables();
+
         // --- Actions ---
 
         // Opens `design`'s Abstract/Layout and fits the view to it: direct
@@ -294,5 +309,7 @@ namespace le::gui
         State state_;
         std::vector<LibraryEntry> libraries_;
         std::optional<uint64_t> libraries_version_; // the mutation version libraries_ was read at
+        std::vector<ReportTableEntry> report_tables_;
+        std::optional<uint64_t> report_tables_version_;
     };
 }

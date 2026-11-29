@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 // The Tcl-facing session shim: bare, handle-free functions named with
 // domain vocabulary that le_api.i wraps into Tcl commands. They call the
@@ -55,6 +57,16 @@ int read_lef(const char *path, const char *library_name);
 int read_def(const char *path, const char *library_name);
 /// @brief read_def -placements_only: `layout_token` empty means the current Layout.
 int read_def_placements_cmd(const char *path, const char *layout_token);
+/// @brief replace_report_table: each of `columns` is {name ?type? ?units?}
+/// (type STRING, INTEGER or REAL, default STRING), each of `rows`
+/// {status cell...}. The new table's token, or "" on an error.
+const char *replace_report_table_cmd(const char *name, const char *description, const char *source,
+                                     const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows);
+/// @brief How many tables with source `source` it deleted, or -1 on an error.
+int delete_report_tables_cmd(const char *source);
+/// @brief Writes `tables` (tokens; every table if empty) as CSV into
+/// `directory`: the paths written, one per line, or "" on an error.
+const char *write_report_csv_cmd(const char *directory, const std::vector<std::string> &tables);
 /// @brief Reads every file in `paths` (space-separated) in one read, so a
 /// netlist elaborates together with the stub files its cells come from
 /// (verilog_stub_writer.hpp).
