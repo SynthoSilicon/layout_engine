@@ -85,7 +85,8 @@ def example_errors(classes: List[Klass]) -> List[str]:
     """
     Every create field without a usable example: none, one that isn't a
     value of its type, or one equal to the value the field has when it's
-    left out (an update to it would change nothing).
+    left out (an update to it would change nothing). A list's example is
+    one element, so it never equals the empty list it has when left out.
     """
     errors = []
     for klass in classes:
@@ -97,7 +98,7 @@ def example_errors(classes: List[Klass]) -> List[str]:
             errors += _value_errors(where, field.type, field._type_klass, field.example)
             if field.default is not None and field.example == field.default:
                 errors.append(f"{where}: example {field.example!r} is its default")
-            elif not field.is_optional and field.default is None and field.example == _unset_value(field):
+            elif not field.is_list and not field.is_optional and field.default is None and field.example == _unset_value(field):
                 errors.append(f"{where}: example {field.example!r} is the value it has when left out")
     return errors
 

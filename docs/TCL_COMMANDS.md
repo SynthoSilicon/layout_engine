@@ -130,7 +130,7 @@ Creates a Layer and returns its token. Layer: A routing layer
 
 ### create_layer_density_entry
 
-`create_layer_density_entry [-ac_layer <token>] [-dc_layer <token>] -type <str> [-one_entry <double>] [-help]`
+`create_layer_density_entry [-ac_layer <token>] [-dc_layer <token>] -type <str> [-one_entry <double>] [-frequency <double...>] [-width <um...>] [-cutarea <um2...>] [-table_entries <double...>] [-help]`
 
 Creates a LayerDensityEntry and returns its token. LayerDensityEntry: One LEF ACCURRENTDENSITY/DCCURRENTDENSITY block (PEAK, AVERAGE, or RMS) - either a plain scalar or a table, never both.
 
@@ -140,6 +140,10 @@ Creates a LayerDensityEntry and returns its token. LayerDensityEntry: One LEF AC
 | `-dc_layer` | `token` | no | Parent Layer token - give exactly one of the parent flags |
 | `-type` | `str` | yes | PEAK, AVERAGE, or RMS |
 | `-one_entry` | `double` | no | Plain-scalar form value, in the LEF file's declared units |
+| `-frequency` | `double...` | no | AC-only FREQUENCY row, in Hz - no dbu conversion |
+| `-width` | `um...` | no | WIDTH row (ROUTING layers), in microns |
+| `-cutarea` | `um2...` | no | CUTAREA row (CUT layers), in square microns |
+| `-table_entries` | `double...` | no | Flat TABLEENTRIES row - interpreted against the frequency/width/cutarea counts |
 
 ### create_min_step
 
@@ -173,7 +177,7 @@ Creates a MinimumCut and returns its token. MinimumCut: One LEF MINIMUMCUT rule 
 
 ### create_non_default_rule
 
-`create_non_default_rule -technology <token> -name <str> [-hard_spacing <bool>] [-help]`
+`create_non_default_rule -technology <token> -name <str> [-hard_spacing <bool>] [-use_via_names <str...>] [-use_via_rule_names <str...>] [-help]`
 
 Creates a NonDefaultRule and returns its token. NonDefaultRule: An alternate per-net routing rule (LEF NONDEFAULTRULE) - layer width/spacing overrides plus optional embedded or referenced vias
 
@@ -182,6 +186,8 @@ Creates a NonDefaultRule and returns its token. NonDefaultRule: An alternate per
 | `-technology` | `token` | yes | Parent Technology token |
 | `-name` | `str` | yes | The name of the rule |
 | `-hard_spacing` | `bool` | no | Whether HARDSPACING was specified (5.6) |
+| `-use_via_names` | `str...` | no | Names of technology-level VIAs this rule uses (5.6 USEVIA) - empty for a rule with no explicit USEVIA statements |
+| `-use_via_rule_names` | `str...` | no | Names of technology-level VIARULEs this rule uses (5.6 USEVIARULE) |
 
 ### create_non_default_rule_layer
 
@@ -334,7 +340,7 @@ Creates a Technology and returns its token. Technology: Technology information s
 
 ### create_two_widths_spacing_entry
 
-`create_two_widths_spacing_entry -layer <token> -width <um> [-prl <um>] [-help]`
+`create_two_widths_spacing_entry -layer <token> -width <um> [-prl <um>] [-spacings <um...>] [-help]`
 
 Creates a TwoWidthsSpacingEntry and returns its token. TwoWidthsSpacingEntry: One WIDTH row of a LEF SPACINGTABLE TWOWIDTHS block (5.7) - Layer.spacing_table_two_widths holds every row
 
@@ -343,6 +349,7 @@ Creates a TwoWidthsSpacingEntry and returns its token. TwoWidthsSpacingEntry: On
 | `-layer` | `token` | yes | Parent Layer token |
 | `-width` | `um` | yes | In microns |
 | `-prl` | `um` | no | Optional PRL (parallel run length), in microns |
+| `-spacings` | `um...` | no | One spacing value per column, in microns |
 
 ### create_via
 
@@ -359,7 +366,7 @@ Creates a Via and returns its token. Via: A fixed/default via definition (LEF VI
 
 ### create_via_layer
 
-`create_via_layer [-via <token>] [-non_default_rule_via <token>] [-layout_via <token>] -layer_name <str> [-help]`
+`create_via_layer [-via <token>] [-non_default_rule_via <token>] [-layout_via <token>] -layer_name <str> [-rect_masks <int...>] [-polygon_masks <int...>] [-help]`
 
 Creates a ViaLayer and returns its token. ViaLayer: One layer's geometry within a VIA - LEF VIA geometry supports RECT/POLYGON only, no PATH/ITERATE.
 
@@ -369,10 +376,12 @@ Creates a ViaLayer and returns its token. ViaLayer: One layer's geometry within 
 | `-non_default_rule_via` | `token` | no | Parent NonDefaultRuleVia token - give exactly one of the parent flags |
 | `-layout_via` | `token` | no | Parent LayoutVia token - give exactly one of the parent flags |
 | `-layer_name` | `str` | yes | The name of the layer |
+| `-rect_masks` | `int...` | no | MASK color per entry of rects (LEF RECT MASK n, 5.8) - parallel array, 0 meaning no mask; empty if no rect in this layer ever set one - same convention as Shape.rect_masks |
+| `-polygon_masks` | `int...` | no | MASK color per entry of polygons (LEF POLYGON MASK n, 5.8) - parallel array, same convention as rect_masks |
 
 ### create_via_rule
 
-`create_via_rule -technology <token> -name <str> [-is_generate <bool>] [-is_default <bool>] [-help]`
+`create_via_rule -technology <token> -name <str> [-is_generate <bool>] [-is_default <bool>] [-via_names <str...>] [-help]`
 
 Creates a ViaRule and returns its token. ViaRule: A via generation rule (LEF VIARULE, GENERATE or not)
 
@@ -382,6 +391,7 @@ Creates a ViaRule and returns its token. ViaRule: A via generation rule (LEF VIA
 | `-name` | `str` | yes | The name of the via rule |
 | `-is_generate` | `bool` | no | Whether this is a VIARULE ... GENERATE (vs. a plain VIARULE listing specific vias) |
 | `-is_default` | `bool` | no | Whether this is the GENERATE DEFAULT via rule (LEF VIARULE ... GENERATE DEFAULT) |
+| `-via_names` | `str...` | no | Specific via names this rule applies to (LEF VIA name - non-GENERATE only) |
 
 ### create_via_rule_layer
 
@@ -1017,7 +1027,7 @@ Changes the given fields of a Layer; omitted flags leave a field unchanged.
 
 ### update_layer_density_entry
 
-`update_layer_density_entry <id> [-type <str>] [-one_entry <double>] [-help]`
+`update_layer_density_entry <id> [-type <str>] [-one_entry <double>] [-frequency <double...>] [-width <um...>] [-cutarea <um2...>] [-table_entries <double...>] [-help]`
 
 Changes the given fields of a LayerDensityEntry; omitted flags leave a field unchanged.
 
@@ -1025,6 +1035,10 @@ Changes the given fields of a LayerDensityEntry; omitted flags leave a field unc
 | --- | --- | --- | --- |
 | `-type` | `str` | no | PEAK, AVERAGE, or RMS |
 | `-one_entry` | `double` | no | Plain-scalar form value, in the LEF file's declared units |
+| `-frequency` | `double...` | no | AC-only FREQUENCY row, in Hz - no dbu conversion |
+| `-width` | `um...` | no | WIDTH row (ROUTING layers), in microns |
+| `-cutarea` | `um2...` | no | CUTAREA row (CUT layers), in square microns |
+| `-table_entries` | `double...` | no | Flat TABLEENTRIES row - interpreted against the frequency/width/cutarea counts |
 
 ### update_min_step
 
@@ -1058,7 +1072,7 @@ Changes the given fields of a MinimumCut; omitted flags leave a field unchanged.
 
 ### update_non_default_rule
 
-`update_non_default_rule <id> [-technology <token>] [-name <str>] [-hard_spacing <bool>] [-help]`
+`update_non_default_rule <id> [-technology <token>] [-name <str>] [-hard_spacing <bool>] [-use_via_names <str...>] [-use_via_rule_names <str...>] [-help]`
 
 Changes the given fields of a NonDefaultRule; omitted flags leave a field unchanged.
 
@@ -1067,6 +1081,8 @@ Changes the given fields of a NonDefaultRule; omitted flags leave a field unchan
 | `-technology` | `token` | no | Move it to this Technology (token) |
 | `-name` | `str` | no | The name of the rule |
 | `-hard_spacing` | `bool` | no | Whether HARDSPACING was specified (5.6) |
+| `-use_via_names` | `str...` | no | Names of technology-level VIAs this rule uses (5.6 USEVIA) - empty for a rule with no explicit USEVIA statements |
+| `-use_via_rule_names` | `str...` | no | Names of technology-level VIARULEs this rule uses (5.6 USEVIARULE) |
 
 ### update_non_default_rule_layer
 
@@ -1219,7 +1235,7 @@ Changes the given fields of a Technology; omitted flags leave a field unchanged.
 
 ### update_two_widths_spacing_entry
 
-`update_two_widths_spacing_entry <id> [-layer <token>] [-width <um>] [-prl <um>] [-help]`
+`update_two_widths_spacing_entry <id> [-layer <token>] [-width <um>] [-prl <um>] [-spacings <um...>] [-help]`
 
 Changes the given fields of a TwoWidthsSpacingEntry; omitted flags leave a field unchanged.
 
@@ -1228,6 +1244,7 @@ Changes the given fields of a TwoWidthsSpacingEntry; omitted flags leave a field
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-width` | `um` | no | In microns |
 | `-prl` | `um` | no | Optional PRL (parallel run length), in microns |
+| `-spacings` | `um...` | no | One spacing value per column, in microns |
 
 ### update_via
 
@@ -1244,17 +1261,19 @@ Changes the given fields of a Via; omitted flags leave a field unchanged.
 
 ### update_via_layer
 
-`update_via_layer <id> [-layer_name <str>] [-help]`
+`update_via_layer <id> [-layer_name <str>] [-rect_masks <int...>] [-polygon_masks <int...>] [-help]`
 
 Changes the given fields of a ViaLayer; omitted flags leave a field unchanged.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layer_name` | `str` | no | The name of the layer |
+| `-rect_masks` | `int...` | no | MASK color per entry of rects (LEF RECT MASK n, 5.8) - parallel array, 0 meaning no mask; empty if no rect in this layer ever set one - same convention as Shape.rect_masks |
+| `-polygon_masks` | `int...` | no | MASK color per entry of polygons (LEF POLYGON MASK n, 5.8) - parallel array, same convention as rect_masks |
 
 ### update_via_rule
 
-`update_via_rule <id> [-technology <token>] [-name <str>] [-is_generate <bool>] [-is_default <bool>] [-help]`
+`update_via_rule <id> [-technology <token>] [-name <str>] [-is_generate <bool>] [-is_default <bool>] [-via_names <str...>] [-help]`
 
 Changes the given fields of a ViaRule; omitted flags leave a field unchanged.
 
@@ -1264,6 +1283,7 @@ Changes the given fields of a ViaRule; omitted flags leave a field unchanged.
 | `-name` | `str` | no | The name of the via rule |
 | `-is_generate` | `bool` | no | Whether this is a VIARULE ... GENERATE (vs. a plain VIARULE listing specific vias) |
 | `-is_default` | `bool` | no | Whether this is the GENERATE DEFAULT via rule (LEF VIARULE ... GENERATE DEFAULT) |
+| `-via_names` | `str...` | no | Specific via names this rule applies to (LEF VIA name - non-GENERATE only) |
 
 ### update_via_rule_layer
 
@@ -1352,7 +1372,7 @@ Creates a Foreign and returns its token. Foreign: A design abstract view foreign
 
 ### create_macro_density_layer
 
-`create_macro_density_layer -abstract <token> -layer_name <str> [-help]`
+`create_macro_density_layer -abstract <token> -layer_name <str> [-values <double...>] [-help]`
 
 Creates a MacroDensityLayer and returns its token. MacroDensityLayer: One layer's DENSITY rects within a MACRO's DENSITY statement
 
@@ -1360,6 +1380,7 @@ Creates a MacroDensityLayer and returns its token. MacroDensityLayer: One layer'
 | --- | --- | --- | --- |
 | `-abstract` | `token` | yes | Parent Abstract token |
 | `-layer_name` | `str` | yes | The name of the layer |
+| `-values` | `double...` | no | The density percentage per rect (parallel to rects) |
 
 ### create_macro_site_placement
 
@@ -1659,7 +1680,7 @@ Changes the given fields of a Foreign; omitted flags leave a field unchanged.
 
 ### update_macro_density_layer
 
-`update_macro_density_layer <id> [-abstract <token>] [-layer_name <str>] [-help]`
+`update_macro_density_layer <id> [-abstract <token>] [-layer_name <str>] [-values <double...>] [-help]`
 
 Changes the given fields of a MacroDensityLayer; omitted flags leave a field unchanged.
 
@@ -1667,6 +1688,7 @@ Changes the given fields of a MacroDensityLayer; omitted flags leave a field unc
 | --- | --- | --- | --- |
 | `-abstract` | `token` | no | Move it to this Abstract (token) |
 | `-layer_name` | `str` | no | The name of the layer |
+| `-values` | `double...` | no | The density percentage per rect (parallel to rects) |
 
 ### update_macro_site_placement
 
@@ -1877,7 +1899,7 @@ Creates a Region and returns its token. Region: A placement region (DEF REGIONS)
 
 ### create_route
 
-`create_route -layout <token> [-net <token>] -name <str> [-width <um>] [-voltage <double>] [-use <SignalUse>] [-help]`
+`create_route -layout <token> [-net <token>] -name <str> [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-help]`
 
 Creates a Route and returns its token. Route: The routing geometry of a net: its regular wiring (DEF NETS) and its special wiring (DEF SPECIALNETS).
 
@@ -1889,6 +1911,7 @@ Creates a Route and returns its token. Route: The routing geometry of a net: its
 | `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only |
 | `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only |
 | `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset |
+| `-shield_nets` | `str...` | no | The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index |
 
 ### create_row
 
@@ -1910,7 +1933,7 @@ Creates a Row and returns its token. Row: A placement row (DEF ROW)
 
 ### create_track
 
-`create_track -layout <token> [-is_x <bool>] -start <um> -count <int> -step <um> [-mask <int>] [-same_mask <bool>] [-help]`
+`create_track -layout <token> [-is_x <bool>] -start <um> -count <int> -step <um> [-layer_names <str...>] [-mask <int>] [-same_mask <bool>] [-help]`
 
 Creates a Track and returns its token. Track: A routing track pattern (DEF TRACKS)
 
@@ -1921,6 +1944,7 @@ Creates a Track and returns its token. Track: A routing track pattern (DEF TRACK
 | `-start` | `um` | yes | Starting coordinate, in microns (DEF TRACKS DO start) |
 | `-count` | `int` | yes | Number of tracks (DEF TRACKS DO ... n) |
 | `-step` | `um` | yes | Spacing between tracks, in microns (DEF TRACKS STEP) |
+| `-layer_names` | `str...` | no | Layers this track pattern applies to, as read - plain name references, same convention as Abstract.site |
 | `-mask` | `int` | no | MASK color (DEF 5.8) |
 | `-same_mask` | `bool` | no | Whether SAMEMASK was specified (DEF 5.8) |
 
@@ -2364,7 +2388,7 @@ Changes the given fields of a Region; omitted flags leave a field unchanged.
 
 ### update_route
 
-`update_route <id> [-layout <token>] [-net <token>] [-name <str>] [-width <um>] [-voltage <double>] [-use <SignalUse>] [-help]`
+`update_route <id> [-layout <token>] [-net <token>] [-name <str>] [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-help]`
 
 Changes the given fields of a Route; omitted flags leave a field unchanged.
 
@@ -2376,6 +2400,7 @@ Changes the given fields of a Route; omitted flags leave a field unchanged.
 | `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only |
 | `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only |
 | `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset |
+| `-shield_nets` | `str...` | no | The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index |
 
 ### update_row
 
@@ -2397,7 +2422,7 @@ Changes the given fields of a Row; omitted flags leave a field unchanged.
 
 ### update_track
 
-`update_track <id> [-layout <token>] [-is_x <bool>] [-start <um>] [-count <int>] [-step <um>] [-mask <int>] [-same_mask <bool>] [-help]`
+`update_track <id> [-layout <token>] [-is_x <bool>] [-start <um>] [-count <int>] [-step <um>] [-layer_names <str...>] [-mask <int>] [-same_mask <bool>] [-help]`
 
 Changes the given fields of a Track; omitted flags leave a field unchanged.
 
@@ -2408,6 +2433,7 @@ Changes the given fields of a Track; omitted flags leave a field unchanged.
 | `-start` | `um` | no | Starting coordinate, in microns (DEF TRACKS DO start) |
 | `-count` | `int` | no | Number of tracks (DEF TRACKS DO ... n) |
 | `-step` | `um` | no | Spacing between tracks, in microns (DEF TRACKS STEP) |
+| `-layer_names` | `str...` | no | Layers this track pattern applies to, as read - plain name references, same convention as Abstract.site |
 | `-mask` | `int` | no | MASK color (DEF 5.8) |
 | `-same_mask` | `bool` | no | Whether SAMEMASK was specified (DEF 5.8) |
 
@@ -3596,7 +3622,7 @@ Creates a ReportTable and returns its token. ReportTable: A table of check resul
 
 ### create_shape
 
-`create_shape [-terminal_port <token>] [-obstruction <token>] [-physical_port_segment <token>] [-blockage <token>] [-route <token>] [-layout <token>] [-abstract <token>] [-in_abstract <token>] [-in_layout <token>] [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`create_shape [-terminal_port <token>] [-obstruction <token>] [-physical_port_segment <token>] [-blockage <token>] [-route <token>] [-layout <token>] [-abstract <token>] [-in_abstract <token>] [-in_layout <token>] [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
 
 Creates a Shape and returns its token. Shape: A shape on a layer.
 
@@ -3616,6 +3642,9 @@ Creates a Shape and returns its token. Shape: A shape on a layer.
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |
 | `-rects` | `Rect...` | no | A list of rects |
+| `-rect_masks` | `int...` | no | MASK color per entry of rects (LEF RECT MASK n, 5.8) - parallel array, 0 meaning no mask; empty if no rect in this Shape ever set one |
+| `-polygon_masks` | `int...` | no | MASK color per entry of polygons (LEF POLYGON MASK n, 5.8) - parallel array, same convention as rect_masks |
+| `-path_masks` | `int...` | no | MASK color per entry of paths (LEF PATH MASK n, 5.8) - parallel array, same convention as rect_masks |
 | `-spacing` | `um` | no | LEF LAYER ... SPACING (OBS/PORT minimum-spacing override), in microns - the layer's own rules apply if not given. Mutually exclusive with design_rule_width. |
 | `-design_rule_width` | `um` | no | LEF LAYER ... DESIGNRULEWIDTH, in microns. Mutually exclusive with spacing. |
 | `-except_pg_net` | `bool` | no | LEF LAYER ... EXCEPTPGNET (5.7) - write_lef writes it for OBS only |
@@ -4044,7 +4073,7 @@ Changes the given fields of a ReportTable; omitted flags leave a field unchanged
 
 ### update_shape
 
-`update_shape <id> [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`update_shape <id> [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
 
 Changes the given fields of a Shape; omitted flags leave a field unchanged.
 
@@ -4055,6 +4084,9 @@ Changes the given fields of a Shape; omitted flags leave a field unchanged.
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |
 | `-rects` | `Rect...` | no | A list of rects |
+| `-rect_masks` | `int...` | no | MASK color per entry of rects (LEF RECT MASK n, 5.8) - parallel array, 0 meaning no mask; empty if no rect in this Shape ever set one |
+| `-polygon_masks` | `int...` | no | MASK color per entry of polygons (LEF POLYGON MASK n, 5.8) - parallel array, same convention as rect_masks |
+| `-path_masks` | `int...` | no | MASK color per entry of paths (LEF PATH MASK n, 5.8) - parallel array, same convention as rect_masks |
 | `-spacing` | `um` | no | LEF LAYER ... SPACING (OBS/PORT minimum-spacing override), in microns - the layer's own rules apply if not given. Mutually exclusive with design_rule_width. |
 | `-design_rule_width` | `um` | no | LEF LAYER ... DESIGNRULEWIDTH, in microns. Mutually exclusive with spacing. |
 | `-except_pg_net` | `bool` | no | LEF LAYER ... EXCEPTPGNET (5.7) - write_lef writes it for OBS only |

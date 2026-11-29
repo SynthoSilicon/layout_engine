@@ -421,6 +421,10 @@ def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
             args.append(f"$has_{field.name}")
         else:
             args.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
+    if field.scalar_list_kind() is not None:
+        # The Tcl list itself: the SWIG typemap derives the count (le_api.i).
+        args.append(opt)
+        return args
     if field.list_compound_kind() is not None:
         # The flat list itself, not a separate count - the shared
         # POINTS_ARRAY_UM SWIG typemap derives the count from the

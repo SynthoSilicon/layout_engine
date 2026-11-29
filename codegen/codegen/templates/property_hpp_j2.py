@@ -2,6 +2,7 @@ TEMPLATE = """
 #pragma once
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {{schema.namespace}}
@@ -131,6 +132,82 @@ namespace {{schema.namespace}}
         element's own to_property_string() so a `dbu` field nested inside
         the list's element type still converts to microns.
     */
+    /**
+        @brief `text` as one Tcl list element: as is when it needs no
+        quoting, else braced, or backslash-escaped when braces can't hold
+        it (unbalanced braces or a trailing backslash).
+    */
+    inline std::string tcl_list_element(std::string_view text)
+    {
+        if (text.empty())
+            return "{}";
+        bool plain = text.front() != '#';
+        int depth = 0;
+        bool braceable = text.back() != '\\\\';
+        for (const char c : text)
+        {
+            switch (c)
+            {
+            case '{':
+                ++depth;
+                plain = false;
+                break;
+            case '}':
+                braceable = braceable && --depth >= 0;
+                plain = false;
+                break;
+            case ' ': case '\\t': case '\\n': case '\\r': case '\\v': case '\\f':
+            case '[': case ']': case '$': case '"': case ';': case '\\\\':
+                plain = false;
+                break;
+            default:
+                break;
+            }
+        }
+        if (plain)
+            return std::string(text);
+        if (braceable && depth == 0)
+            return "{" + std::string(text) + "}";
+        std::string escaped;
+        for (const char c : text)
+        {
+            switch (c)
+            {
+            case '\\n': escaped += "\\\\n"; continue;
+            case '\\t': escaped += "\\\\t"; continue;
+            case '\\r': escaped += "\\\\r"; continue;
+            case '\\v': escaped += "\\\\v"; continue;
+            case '\\f': escaped += "\\\\f"; continue;
+            case ' ': case '{': case '}': case '[': case ']': case '$': case '"': case ';': case '\\\\': case '#':
+                escaped += '\\\\';
+                break;
+            default:
+                break;
+            }
+            escaped += c;
+        }
+        return escaped;
+    }
+
+    /**
+        @brief A list of plain values as a Tcl list: each item through
+        `format` (to a string), then quoted as one element.
+    */
+    template <typename List, typename Format>
+    inline std::string to_tcl_list(const List &items, Format &&format)
+    {
+        std::string result;
+        bool first = true;
+        for (const auto &item : items)
+        {
+            if (!first)
+                result += " ";
+            first = false;
+            result += tcl_list_element(format(item));
+        }
+        return result;
+    }
+
     template <typename List>
     inline std::string to_property_list_string(const List &items, double dbu_per_um)
     {

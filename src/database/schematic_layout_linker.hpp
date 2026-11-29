@@ -178,7 +178,7 @@ namespace le
                 if (matches.size() == 1)
                 {
                     if (!root.update_route(route_id, layout_id, std::optional<NetId>(matches[0]), std::nullopt,
-                                           std::nullopt, std::nullopt, std::nullopt))
+                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt))
                     {
                         report_update_failure(result, "Route", route->name);
                         continue;

@@ -482,7 +482,8 @@ def extend(schema):
 - **Examples:** every field `create_<type>` takes a value for needs an
   `example`: a scalar, an enum value's name (`"OUTPUT"`), a dict of an
   embedded struct's fields (`{"x": 100, "y": 200}`), or one element of a
-  list. It must differ from the value the field has when left out (its
+  list. A list of plain values (`str`, enum, number, `bool`)
+  takes a Tcl list on `create_<type>`/`update_<type>` (`-tags {a b}`). It must differ from the value the field has when left out (its
   `default`, else 0, `""`, `False` or the enum's first value). The build
   fails on a missing one, and generates tests from them (see
   [Testing](#testing)).
@@ -975,3 +976,9 @@ The first version.
   version bump: it can't break an extension): `index=True,
   unique_per_parent=True` builds, with a name-based Tcl id under a
   `Layout`, `Abstract` or `Schematic`.
+- Lists of plain values (changed in 0.3, before it shipped): a `str`,
+  enum, number or `bool` field with `is_list=True` gets a
+  `create_<type>`/`update_<type>` flag taking a Tcl list (update replaces
+  the whole list) and a `<Type>Changes` member, so it now needs an
+  `example` (one element); `get_properties` returns it as a Tcl list under
+  its own name instead of `<name>_count`.
