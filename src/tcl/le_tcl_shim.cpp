@@ -223,33 +223,10 @@ namespace
         return name ? le::resolve_design_reference(lk.root, *name) : le::DesignId{};
     }
 
-    // Classes named uniquely within one parent: the name is looked up in
-    // the current Abstract (Terminal) or Layout (Row, Placement, ...).
-#define LE_TCL_PARENT_NAMED_ID(Klass, snake, scope)                                                \
-    constexpr std::string_view k##Klass##Prefix = #snake ":";                                     \
-    std::string format_##snake##_id(const Lookup &lk, le::Klass##Id id)                           \
-    {                                                                                              \
-        const le::Klass##Data *data = lk.root.get_##snake(id);                                    \
-        return std::string(k##Klass##Prefix) + (data ? data->name : "");                          \
-    }                                                                                              \
-    le::Klass##Id resolve_##snake##_id(const Lookup &lk, const char *s)                           \
-    {                                                                                              \
-        const std::optional<std::string> name = strip_prefix(s, k##Klass##Prefix);                \
-        return name ? lk.root.get_##snake##_by_name(lk.scope, *name) : le::Klass##Id{};           \
-    }
-
-    LE_TCL_PARENT_NAMED_ID(Terminal, terminal, abstract)
-    LE_TCL_PARENT_NAMED_ID(Row, row, layout)
-    LE_TCL_PARENT_NAMED_ID(Placement, placement, layout)
-    LE_TCL_PARENT_NAMED_ID(PhysicalPort, physical_port, layout)
-    LE_TCL_PARENT_NAMED_ID(Route, route, layout)
-    LE_TCL_PARENT_NAMED_ID(Region, region, layout)
-    LE_TCL_PARENT_NAMED_ID(LayoutVia, layout_via, layout)
-#undef LE_TCL_PARENT_NAMED_ID
-
-    // Schematic objects (Port, Net, Instance, PortBus, NetBus) are named
+    // A Schematic's per-parent names (Port, Net, Instance, ...) are named
     // from the current Schematic: their own name when it owns them, else
-    // their escaped Instance path from it (`instance:u_mid/u_leaf`).
+    // their escaped Instance path from it (`instance:u_mid/u_leaf`). The
+    // generated resolve/format pairs use these.
 
     // Each Schematic the current one reaches, with its Instance path; kept
     // until the database or the current Schematic changes.
@@ -290,29 +267,6 @@ namespace
         const le::SchematicId owner = le::hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1));
         return owner.valid() ? by_name(lk.root, owner, segments.back()) : IdT{};
     }
-
-#define LE_TCL_SCHEMATIC_NAMED_ID(Klass, snake)                                                                  \
-    constexpr std::string_view k##Klass##Prefix = #snake ":";                                                   \
-    std::string format_##snake##_id(const Lookup &lk, le::Klass##Id id)                                         \
-    {                                                                                                            \
-        const le::Klass##Data *data = lk.root.get_##snake(id);                                                  \
-        return std::string(k##Klass##Prefix) + (data ? schematic_token_name(lk, data->schematic, data->name) : ""); \
-    }                                                                                                            \
-    le::Klass##Id resolve_##snake##_id(const Lookup &lk, const char *s)                                         \
-    {                                                                                                            \
-        const std::optional<std::string> name = strip_prefix(s, k##Klass##Prefix);                              \
-        if (!name)                                                                                               \
-            return le::Klass##Id{};                                                                              \
-        return schematic_object_by_token_name<le::Klass##Id>(lk, *name, [](const le::Root &root, le::SchematicId schematic, const std::string &n) \
-                                                             { return root.get_##snake##_by_name(schematic, n); }); \
-    }
-
-    LE_TCL_SCHEMATIC_NAMED_ID(Port, port)
-    LE_TCL_SCHEMATIC_NAMED_ID(Net, net)
-    LE_TCL_SCHEMATIC_NAMED_ID(Instance, instance)
-    LE_TCL_SCHEMATIC_NAMED_ID(PortBus, port_bus)
-    LE_TCL_SCHEMATIC_NAMED_ID(NetBus, net_bus)
-#undef LE_TCL_SCHEMATIC_NAMED_ID
 
     // Tcl is "everything is a string" (`expr {$v + 1}` works on a numeric
     // string), so every property value crosses as text.

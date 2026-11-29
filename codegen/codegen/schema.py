@@ -402,6 +402,10 @@ class Schema:
 # and the hand-written commands' table in le_tcl_procs.tcl).
 TCL_CATEGORIES = ("Technology", "Abstract", "Layout", "Schematic", "GUI", "Settings", "General")
 
+# The classes whose current object le_tcl_shim.cpp's Lookup holds, so a
+# name unique within one of them can be a friendly id (Klass.tcl_id_scope_field).
+TCL_NAME_SCOPES = ("Abstract", "Layout", "Schematic")
+
 
 @dataclass
 class Klass:
@@ -435,10 +439,12 @@ class Klass:
     # Explicit override for the field backing this class's TCL friendly
     # id (e.g. "type:NAME" instead of "type:N"). Auto-derives to the
     # field with index=True if one exists (see tcl_friendly_id_field()) -
-    # only needed when a class's real uniqueness isn't captured by
-    # index=True (e.g. Terminal, whose name uniqueness is enforced
-    # per-Abstract by hand, not a global codegen index).
+    # only needed when that isn't the field to name it by.
     tcl_id_field: Optional[str] = None
+
+    # True when le_tcl_shim.cpp hand-writes this class's friendly-id
+    # resolve/format pair (Design: `design:NAME` or `design:LIB/NAME`).
+    tcl_id_hand_written: bool = False
 
     # Whether this class has a generated "current instance" concept (a
     # settable current_<type>_id on LeHandle, the views' current_<type>,
@@ -538,15 +544,34 @@ class Klass:
         within one parent's sibling group, e.g. Terminal's `name`, unique
         only per-Abstract - see Field.unique_per_parent's own docstring).
         Such a field is still the right one for glob-based
-        name_expression search (tcl_friendly_id_field() covers that), but
-        there's no *global* Root-level by-name lookup to generate a
-        friendly-id resolve/format pair or a le_X_by_<field>/le_X_<field>
-        accessor pair from - those stay hand-written for a
-        unique_per_parent class (e.g. Terminal's own resolve_terminal_id),
-        so this returns None for it instead.
+        name_expression search (tcl_friendly_id_field() covers that); its
+        friendly id is scoped by the parent instead (tcl_id_scope_field()).
         """
         f = self.tcl_friendly_id_field()
         return f if f is not None and f.index and not f.unique_per_parent else None
+
+    def tcl_id_scope_field(self) -> Optional["Field"]:
+        """
+        The parent field whose current object scopes this class's
+        name-based friendly id: set when the id field is unique_per_parent
+        and the one parent is a class le_tcl_shim.cpp's Lookup holds a
+        current object of (TCL_NAME_SCOPES). `type:NAME` then resolves
+        within the current Abstract/Layout (Schematic: also an Instance
+        path from the current one). None otherwise: a unique_per_parent
+        class under any other parent falls back to a numeric id.
+        """
+        if self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None:
+            return None
+        f = self.tcl_friendly_id_field()
+        if f is None or not f.unique_per_parent:
+            return None
+        parents = self.get_parent_fields()
+        return parents[0] if len(parents) == 1 and parents[0].type in TCL_NAME_SCOPES else None
+
+    def tcl_id_is_name(self) -> bool:
+        """Whether this class's friendly id is a name ("library:lib1")
+        rather than a packed numeric id ("shape:4294967296")."""
+        return self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None or self.tcl_id_scope_field() is not None
 
     def tcl_child_list_fields(self) -> List["Field"]:
         """

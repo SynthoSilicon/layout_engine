@@ -27,7 +27,7 @@ namespace
     const std::filesystem::path kGoldenDir = std::filesystem::path(__FILE__).parent_path() / "golden";
 
     // schema_ext.py's VERSION: the golden directory a new file goes in.
-    constexpr const char *kSchemaVersion = "0.4.0";
+    constexpr const char *kSchemaVersion = "0.5.0";
 
     le::ext::ExtensionContext context(le::Session &session) { return le::ext::ExtensionContext(session.handle(), "hello_ext"); }
 
@@ -202,6 +202,21 @@ TEST(HelloExt, AddsAMarkerToTheCurrentLayoutAsOneUndoStep)
     EXPECT_EQ(ctx.read().root().get_layout_hello_markers(layout).size(), 0u);
 }
 
+// HelloMarker.name is unique_per_parent: one name per layout.
+TEST(HelloExt, MarkerNamesAreUniqueWithinALayout)
+{
+    le::Session session;
+    le::WriteView view = session.write();
+    const le::LibraryId library = view.create_library({.name = "lib"}).value();
+    const le::LayoutId first = view.create_layout({.design = view.create_design({.library = library, .name = "a"}).value()}).value();
+    const le::LayoutId second = view.create_layout({.design = view.create_design({.library = library, .name = "b"}).value()}).value();
+
+    const le::HelloMarkerId marker = view.create_hello_marker({.layout = first, .name = "clock_root"}).value();
+    EXPECT_FALSE(view.create_hello_marker({.layout = first, .name = "clock_root"})) << "a duplicate in one layout";
+    EXPECT_TRUE(view.create_hello_marker({.layout = second, .name = "clock_root"})) << "the same name in another layout";
+    EXPECT_EQ(view.root().get_hello_marker_by_name(first, "clock_root"), marker);
+}
+
 TEST(HelloExt, AddingAMarkerWithNoCurrentLayoutFails)
 {
     le::Session session;
@@ -287,6 +302,7 @@ TEST(HelloExt, AnOlderFileListsItsMigrationsAndMigrateDbRunsThem)
     const std::string info = le::db_info(oldest).value();
     EXPECT_NE(info.find("hello_ext 0.2.0: HelloNote.text renamed to body"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.4.0: HelloPin added, owning Shapes"), std::string::npos) << info;
+    EXPECT_NE(info.find("hello_ext 0.5.0: marker names unique per layout"), std::string::npos) << info;
 
     const std::string path = scratch_path("migrated.led").string();
     const std::expected<std::string, std::string> summary = le::migrate_db(oldest, path);

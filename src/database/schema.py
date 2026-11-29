@@ -1872,6 +1872,7 @@ schema = Schema(
         Klass(
             name="Design",
             tcl_category="General",
+            tcl_id_hand_written=True,
             description="A library cell or logical module",
             fields=[
                 Field(
@@ -2156,18 +2157,6 @@ schema = Schema(
             name="Terminal",
             tcl_category="Abstract",
             description="Top-level pin name of an abstract",
-            # Name uniqueness is enforced per-Abstract by the generated
-            # unique_per_parent index (create_terminal returns an invalid
-            # id on collision) rather than a global codegen index=True - see
-            # Field.unique_per_parent's own docstring and le_tcl_shim.hpp's
-            # own "IDs" comment. tcl_id_field is still needed even though
-            # `name` is now index=True: tcl_indexed_id_field() deliberately
-            # excludes unique_per_parent fields (no *global* Root lookup
-            # exists for them), so the TCL generator still can't auto-derive
-            # a name-based friendly id the way it does for a plain index=True
-            # field (Layer, Via, Site, ...) - resolve_terminal_id stays
-            # hand-written.
-            tcl_id_field="name",
             fields=[
                 Field(
                     name="abstract",
@@ -2405,19 +2394,6 @@ schema = Schema(
             description="An instance of another design, or a placeholder for source code that could not be fully read",
             create_check="check_instance_create",
             update_check="check_instance_update",
-            # Name uniqueness is enforced per-Schematic by the generated
-            # unique_per_parent index (create_instance returns an invalid
-            # id on collision), same shape as Port.name/Net.name on this
-            # same parent klass - see Field.unique_per_parent's own
-            # docstring and le_tcl_shim.hpp's own "IDs" comment.
-            # tcl_id_field is still needed even though `name` is now
-            # index=True: tcl_indexed_id_field() deliberately excludes
-            # unique_per_parent fields (no *global* Root lookup exists for
-            # them), so the TCL generator still can't auto-derive a
-            # name-based friendly id the way it does for a plain
-            # index=True field - resolve_instance_id stays hand-written
-            # (mirrors resolve_port_id/resolve_net_id).
-            tcl_id_field="name",
             fields=[
                 Field(
                     name="schematic",

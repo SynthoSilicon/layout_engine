@@ -25,8 +25,8 @@
 // `library:<name>`, `design:<name>` (or `design:<lib>/<name>` when several
 // Libraries have one) for named classes, `shape:<n>`/`abstract:<n>`/...
 // (a packed index and generation) for the rest. A per-parent name
-// resolves within the current Abstract (Terminal), Layout (Row,
-// Placement, ...) or Schematic (Net, Instance, ... - below it, by Instance
+// (core or extension class) resolves within the current Abstract
+// (Terminal), Layout (Row, Placement, ...) or Schematic (Net, Instance, ... - below it, by Instance
 // path, `instance:u_mid/u_leaf`). A malformed token, a wrong prefix or a
 // name naming nothing resolves to an invalid id, which every operation
 // treats as "no such object"; an empty token means "not given" (no -of,

@@ -116,7 +116,7 @@ def tcl_reference_token_checks(klass, command: str) -> str:
     lines = []
     for rf in klass.get_reference_create_fields():
         snake = rf._type_klass.to_snake_case()
-        example = "<name>" if rf._type_klass.tcl_indexed_id_field() else "<N>"
+        example = "<name>" if rf._type_klass.tcl_id_is_name() else "<N>"
         lines.append(f"    if {{$opts(-{rf.name}) ne {{}} && ![{snake}_token_resolves $opts(-{rf.name})]}} {{")
         lines.append(f"        error \"{command}: unknown {snake} \\\"$opts(-{rf.name})\\\" - expected a {snake}:{example} token\"")
         lines.append("    }")

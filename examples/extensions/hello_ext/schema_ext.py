@@ -4,7 +4,7 @@ from codegen.schema import Field, Klass, Purpose, Render
 
 # The schema's own version: bump it with any change below, and add a
 # migration (`le makemigration hello_ext --name what_changed`).
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 def extend(schema):
@@ -66,11 +66,16 @@ def extend(schema):
                     type="Layout",
                     parent="hello_markers",
                 ),
+                # Unique within its layout: create_hello_marker refuses a
+                # duplicate, and `hello_marker:NAME` names it in the
+                # current layout.
                 Field(
                     name="name",
-                    description="The marker's name",
+                    description="The marker's name, unique within its layout",
                     type="str",
                     example="clock_root",
+                    index=True,
+                    unique_per_parent=True,
                 ),
                 Field(
                     name="shapes",
