@@ -428,6 +428,27 @@ TEST(Geometry, LabelLocationOfDisjointRectsPicksTheLargestNotAnOffShapeCentroid)
     expect_point_eq(label, Point{5, 50});
 }
 
+TEST(Geometry, ConnectedPieceGroupsJoinsTouchingAndOverlappingPieces)
+{
+    ShapeData shape;
+    shape.rects.push_back(Rect{.ll = {0, 0}, .ur = {10, 10}});   // 0
+    shape.rects.push_back(Rect{.ll = {100, 0}, .ur = {110, 10}}); // 1
+    shape.rects.push_back(Rect{.ll = {10, 5}, .ur = {20, 6}});   // 2: touches 0's edge
+    // 3: a triangle whose bbox meets rect 1 but whose outline doesn't.
+    shape.polygons.push_back(Polygon{.points = {{110, 20}, {130, 20}, {130, 0}}});
+    // 4: a path running from rect 2 out to the triangle; its width reaches both.
+    shape.paths.push_back(Path{.width = 4, .polygon = Polygon{.points = {{20, 5}, {125, 5}}}});
+    // 5: on its own.
+    shape.paths.push_back(Path{.width = 2, .polygon = Polygon{.points = {{0, 50}, {50, 50}}}});
+
+    const std::vector<std::vector<std::size_t>> groups = Geometry::connected_piece_groups(shape);
+    EXPECT_EQ(groups, (std::vector<std::vector<std::size_t>>{{0, 1, 2, 3, 4}, {5}}));
+
+    shape.paths.clear();
+    EXPECT_EQ(Geometry::connected_piece_groups(shape), (std::vector<std::vector<std::size_t>>{{0, 2}, {1}, {3}}));
+    EXPECT_TRUE(Geometry::connected_piece_groups(ShapeData{}).empty());
+}
+
 TEST(Geometry, LocalWidthAtRectReturnsMinDimension)
 {
     // Non-square rect: the smaller dimension is the "width" a label

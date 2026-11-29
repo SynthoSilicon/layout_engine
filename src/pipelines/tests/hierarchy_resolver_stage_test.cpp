@@ -7,6 +7,7 @@
 #include <set>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace le;
@@ -457,6 +458,68 @@ TEST_F(HierarchyResolverStageFixture, PhysicalPortsDrawShapesLabelsAndDirectionM
         for (const Point &p : marker.polygons[0].points)
             EXPECT_TRUE(p.x <= 0 || p.y >= 5000) << p.x << "," << p.y;
     }
+}
+
+namespace
+{
+    // Every label on `view_layer`, with the location it was placed at.
+    std::vector<Text> texts_on(const ViewLayerShapes &shapes, ViewLayerId view_layer)
+    {
+        std::vector<Text> texts;
+        for (const RenderShape &shape : shapes.at(view_layer))
+            texts.insert(texts.end(), shape.texts.begin(), shape.texts.end());
+        std::ranges::sort(texts, [](const Text &a, const Text &b)
+                          { return std::tie(a.location.x, a.location.y) < std::tie(b.location.x, b.location.y); });
+        return texts;
+    }
+
+    void expect_point(const Point &actual, const Point &expected)
+    {
+        EXPECT_EQ(actual.x, expected.x);
+        EXPECT_EQ(actual.y, expected.y);
+    }
+}
+
+// A terminal's physically separate pieces on one layer (several ports, or
+// one Shape's disjoint rects) each get a label; touching pieces share one.
+TEST_F(HierarchyResolverStageFixture, TerminalLabelsEachPhysicallySeparatePiece)
+{
+    const TerminalId vdd = root.create_terminal(TerminalData{.abstract = leaf_abstract, .name = "VDD", .direction = SignalDirection::INOUT});
+    const TerminalPortId port0 = root.create_terminal_port(TerminalPortData{.terminal = vdd});
+    root.create_shape(ShapeData{.owner = le::ShapeOwner::terminal_port(port0), .layer = m1,
+                                .rects = {Rect{.ll = Point{0, 0}, .ur = Point{10, 2}}, Rect{.ll = Point{0, 8}, .ur = Point{10, 10}}}});
+    const TerminalPortId port1 = root.create_terminal_port(TerminalPortData{.terminal = vdd});
+    // Touches the top stripe at x=10, so it joins that group.
+    root.create_shape(ShapeData{.owner = le::ShapeOwner::terminal_port(port1), .layer = m1, .rects = {Rect{.ll = Point{10, 8}, .ur = Point{12, 9}}}});
+
+    const HierarchyResolverOutput &output = runner.run(view_layers_handle, 0, options_for(HierarchyId{top_layout}, 2));
+    const ViewLayerShapes leaf_shapes = merged_shapes(output.view_data.at(HierarchyId{leaf_abstract}));
+
+    std::vector<Text> vdd_labels;
+    for (const Text &text : texts_on(leaf_shapes, view_layers.find(m1, ViewLayerPurpose::TERMINAL)))
+        if (text.label == "VDD")
+            vdd_labels.push_back(text);
+    ASSERT_EQ(vdd_labels.size(), 2u);
+    expect_point(vdd_labels[0].location, Point{5, 1});
+    expect_point(vdd_labels[1].location, Point{5, 9});
+    EXPECT_EQ(vdd_labels[0].size, 2.0);
+}
+
+// The same holds for a Layout's PhysicalPort.
+TEST_F(HierarchyResolverStageFixture, PhysicalPortLabelsEachPhysicallySeparatePiece)
+{
+    const PhysicalPortId vss = root.create_physical_port(PhysicalPortData{.layout = top_layout, .name = "VSS", .direction = SignalDirection::INOUT});
+    for (const int64_t x : {1000, 2000})
+    {
+        const PhysicalPortSegmentId segment = root.create_physical_port_segment(PhysicalPortSegmentData{.physical_port = vss});
+        root.create_shape(ShapeData{.owner = le::ShapeOwner::physical_port_segment(segment), .layer = m1, .rects = {Rect{.ll = Point{x, 0}, .ur = Point{x + 40, 5000}}}});
+    }
+
+    const HierarchyResolverOutput &output = runner.run(view_layers_handle, 0, options_for(HierarchyId{top_layout}, 0));
+    const std::vector<Text> labels = texts_on(merged_shapes(output.view_data.at(HierarchyId{top_layout})), view_layers.find(m1, ViewLayerPurpose::TERMINAL));
+    ASSERT_EQ(labels.size(), 2u);
+    expect_point(labels[0].location, Point{1020, 2500});
+    expect_point(labels[1].location, Point{2020, 2500});
 }
 
 // ViewData::extent / ViewPlacementData::extent cover everything a node
