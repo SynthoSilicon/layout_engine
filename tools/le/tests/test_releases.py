@@ -7,7 +7,7 @@ import os
 import unittest
 from unittest import mock
 
-from le import build, cli, doctor, lock as lockfile, project as projectfile
+from le import build, cli, doctor, lock as lockfile, openssh, project as projectfile
 from tests import helpers
 from tests.test_install import Recorder
 
@@ -145,7 +145,7 @@ class TestReleases(unittest.TestCase):
             stub = self.root / "stub_le_shell"
             stub.write_text("#!/bin/sh\n")
             archive.add(stub, arcname="le_shell")
-        helpers.run("ssh-keygen", "-q", "-Y", "sign", "-f", str(self.release_key), "-n", "layout_engine-release", str(tarball))
+        helpers.run(openssh.ssh_keygen(), "-q", "-Y", "sign", "-f", str(self.release_key), "-n", "layout_engine-release", str(tarball))
         self.assertEqual(self.le("install"), 1)
         self.assertIn("predates extension support", self.last_error)
 
