@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Code generation for C++23 and TCL"
 authors = ["John Dru <john@muopia.com>"]
 license = "MIT"
-repository = "https://github.com/drummondj/layout_engine"
+repository = "https://github.com/SynthoSilicon/layout_engine"
 packages = [
     { include = "codegen" },
 ]

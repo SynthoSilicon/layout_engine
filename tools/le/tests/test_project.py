@@ -18,10 +18,10 @@ class TestProject(unittest.TestCase):
         (self.root / projectfile.PROJECT_FILE).write_text(text)
 
     def test_template_loads(self):
-        self.write(projectfile.template("chip", {"github": "drummondj/layout_engine", "tag": "v0.2.0"}))
+        self.write(projectfile.template("chip", {"github": "SynthoSilicon/layout_engine", "tag": "v0.2.0"}))
         p = projectfile.load(self.root)
         self.assertEqual(p.name, "chip")
-        self.assertEqual(p.layout_engine.github, "drummondj/layout_engine")
+        self.assertEqual(p.layout_engine.github, "SynthoSilicon/layout_engine")
         self.assertEqual(p.extensions, {})
 
     def test_sources_are_validated(self):
@@ -70,7 +70,7 @@ class TestProject(unittest.TestCase):
             project_hash="h",
             layout_engine_version="0.2.0",
             extension_api=1,
-            layout_engine=lockfile.LockedSource("github:drummondj/layout_engine", rev="abc", signer="SHA256:x"),
+            layout_engine=lockfile.LockedSource("github:SynthoSilicon/layout_engine", rev="abc", signer="SHA256:x"),
             extensions=[
                 lockfile.LockedExtension("a", "1.0.0", "script", lockfile.LockedSource("path:/p"), []),
                 lockfile.LockedExtension("b", "2.0.0", "compiled", lockfile.LockedSource("github:acme/b", rev="def", unsigned=True), ["a"]),

@@ -115,7 +115,7 @@ def fake_layout_engine(directory: Path, version: str = "0.2.0", api: int = 1) ->
 def fake_release(fake_github: "FakeGithub", key: Path, version: str = "0.3.0", api: int = 1, sign: bool = True, bundle: Path = None) -> Path:
     """
     A signed release of a fake Layout Engine: a tagged repo published as
-    drummondj/layout_engine (signed by `key`, the stand-in release key) and
+    SynthoSilicon/layout_engine (signed by `key`, the stand-in release key) and
     a release tarball with its .sig, served through LE_RELEASES_URL. The
     tarball holds `bundle`, or else a stub le_shell that prints its arguments.
     """
@@ -133,7 +133,7 @@ def fake_release(fake_github: "FakeGithub", key: Path, version: str = "0.3.0", a
     fake_layout_engine(work, version, api)
     git_commit_all(work, f"v{version}")
     git_tag(work, f"v{version}", key)
-    fake_github.publish(work, "drummondj/layout_engine")
+    fake_github.publish(work, "SynthoSilicon/layout_engine")
 
     if bundle is None:
         bundle = fake_github.root / "bundle_src" / version

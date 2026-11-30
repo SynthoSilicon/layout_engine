@@ -38,10 +38,10 @@ The key has no passphrase because CI has to use it unattended, and
 ### 2. Give CI the private key
 
 ```
-gh secret set LE_RELEASE_SIGNING_KEY --repo drummondj/layout_engine < ~/.ssh/layout_engine/release_key
+gh secret set LE_RELEASE_SIGNING_KEY --repo SynthoSilicon/layout_engine < ~/.ssh/layout_engine/release_key
 ```
 
-`gh secret list --repo drummondj/layout_engine` should now show
+`gh secret list --repo SynthoSilicon/layout_engine` should now show
 `LE_RELEASE_SIGNING_KEY`. Secrets can be written but never read back, so the
 backup from step 1 is the only other copy.
 

@@ -38,7 +38,7 @@ my_chip/                  your repository
 
 ```
 cd my_chip
-git submodule add https://github.com/drummondj/layout_engine.git layout_engine
+git submodule add https://github.com/SynthoSilicon/layout_engine.git layout_engine
 layout_engine/tools/le/bin/le init --layout-engine-path layout_engine   # or omit it for a signed release
 le add acme_router --path ext/acme_router                     # an extension in this repository
 le add acme_drc --github acme/acme_drc --version ">=1.4, <2" --publisher acme   # one from GitHub (le trust acme ... first)
