@@ -60,7 +60,7 @@ startup = "init.tcl"            # optional; sourced after every extension's proc
 
 [layout_engine]
 version = "0.10"                # semver range; resolved against release tags
-# github = "drummondj/layout_engine", rev = "main"   # unreleased builds
+# github = "SynthoSilicon/layout_engine", rev = "main"   # unreleased builds
 
 [build]                         # used only when the project is compiled
 type = "Release"
@@ -90,7 +90,7 @@ format = 1
 
 [layout_engine]
 version = "0.10.2"
-source  = "github:drummondj/layout_engine"
+source  = "github:SynthoSilicon/layout_engine"
 rev     = "3f9c2e1..."
 kind    = "source"              # "release" when every extension is script-tier
 

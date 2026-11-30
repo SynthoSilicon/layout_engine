@@ -7,7 +7,7 @@ le_project.toml: what a project wants. Read with tomllib; `add`, `remove` and
     startup = "init.tcl"                      # optional
 
     [layout_engine]
-    github = "drummondj/layout_engine"       # with tag, rev or version
+    github = "SynthoSilicon/layout_engine"       # with tag, rev or version
     version = ">=0.3, <0.4"
     # rev = "main"                           # an unreleased commit or branch,
     # allow_unsigned = true                  # which the release key never signs

@@ -31,7 +31,7 @@ class TestReleases(unittest.TestCase):
         self.project = self.root / "project"
         self.project.mkdir()
         (self.project / projectfile.PROJECT_FILE).write_text(
-            projectfile.template("chip", {"github": "drummondj/layout_engine", "version": ">=0.3, <0.4"})
+            projectfile.template("chip", {"github": "SynthoSilicon/layout_engine", "version": ">=0.3, <0.4"})
         )
         self.cwd = os.getcwd()
         os.chdir(self.project)

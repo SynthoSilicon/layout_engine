@@ -185,19 +185,19 @@ class TestInstall(unittest.TestCase):
         work = self.root / "work" / "layout_engine"
         helpers.fake_layout_engine(work, "0.3.1")
         helpers.git_commit_all(work, "unreleased")
-        self.github.publish(work, "drummondj/layout_engine")
+        self.github.publish(work, "SynthoSilicon/layout_engine")
         rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=work, capture_output=True, text=True).stdout.strip()
 
         self.use_layout_engine("x")
         text = (self.project / projectfile.PROJECT_FILE).read_text()
-        (self.project / projectfile.PROJECT_FILE).write_text(text.replace('path = "x"', f'github = "drummondj/layout_engine"\nrev = "{rev}"'))
+        (self.project / projectfile.PROJECT_FILE).write_text(text.replace('path = "x"', f'github = "SynthoSilicon/layout_engine"\nrev = "{rev}"'))
         self.assertEqual(self.le("install"), 1)
         self.assertIn("allow_unsigned = true", self.last_error)
 
         other = self.root / "other"
         self.assertEqual(self.le("init", str(other), "--layout-engine-rev", "main"), 0, self.last_error)
         source = projectfile.load(other).layout_engine
-        self.assertEqual((source.github, source.rev, source.allow_unsigned), ("drummondj/layout_engine", "main", True))
+        self.assertEqual((source.github, source.rev, source.allow_unsigned), ("SynthoSilicon/layout_engine", "main", True))
         os.chdir(other)
         self.assertEqual(self.le("install"), 0, self.last_error)
         self.assertIn("installed unsigned", self.last_error)
@@ -208,7 +208,7 @@ class TestInstall(unittest.TestCase):
 
         (work / "x").write_text("x")
         helpers.git_commit_all(work, "moved on")
-        self.github.publish(work, "drummondj/layout_engine")
+        self.github.publish(work, "SynthoSilicon/layout_engine")
         self.assertEqual(self.le("install"), 1)
         self.assertIn("the revision moved. Run `le update layout_engine`", self.last_error)
         self.assertEqual(self.le("update", "layout_engine"), 0, self.last_error)
@@ -314,7 +314,7 @@ class TestInstall(unittest.TestCase):
     def test_a_passed_over_submodule_is_warned_about(self):
         helpers.fake_layout_engine(self.project / "deps" / "le", version="0.3.0")
         (self.project / ".gitmodules").write_text(
-            '[submodule "deps/le"]\n\tpath = deps/le\n\turl = git@github.com:drummondj/layout_engine.git\n'
+            '[submodule "deps/le"]\n\tpath = deps/le\n\turl = git@github.com:SynthoSilicon/layout_engine.git\n'
             '[submodule "other"]\n\tpath = other\n\turl = https://github.com/acme/other\n'
         )
         self.assertEqual(self.le("install"), 0, self.last_error)
@@ -376,7 +376,7 @@ class TestInstall(unittest.TestCase):
 
     def test_whether_a_release_project_needs_a_source_build(self):
         text = (self.project / projectfile.PROJECT_FILE).read_text()
-        text = text.replace('path = "../layout_engine"', 'github = "drummondj/layout_engine"\nversion = ">=0.2, <0.3"')
+        text = text.replace('path = "../layout_engine"', 'github = "SynthoSilicon/layout_engine"\nversion = ">=0.2, <0.3"')
         (self.project / projectfile.PROJECT_FILE).write_text(text)
         self.assertFalse(installer.needs_source_build(self.project)[0])
         script = helpers.write_script_extension(self.root / "script", "script", "Script")
