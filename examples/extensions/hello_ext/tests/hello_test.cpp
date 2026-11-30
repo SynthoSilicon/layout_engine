@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <unistd.h>
@@ -603,4 +605,26 @@ TEST(HelloExt, TheOverlayReadsItsStateWhileAnotherThreadWritesIt)
     }
     done = true;
     toggler.join();
+}
+
+TEST(HelloExt, ResolvesItsOwnTokensFromCpp)
+{
+    le::Session session;
+    const le::HelloMarkerId marker = add_marker(session);
+    add_two_notes(session);
+    {
+        le::WriteView view = session.write();
+        ASSERT_TRUE(view.set_current_layout(view.root().get_hello_marker(marker)->layout));
+    }
+    const le::ReadView view = session.read();
+    // A marker's name is looked up in the current layout.
+    EXPECT_EQ(view.resolve_token<le::HelloMarkerId>("hello_marker:clock_root"), marker);
+    EXPECT_EQ(view.resolve_token("hello_marker:nope").error(),
+              "unknown hello_marker \"hello_marker:nope\" - expected a hello_marker:<name> token");
+    // A note has no name: its token is its id packed into one integer.
+    const le::HelloNoteId note = view.root().get_hello_note_ids().front();
+    const std::string token = "hello_note:" + std::to_string((static_cast<int64_t>(note.generation) << 32) | note.index);
+    EXPECT_EQ(view.resolve_token(token), le::ObjectId(note));
+    EXPECT_EQ(view.resolve_token<le::HelloNoteId>("hello_marker:clock_root").error(),
+              "expected a hello_note token, got a hello_marker token \"hello_marker:clock_root\"");
 }

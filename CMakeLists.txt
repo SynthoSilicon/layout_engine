@@ -708,7 +708,8 @@ target_link_libraries(io
 # API (api.hpp) every front end calls. Compiled: LeHandle's real definition
 # (le_handle.hpp) stays out of both public headers. ---
 add_library(api STATIC src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
-    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/extension.cpp src/api/views.cpp)
+    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/extension.cpp src/api/views.cpp
+    src/api/object_tokens.cpp)
 # Both headers include "generated/api/..." themselves, so their consumers
 # need the build tree's root on their include path (and the codegen step)
 # too; views.hpp's types are the database's and geometry's.
@@ -1352,6 +1353,7 @@ add_executable(backend_tests
     src/api/tests/le_handle_test.cpp
     src/api/tests/extension_test.cpp
     src/api/tests/views_test.cpp
+    src/api/tests/object_tokens_test.cpp
     src/api/tests/interaction_test.cpp
     src/api/tests/view_options_test.cpp
     src/api/tests/history_test.cpp

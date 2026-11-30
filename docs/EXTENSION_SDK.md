@@ -770,6 +770,30 @@ free.
 A command typed in the console is already one undo step, so a
 `transaction()` inside it simply joins it.
 
+**Object tokens.** A command that takes an object should take the same
+token a core command does (`layer:M1`, `net:VDD`, `design:lib/top`,
+`shape:4294967296`, or one of your own classes'), and resolve it with
+`resolve_token` on `ReadView` or `WriteView`. It follows the core
+commands' rules: per-parent names within the current Abstract, Layout or
+Schematic, a Schematic's objects also by Instance path (`net:u_mid/n3`),
+`design:LIB/NAME` when several Libraries have that Design. The typed
+form also fails on a token of another kind:
+
+```cpp
+int my_ext_net_fanout_cmd(const char *net_token)
+{
+    le::ext::ExtensionContext ctx(le::ext::tcl_session(), "my_ext");
+    const le::ext::ReadView view = ctx.read();
+    const std::expected<le::NetId, std::string> net = view.resolve_token<le::NetId>(net_token);
+    if (!net)
+        return -1; // net.error(): `unknown net "net:GND" - expected a net:<name> token`,
+                   // or `expected a net token, got a layer token "layer:M1"`
+    return my_ext::fanout(view, *net);
+}
+```
+
+The untyped `resolve_token(token)` gives an `le::ObjectId`.
+
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
 
@@ -984,3 +1008,7 @@ The first version.
   such as `-rects`) and a `<Type>Changes` member, so it now needs an
   `example` (one element); `get_properties` returns it as a Tcl list under
   its own name instead of `<name>_count`.
+- Object tokens (added in 0.3, without a version bump: it can't break an
+  extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
+  `ReadView` and `WriteView` resolve a Tcl object token as the core
+  commands do.

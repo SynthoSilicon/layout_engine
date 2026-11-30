@@ -30,7 +30,8 @@
 // path, `instance:u_mid/u_leaf`). A malformed token, a wrong prefix or a
 // name naming nothing resolves to an invalid id, which every operation
 // treats as "no such object"; an empty token means "not given" (no -of,
-// an omitted optional flag).
+// an omitted optional flag). The resolve/format pairs are
+// api/object_tokens.hpp's, which ReadView/WriteView::resolve_token also use.
 //
 // The open_design path's DesignId/AbstractId cross packed into one
 // int64_t instead (generation high, index low): SWIG marshals it as a

@@ -5,6 +5,7 @@
 #include "edit_ops.hpp"
 #include "le_handle.hpp"
 #include "lock_check.hpp"
+#include "object_tokens.hpp"
 #include "shape_ops.hpp"
 
 #include <spdlog/spdlog.h>
@@ -456,6 +457,22 @@ namespace le
     std::expected<std::vector<PortId>, std::string> ReadView::get_ports_by_path(SchematicId of, const std::string &path, const std::string &filter) const
     {
         return edit::get_ports_by_path(*handle_, of, path, filter);
+    }
+    std::expected<ObjectId, std::string> ReadView::resolve_token(std::string_view token) const
+    {
+        return tokens::resolve_token(tokens::lookup(*this), token);
+    }
+    std::expected<ObjectId, std::string> ReadView::resolve_token_of_kind(std::string_view token, size_t kind) const
+    {
+        return tokens::resolve_token(tokens::lookup(*this), token, kind);
+    }
+    std::expected<ObjectId, std::string> WriteView::resolve_token(std::string_view token) const
+    {
+        return tokens::resolve_token(tokens::lookup(*this), token);
+    }
+    std::expected<ObjectId, std::string> WriteView::resolve_token_of_kind(std::string_view token, size_t kind) const
+    {
+        return tokens::resolve_token(tokens::lookup(*this), token, kind);
     }
 
     std::expected<void, std::string> WriteView::read_lef(const std::string &path, const std::string &library) { return edit::read_lef(*handle_, path, library); }

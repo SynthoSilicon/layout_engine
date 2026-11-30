@@ -227,10 +227,27 @@ namespace le
         std::expected<std::vector<NetId>, std::string> get_nets_by_path(SchematicId of, const std::string &path, const std::string &filter = {}) const;
         /// @brief get_instances_by_path for Ports.
         std::expected<std::vector<PortId>, std::string> get_ports_by_path(SchematicId of, const std::string &path, const std::string &filter = {}) const;
+        /// @brief The object a Tcl object token (`net:VDD`, `design:lib/top`,
+        /// `shape:12`) names, resolved as the Tcl commands resolve it:
+        /// per-parent names within the current Abstract, Layout or Schematic
+        /// (a Schematic's objects also by Instance path from it). An error,
+        /// worded as the commands word it, if the token names nothing.
+        std::expected<ObjectId, std::string> resolve_token(std::string_view token) const;
+        /// @brief resolve_token, also failing when the token names another
+        /// kind of object than `IdT`.
+        template <typename IdT>
+        std::expected<IdT, std::string> resolve_token(std::string_view token) const
+        {
+            const std::expected<ObjectId, std::string> id = resolve_token_of_kind(token, ObjectId(IdT{}).index());
+            if (!id)
+                return std::unexpected(id.error());
+            return std::get<IdT>(*id);
+        }
         // Only when valid().
 #include "generated/api/view_current_decls.inc"
 
     private:
+        std::expected<ObjectId, std::string> resolve_token_of_kind(std::string_view token, size_t kind) const;
         LeHandle *handle_;
         std::shared_lock<std::shared_mutex> lock_;
         const Root *root_;
@@ -272,6 +289,22 @@ namespace le
         }
 #include "generated/api/view_current_decls.inc"
 #include "generated/api/view_edit_decls.inc"
+        /// @brief The object a Tcl object token (`net:VDD`, `design:lib/top`,
+        /// `shape:12`) names, resolved as the Tcl commands resolve it:
+        /// per-parent names within the current Abstract, Layout or Schematic
+        /// (a Schematic's objects also by Instance path from it). An error,
+        /// worded as the commands word it, if the token names nothing.
+        std::expected<ObjectId, std::string> resolve_token(std::string_view token) const;
+        /// @brief resolve_token, also failing when the token names another
+        /// kind of object than `IdT`.
+        template <typename IdT>
+        std::expected<IdT, std::string> resolve_token(std::string_view token) const
+        {
+            const std::expected<ObjectId, std::string> id = resolve_token_of_kind(token, ObjectId(IdT{}).index());
+            if (!id)
+                return std::unexpected(id.error());
+            return std::get<IdT>(*id);
+        }
 
         /// @brief Micron conversion; an error if no Technology has been read.
         std::expected<Units, std::string> units() const;
@@ -530,6 +563,7 @@ namespace le
                                                                               std::span<const ReportTableId> tables = {});
 
     private:
+        std::expected<ObjectId, std::string> resolve_token_of_kind(std::string_view token, size_t kind) const;
         LeHandle *handle_;
         std::unique_lock<std::shared_mutex> lock_;
         Root *root_;
