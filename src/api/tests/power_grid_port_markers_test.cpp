@@ -2,6 +2,7 @@
 #include "../le_handle.hpp"
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 
 using namespace le;
@@ -13,9 +14,9 @@ namespace
 }
 
 // power_grid_pins.def's VDD/VSS pins are grids of die-spanning stripes.
-// Each gets one marker, on its first 2um M2 stripe (its largest piece,
-// where the M2 label sits), beyond that stripe's end - not one stretched
-// across the block.
+// Each gets one marker, on its first 2um M2 stripe (its largest piece),
+// beyond that stripe's end - not one stretched across the block - and a
+// label on every stripe.
 TEST_F(PowerGridPortMarkers, EachPinGetsOneSmallMarkerOnItsLabelledStripe)
 {
     ASSERT_TRUE(read_lef(fixture_path("via_cell.lef").c_str(), "via_cell"));
@@ -50,9 +51,10 @@ TEST_F(PowerGridPortMarkers, EachPinGetsOneSmallMarkerOnItsLabelledStripe)
                         marker_bboxes.push_back(*bbox);
                     }
                 }
-    // One label per pin per layer (M1, M2).
-    std::ranges::sort(labels);
-    EXPECT_EQ(labels, (std::vector<std::string>{"VDD", "VDD", "VSS", "VSS"}));
+    // VDD has 5 M2 and 3 M1 stripes, VSS 4 and 2, none touching another on its layer.
+    EXPECT_EQ(std::ranges::count(labels, "VDD"), 8);
+    EXPECT_EQ(std::ranges::count(labels, "VSS"), 6);
+    EXPECT_EQ(labels.size(), 14u);
 
     // INOUT: both triangles under the stripe's bottom end, as wide (2um)
     // and as deep as the stripe.

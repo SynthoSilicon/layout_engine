@@ -151,6 +151,93 @@ namespace le
             return best_width.value_or(0.0);
         }
 
+        /// @brief Groups `shape`'s pieces into physically connected sets:
+        /// pieces that overlap or touch, transitively. Pieces are numbered
+        /// rects first, then polygons, then paths; each group is sorted
+        /// and the groups are ordered by their first piece.
+        template <typename ShapeLike>
+        static std::vector<std::vector<std::size_t>> connected_piece_groups(const ShapeLike &shape)
+        {
+            const std::size_t rect_count = shape.rects.size();
+            const std::size_t polygon_count = shape.polygons.size();
+            const std::size_t count = rect_count + polygon_count + shape.paths.size();
+
+            std::vector<Rect> bboxes;
+            bboxes.reserve(count);
+            for (const auto &rect : shape.rects)
+                bboxes.push_back(rect);
+            for (const auto &polygon : shape.polygons)
+                bboxes.push_back(bbox_of(polygon));
+            for (const auto &path : shape.paths)
+                bboxes.push_back(bbox_of(path));
+
+            // Built on first use: most pairs are settled by their bboxes.
+            std::vector<std::optional<BgArea>> areas(count);
+            auto area_of = [&](std::size_t i) -> const BgArea &
+            {
+                if (!areas[i])
+                {
+                    if (i < rect_count)
+                        areas[i] = BgArea{rect_to_bg(shape.rects[i])};
+                    else if (i < rect_count + polygon_count)
+                        areas[i] = BgArea{to_boost_polygon(shape.polygons[i - rect_count])};
+                    else
+                        areas[i] = path_to_area(shape.paths[i - rect_count - polygon_count]);
+                }
+                return *areas[i];
+            };
+
+            std::vector<std::size_t> parent(count);
+            std::iota(parent.begin(), parent.end(), std::size_t{0});
+            auto find = [&](std::size_t i)
+            {
+                while (parent[i] != i)
+                    i = parent[i] = parent[parent[i]];
+                return i;
+            };
+
+            // Sweep in x so each piece is only compared with those whose
+            // bboxes can reach it.
+            std::vector<std::size_t> order(count);
+            std::iota(order.begin(), order.end(), std::size_t{0});
+            std::ranges::sort(order, [&](std::size_t a, std::size_t b)
+                              { return bboxes[a].ll.x < bboxes[b].ll.x; });
+            for (std::size_t oi = 0; oi < count; ++oi)
+            {
+                const std::size_t i = order[oi];
+                for (std::size_t oj = oi + 1; oj < count && bboxes[order[oj]].ll.x <= bboxes[i].ur.x; ++oj)
+                {
+                    const std::size_t j = order[oj];
+                    if (bboxes[j].ll.y > bboxes[i].ur.y || bboxes[j].ur.y < bboxes[i].ll.y)
+                        continue;
+                    const std::size_t root_i = find(i);
+                    const std::size_t root_j = find(j);
+                    if (root_i == root_j)
+                        continue;
+                    // Two rects whose bboxes meet touch; anything else needs its real outline.
+                    const bool both_rects = i < rect_count && j < rect_count;
+                    if (both_rects || !bg::disjoint(area_of(i), area_of(j)))
+                        parent[std::max(root_i, root_j)] = std::min(root_i, root_j);
+                }
+            }
+
+            // Every root is its group's smallest index, so groups come out
+            // in order of their first piece.
+            std::vector<std::vector<std::size_t>> groups;
+            std::vector<std::size_t> group_of(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const std::size_t root = find(i);
+                if (root == i)
+                {
+                    group_of[i] = groups.size();
+                    groups.emplace_back();
+                }
+                groups[group_of[root]].push_back(i);
+            }
+            return groups;
+        }
+
     protected:
         /// A label candidate rect and the bbox of the piece it came from.
         struct LabelCandidate

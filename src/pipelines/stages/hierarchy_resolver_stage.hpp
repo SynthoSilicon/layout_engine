@@ -1855,6 +1855,68 @@ namespace le
             return ViewLayerId{};
         }
 
+        // A port's pieces on one Layer, each remembering which RenderShape
+        // (an index into its view layer's list) it came from, so a label
+        // rides on a shape of the piece it names and is culled with it.
+        struct PortLabelPieces
+        {
+            ViewLayerId view_layer;
+            RenderShape combined;
+            std::vector<std::size_t> rect_owner;
+            std::vector<std::size_t> polygon_owner;
+            std::vector<std::size_t> path_owner;
+
+            template <typename ShapeLike>
+            void add(const ShapeLike &shape, std::size_t shape_index)
+            {
+                combined.rects.insert(combined.rects.end(), shape.rects.begin(), shape.rects.end());
+                combined.polygons.insert(combined.polygons.end(), shape.polygons.begin(), shape.polygons.end());
+                combined.paths.insert(combined.paths.end(), shape.paths.begin(), shape.paths.end());
+                rect_owner.insert(rect_owner.end(), shape.rects.size(), shape_index);
+                polygon_owner.insert(polygon_owner.end(), shape.polygons.size(), shape_index);
+                path_owner.insert(path_owner.end(), shape.paths.size(), shape_index);
+            }
+        };
+
+        // Labels each physically separate group of a port's pieces on one
+        // Layer with `name`, placed and sized on that group alone: a macro's
+        // power pin with several disjoint stripes gets a label on each.
+        static void add_port_labels(const PortLabelPieces &pieces, const std::string &name, ViewLayerShapes &shapes_by_layer)
+        {
+            const std::size_t rect_count = pieces.combined.rects.size();
+            const std::size_t polygon_count = pieces.combined.polygons.size();
+            std::vector<RenderShape> &layer_shapes = shapes_by_layer[pieces.view_layer];
+            for (const std::vector<std::size_t> &group : Geometry::connected_piece_groups(pieces.combined))
+            {
+                RenderShape part;
+                std::size_t owner = std::numeric_limits<std::size_t>::max();
+                for (std::size_t piece : group)
+                {
+                    if (piece < rect_count)
+                    {
+                        part.rects.push_back(pieces.combined.rects[piece]);
+                        owner = std::min(owner, pieces.rect_owner[piece]);
+                    }
+                    else if (piece < rect_count + polygon_count)
+                    {
+                        part.polygons.push_back(pieces.combined.polygons[piece - rect_count]);
+                        owner = std::min(owner, pieces.polygon_owner[piece - rect_count]);
+                    }
+                    else
+                    {
+                        part.paths.push_back(pieces.combined.paths[piece - rect_count - polygon_count]);
+                        owner = std::min(owner, pieces.path_owner[piece - rect_count - polygon_count]);
+                    }
+                }
+                const Point location = Geometry::get_label_location(part);
+                layer_shapes[owner].texts.push_back(Text{
+                    .label = name,
+                    .location = location,
+                    .size = Geometry::local_width_at(part, location),
+                });
+            }
+        }
+
         // Returns just the shapes, grouped by ViewLayer (an Abstract has
         // no placement_data of its own - LEF macros are leaves) - the
         // caller wraps this into ViewData::shapes' own ViewShapesHandle
@@ -1870,22 +1932,7 @@ namespace le
 
             for (TerminalId terminal_id : terminals)
             {
-                // Accumulates just the geometry primitives (not whole
-                // Shapes) per Layer, purely to place that Layer's own name
-                // label once its combined bbox is known. Tracks
-                // its own resolved view_layer too (not just first_shape_index)
-                // since the label-attach loop below needs it to reach
-                // back into shapes_by_layer, and it's a pure function of
-                // shape.layer (this LabelAccumulator's own map key) plus
-                // the fixed TERMINAL purpose - cheaper to remember than
-                // to call resolve_view_layer a second time.
-                struct LabelAccumulator
-                {
-                    RenderShape combined;
-                    ViewLayerId view_layer;
-                    std::size_t first_shape_index = 0;
-                };
-                std::unordered_map<LayerId, LabelAccumulator> by_layer;
+                std::unordered_map<LayerId, PortLabelPieces> by_layer;
 
                 for (TerminalPortId port_id : root.get_terminal_ports(terminal_id))
                 {
@@ -1896,18 +1943,6 @@ namespace le
                             continue;
                         ShapeData shape = expand_iterates(*raw_shape);
                         const ViewLayerId view_layer = resolve_view_layer(view_layers, shape, ViewLayerPurpose::TERMINAL);
-                        std::vector<RenderShape> &layer_shapes = shapes_by_layer[view_layer];
-
-                        auto [it, inserted] = by_layer.try_emplace(shape.layer);
-                        if (inserted)
-                        {
-                            it->second.view_layer = view_layer;
-                            it->second.first_shape_index = layer_shapes.size();
-                        }
-                        RenderShape &combined = it->second.combined;
-                        combined.rects.insert(combined.rects.end(), shape.rects.begin(), shape.rects.end());
-                        combined.polygons.insert(combined.polygons.end(), shape.polygons.begin(), shape.polygons.end());
-                        combined.paths.insert(combined.paths.end(), shape.paths.begin(), shape.paths.end());
 
                         // append_via_shapes reads shape.vias/.via_iterates -
                         // must run on the full Shape, before the shrink to
@@ -1915,25 +1950,17 @@ namespace le
                         // to_render_shape comment on why the conversion has
                         // to be the last step).
                         append_via_shapes(root, shape, ViewLayerPurpose::TERMINAL, view_layers, LayoutId{}, shapes_by_layer);
+                        std::vector<RenderShape> &layer_shapes = shapes_by_layer[view_layer];
+                        PortLabelPieces &pieces = by_layer[shape.layer];
+                        pieces.view_layer = view_layer;
+                        pieces.add(shape, layer_shapes.size());
                         layer_shapes.push_back(to_render_shape(std::move(shape)));
                     }
                 }
 
-                if (by_layer.empty())
-                    continue;
-
                 if (const TerminalData *terminal = root.get_terminal(terminal_id))
-                {
-                    for (const auto &[layer_id, acc] : by_layer)
-                    {
-                        const Point location = Geometry::get_label_location(acc.combined);
-                        shapes_by_layer[acc.view_layer][acc.first_shape_index].texts.push_back(Text{
-                            .label = terminal->name,
-                            .location = location,
-                            .size = Geometry::local_width_at(acc.combined, location),
-                        });
-                    }
-                }
+                    for (const auto &[layer_id, pieces] : by_layer)
+                        add_port_labels(pieces, terminal->name, shapes_by_layer);
             }
 
             for (ObstructionId obstruction_id : obstructions)
@@ -2070,10 +2097,10 @@ namespace le
         // A Layout's PhysicalPorts (DEF PINS): their shapes on each
         // layer's TERMINAL column (stored in
         // design coordinates - DEFReader places them), the port's name as a
-        // label per layer - placed like an Abstract terminal's (see
-        // collect_abstract_content) - and a direction marker on
-        // PORT_MARKER beside the outer edge of one piece: the port's
-        // largest, which also carries its layer's label. Bounding every
+        // label on each physically separate group of pieces per layer -
+        // like an Abstract terminal's (add_port_labels) - and a direction
+        // marker on PORT_MARKER beside the outer edge of one piece: the
+        // port's largest. Bounding every
         // piece instead would stretch a power grid's marker across the
         // block. One RenderShape per port, so the rasterizer can enlarge
         // each about its own anchor (port_marker_scale_factor).
@@ -2094,13 +2121,7 @@ namespace le
                 if (!port)
                     continue;
 
-                struct LabelAccumulator
-                {
-                    RenderShape combined;
-                    ViewLayerId view_layer;
-                    std::size_t first_shape_index = 0;
-                };
-                std::unordered_map<LayerId, LabelAccumulator> by_layer;
+                std::unordered_map<LayerId, PortLabelPieces> by_layer;
                 RenderShape whole_port;
 
                 for (PhysicalPortSegmentId segment_id : root.get_physical_port_segments(port_id))
@@ -2113,34 +2134,18 @@ namespace le
                                           { record(via_layer, shape_id); });
                         const ViewLayerId view_layer = resolve_view_layer(view_layers, *shape, ViewLayerPurpose::TERMINAL);
                         std::vector<RenderShape> &layer_shapes = shapes_by_layer[view_layer];
-
-                        auto [it, inserted] = by_layer.try_emplace(shape->layer);
-                        if (inserted)
-                        {
-                            it->second.view_layer = view_layer;
-                            it->second.first_shape_index = layer_shapes.size();
-                        }
-                        for (RenderShape *acc : {&it->second.combined, &whole_port})
-                        {
-                            acc->rects.insert(acc->rects.end(), shape->rects.begin(), shape->rects.end());
-                            acc->polygons.insert(acc->polygons.end(), shape->polygons.begin(), shape->polygons.end());
-                            acc->paths.insert(acc->paths.end(), shape->paths.begin(), shape->paths.end());
-                        }
+                        PortLabelPieces &pieces = by_layer[shape->layer];
+                        pieces.view_layer = view_layer;
+                        pieces.add(*shape, layer_shapes.size());
+                        whole_port.rects.insert(whole_port.rects.end(), shape->rects.begin(), shape->rects.end());
+                        whole_port.polygons.insert(whole_port.polygons.end(), shape->polygons.begin(), shape->polygons.end());
+                        whole_port.paths.insert(whole_port.paths.end(), shape->paths.begin(), shape->paths.end());
                         layer_shapes.push_back(to_render_shape(*shape));
                         record(view_layer, shape_id);
                     }
 
-                for (const auto &[layer_id, acc] : by_layer)
-                {
-                    if (acc.combined.rects.empty() && acc.combined.polygons.empty() && acc.combined.paths.empty())
-                        continue;
-                    const Point location = Geometry::get_label_location(acc.combined);
-                    shapes_by_layer[acc.view_layer][acc.first_shape_index].texts.push_back(Text{
-                        .label = port->name,
-                        .location = location,
-                        .size = Geometry::local_width_at(acc.combined, location),
-                    });
-                }
+                for (const auto &[layer_id, pieces] : by_layer)
+                    add_port_labels(pieces, port->name, shapes_by_layer);
 
                 if (die)
                     if (const std::optional<Rect> piece_bbox = Geometry::label_piece_bbox(whole_port))
