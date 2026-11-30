@@ -1,4 +1,4 @@
-"""The Tcl shim's friendly-id resolve/format pair for each kind of name."""
+"""The object-token resolve/format pair (object_tokens_defs.inc) for each kind of name."""
 
 import logging
 import tempfile
@@ -63,7 +63,8 @@ class TestTclFriendlyId(unittest.TestCase):
         schema = _schema()
         with tempfile.TemporaryDirectory() as out:
             assert tcl_generator.generate(schema, out, logging.getLogger("test")) == 0
-            cls.shim = (Path(out) / "tcl" / "le_tcl_shim_generated.inc").read_text()
+            cls.shim = (Path(out) / "api" / "object_tokens_defs.inc").read_text()
+            cls.decls = (Path(out) / "api" / "object_tokens_decls.inc").read_text()
         cls.classes = {k.name: k for k in schema.classes}
 
     def test_scope_field(self):
@@ -87,12 +88,21 @@ class TestTclFriendlyId(unittest.TestCase):
         self.assertIn("schematic_token_name(lk, data->schematic, data->name)", self.shim)
 
     def test_name_unique_under_an_unscoped_parent_is_numeric(self):
-        self.assertIn("resolve_numeric_friendly_id<le::NoteId>(s, kNotePrefix)", self.shim)
+        self.assertIn("resolve_numeric_token<le::NoteId>(s, kNotePrefix)", self.shim)
 
     def test_hand_written_pair_is_not_generated(self):
         self.assertNotIn("kCellPrefix", self.shim)
         self.assertNotIn("le::CellId resolve_cell_id(", self.shim)
         self.assertIn("le::LibraryId resolve_library_id(", self.shim)
+        self.assertNotIn("resolve_cell_id(", self.decls)
+        self.assertIn("LibraryId resolve_library_id(const Lookup &lk, const char *s);", self.decls)
+
+    def test_kind_table_covers_every_class_in_object_id_order(self):
+        kinds = [line.split('"')[1] for line in self.shim.splitlines() if line.startswith('    {"')]
+        self.assertEqual(kinds, ["library", "layout", "schematic", "marker", "wire", "note", "cell"])
+        self.assertIn("lk.root.get_cell(id) ? std::optional<ObjectId>(id)", self.shim)
+        self.assertIn('{"note", false,', self.shim)
+        self.assertIn('{"marker", true,', self.shim)
 
 
 if __name__ == "__main__":

@@ -166,7 +166,9 @@ fails on a temp path that isn't unique to its process.
   select), `view_options.cpp` (`ViewRenderOptions` from handle state,
   pan/zoom/fit, layer and filter visibility), `settings.cpp` (settings JSON
   and its migration), `session.cpp` (the `.led` session JSON); helpers they
-  share are in `api_internal.hpp` (`le::api_detail`). Edits go through
+  share are in `api_internal.hpp` (`le::api_detail`). Object tokens (`layer:M1`, `net:u1/n3`, `shape:12`) resolve and format
+  in `object_tokens.hpp` (`le::tokens`, generated per class), shared by the
+  Tcl shim and `ReadView`/`WriteView::resolve_token`. Edits go through
   `le::edit` (`edit_ops.hpp`/`edit_ops.cpp`): the generated
   create/update/delete per class (`generated/api/edit_ops_*.inc`, with
   `<Type>Changes` in `edit_types.hpp`) and the shape ops, in native types

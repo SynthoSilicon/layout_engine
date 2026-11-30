@@ -1,6 +1,7 @@
 #include "le_tcl_shim.hpp"
 #include "le/extension_tcl.hpp"
 
+#include "object_tokens.hpp"
 #include "views.hpp"
 #include "../core/themes.hpp"
 #include "../database/hierarchical_resolver.hpp"
@@ -24,6 +25,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+using namespace le::tokens;
 
 namespace
 {
@@ -55,29 +58,6 @@ namespace
         // Lives as long as the process (le_tcl loaded into a plain tclsh).
         static LeHandle *handle = le::Session().release();
         return handle;
-    }
-
-    // See le_tcl_shim.hpp's "IDs" comment for why AbstractId/DesignId
-    // cross this shim packed into one int64_t rather than wrapped with a
-    // custom SWIG struct typemap. Generic over every database id (all
-    // identical {uint32_t index, generation} layouts) rather than one
-    // pack/unpack pair per type - also still used internally here for
-    // TerminalPortId/ObstructionId/ShapeId, whose friendly string form is
-    // just this same packed integer with a type prefix (see
-    // resolve_numeric_friendly_id/format_numeric_friendly_id below).
-    template <typename IdT>
-    int64_t pack(IdT id)
-    {
-        return (static_cast<int64_t>(id.generation) << 32) | static_cast<int64_t>(id.index);
-    }
-
-    template <typename IdT>
-    IdT unpack(int64_t packed)
-    {
-        IdT id{};
-        id.index = static_cast<uint32_t>(static_cast<uint64_t>(packed) & 0xFFFFFFFFu);
-        id.generation = static_cast<uint32_t>((static_cast<uint64_t>(packed) >> 32) & 0xFFFFFFFFu);
-        return id;
     }
 
     // Shared scratch buffer for shim functions that format and return a
@@ -144,129 +124,6 @@ namespace
     }
 
     int64_t to_dbu(double um, double scale) { return static_cast<int64_t>(std::llround(um * scale)); }
-
-    // --- Friendly ids (see le_tcl_shim.hpp's "IDs" comment) ---
-
-    // What a friendly id resolves against: the database, and the current
-    // objects that scope per-parent names (a Terminal's within the current
-    // Abstract, a Row's within the current Layout, a Net's from the
-    // current Schematic).
-    struct Lookup
-    {
-        const le::Root &root;
-        le::AbstractId abstract;
-        le::LayoutId layout;
-        le::SchematicId schematic;
-    };
-
-    template <typename View>
-    Lookup lookup(const View &view)
-    {
-        return Lookup{view.root(), view.current_abstract(), view.current_layout(), view.current_schematic()};
-    }
-
-    // The text after `prefix`, if `s` starts with it. A fixed-prefix
-    // compare, so a name containing ':' still parses; an empty or null `s`
-    // (no -of token given, meaning the default scope) fails it like a
-    // malformed one does.
-    std::optional<std::string> strip_prefix(const char *s, std::string_view prefix)
-    {
-        if (!s)
-            return std::nullopt;
-        const std::string_view sv(s);
-        if (!sv.starts_with(prefix))
-            return std::nullopt;
-        return std::string(sv.substr(prefix.size()));
-    }
-
-    // Obstruction/TerminalPort/Shape and every other class without a
-    // name: the friendly id is its packed index and generation,
-    // type-prefixed. A malformed token or wrong prefix gives an invalid id,
-    // which every lookup treats as "no such object".
-    template <typename IdT>
-    IdT resolve_numeric_friendly_id(const char *s, std::string_view prefix)
-    {
-        const std::optional<std::string> digits = strip_prefix(s, prefix);
-        if (!digits || digits->empty())
-            return IdT{};
-        int64_t packed = 0;
-        const auto result = std::from_chars(digits->data(), digits->data() + digits->size(), packed);
-        if (result.ec != std::errc{} || result.ptr != digits->data() + digits->size())
-            return IdT{};
-        return unpack<IdT>(packed);
-    }
-
-    template <typename IdT>
-    std::string format_numeric_friendly_id(IdT id, std::string_view prefix)
-    {
-        return std::string(prefix) + std::to_string(pack(id));
-    }
-
-    // design:NAME, or design:LIB/NAME when several Libraries have a Design
-    // of that name - resolve_design_reference accepts either.
-    constexpr std::string_view kDesignPrefix = "design:";
-
-    std::string format_design_id(const Lookup &lk, le::DesignId id)
-    {
-        const le::DesignData *design = lk.root.get_design(id);
-        if (!design)
-            return std::string(kDesignPrefix);
-        if (le::resolve_design_reference(lk.root, design->name) == id)
-            return std::string(kDesignPrefix) + design->name;
-        const le::LibraryData *library = lk.root.get_library(design->library);
-        return std::string(kDesignPrefix) + (library ? library->name : "") + "/" + design->name;
-    }
-
-    le::DesignId resolve_design_id(const Lookup &lk, const char *s)
-    {
-        const std::optional<std::string> name = strip_prefix(s, kDesignPrefix);
-        return name ? le::resolve_design_reference(lk.root, *name) : le::DesignId{};
-    }
-
-    // A Schematic's per-parent names (Port, Net, Instance, ...) are named
-    // from the current Schematic: their own name when it owns them, else
-    // their escaped Instance path from it (`instance:u_mid/u_leaf`). The
-    // generated resolve/format pairs use these.
-
-    // Each Schematic the current one reaches, with its Instance path; kept
-    // until the database or the current Schematic changes.
-    const std::unordered_map<le::SchematicId, std::string> &schematic_paths(const Lookup &lk)
-    {
-        struct Cache
-        {
-            const le::Root *root = nullptr;
-            uint64_t version = 0;
-            le::SchematicId from;
-            std::unordered_map<le::SchematicId, std::string> paths;
-        };
-        static thread_local Cache cache;
-        if (cache.root != &lk.root || cache.version != lk.root.mutation_version() || cache.from != lk.schematic)
-            cache = Cache{&lk.root, lk.root.mutation_version(), lk.schematic, le::hierarchy::schematic_paths(lk.root, lk.schematic)};
-        return cache.paths;
-    }
-
-    std::string schematic_token_name(const Lookup &lk, le::SchematicId owner, const std::string &name)
-    {
-        if (owner == lk.schematic)
-            return name;
-        const auto &paths = schematic_paths(lk);
-        const auto it = paths.find(owner);
-        return it == paths.end() ? name : it->second + le::hierarchy::escape_segment(name);
-    }
-
-    // An exact name in the current Schematic first, so a name that itself
-    // contains "/" still resolves, else an exact Instance path from there.
-    template <typename IdT, typename ByNameFn>
-    IdT schematic_object_by_token_name(const Lookup &lk, const std::string &name, ByNameFn &&by_name)
-    {
-        if (const IdT id = by_name(lk.root, lk.schematic, name); id.valid())
-            return id;
-        const std::vector<std::string> segments = le::hierarchy::split_path(name);
-        if (segments.size() < 2)
-            return IdT{};
-        const le::SchematicId owner = le::hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1));
-        return owner.valid() ? by_name(lk.root, owner, segments.back()) : IdT{};
-    }
 
     // Tcl is "everything is a string" (`expr {$v + 1}` works on a numeric
     // string), so every property value crosses as text.
