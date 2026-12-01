@@ -78,4 +78,19 @@ expect "a marker on the current layout" [dict get [get_properties [get_hello_mar
 undo
 expect "the marker is undone" [llength [get_hello_markers -of $layout]] 0
 
+# A HelloNetNote is deleted with its net, and comes back with one undo.
+set nn_schematic [create_schematic -design [create_design -library [create_library -name net_notes_lib] -name top]]
+current_schematic $nn_schematic
+create_net -schematic $nn_schematic -name VDD
+set nn [create_hello_net_note -net net:VDD -body "keep it short"]
+delete_net net:VDD
+expect "net notes after delete_net" [llength [get_hello_net_notes]] 0
+expect "a deleted net's note's properties" [get_properties $nn] ""
+if {![catch {update_hello_net_note $nn -body "gone"}]} {
+    error "a deleted net's note can still be updated"
+}
+undo
+expect "net note after undo" [dict get [get_properties $nn] body] "keep it short"
+
 puts "hello_ext Tcl test passed"
+

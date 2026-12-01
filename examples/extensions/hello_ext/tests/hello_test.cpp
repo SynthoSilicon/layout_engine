@@ -29,7 +29,7 @@ namespace
     const std::filesystem::path kGoldenDir = std::filesystem::path(__FILE__).parent_path() / "golden";
 
     // schema_ext.py's VERSION: the golden directory a new file goes in.
-    constexpr const char *kSchemaVersion = "0.5.0";
+    constexpr const char *kSchemaVersion = "0.6.0";
 
     le::ext::ExtensionContext context(le::Session &session) { return le::ext::ExtensionContext(session.handle(), "hello_ext"); }
 
@@ -277,6 +277,58 @@ TEST(HelloExt, NotesRoundTripThroughANativeFile)
     std::filesystem::remove(path);
 }
 
+// Deleting a net (Tcl's delete_net) deletes a HelloNetNote on it, and one on
+// a route of that net with the route; one undo brings both back.
+TEST(HelloExt, DeletingANetDeletesItsNotesAndItsRoutesNotes)
+{
+    le::Session session;
+    le::NetId net;
+    le::RouteId route;
+    le::HelloNetNoteId on_net;
+    le::HelloNetNoteId on_route;
+    {
+        le::WriteView view = session.write();
+        const le::DesignId design = view.create_design({.library = view.create_library({.name = "lib"}).value(), .name = "top"}).value();
+        const le::SchematicId schematic = view.create_schematic({.design = design}).value();
+        const le::LayoutId layout = view.create_layout({.design = design}).value();
+        net = view.create_net({.schematic = schematic, .name = "clk"}).value();
+        route = view.create_route({.layout = layout, .name = "clk", .net = net}).value();
+        on_net = view.create_hello_net_note({.net = net, .body = "keep it short"}).value();
+        on_route = view.create_hello_net_note({.route = route, .body = "on M2"}).value();
+    }
+
+    ASSERT_TRUE(session.write("delete_net clk").delete_net_cascade(net));
+    {
+        le::WriteView view = session.write();
+        EXPECT_EQ(view.root().get_route(route), nullptr);
+        EXPECT_TRUE(view.root().get_hello_net_note_ids().empty());
+        EXPECT_FALSE(view.update_hello_net_note(on_net, {.body = "gone"}));
+        EXPECT_FALSE(view.delete_hello_net_note(on_route));
+    }
+
+    // Nothing of them is saved.
+    const std::filesystem::path path = scratch_path("deleted_net_notes.led");
+    ASSERT_TRUE(session.write().write_db(path));
+    {
+        le::Session reloaded;
+        ASSERT_TRUE(reloaded.write().read_db(path));
+        EXPECT_TRUE(reloaded.read().root().get_hello_net_note_ids().empty());
+    }
+    std::filesystem::remove(path);
+
+    ASSERT_EQ(session.write().undo(), true);
+    {
+        const le::ReadView view = session.read();
+        ASSERT_NE(view.root().get_hello_net_note(on_net), nullptr);
+        ASSERT_NE(view.root().get_hello_net_note(on_route), nullptr);
+        EXPECT_EQ(view.root().get_net_hello_net_notes(net), std::vector<le::HelloNetNoteId>{on_net});
+        EXPECT_EQ(view.root().get_route_hello_net_notes(route), std::vector<le::HelloNetNoteId>{on_route});
+    }
+    ASSERT_EQ(session.write().redo(), true);
+    EXPECT_TRUE(session.read().root().get_hello_net_note_ids().empty());
+    EXPECT_EQ(session.read().root().get_net(net), nullptr);
+}
+
 TEST(HelloExt, EverySchemaVersionsGoldenFileStillLoads)
 {
     if (!std::filesystem::exists(kGoldenDir))
@@ -305,6 +357,7 @@ TEST(HelloExt, AnOlderFileListsItsMigrationsAndMigrateDbRunsThem)
     EXPECT_NE(info.find("hello_ext 0.2.0: HelloNote.text renamed to body"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.4.0: HelloPin added, owning Shapes"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.5.0: marker names unique per layout"), std::string::npos) << info;
+    EXPECT_NE(info.find("hello_ext 0.6.0: HelloNetNote added, on a Net or a Route"), std::string::npos) << info;
 
     const std::string path = scratch_path("migrated.led").string();
     const std::expected<std::string, std::string> summary = le::migrate_db(oldest, path);
@@ -332,6 +385,14 @@ TEST(HelloExt, DISABLED_WriteGoldenFileForThisSchemaVersion)
         const le::LayoutId pins = view.create_layout({.design = design}).value();
         const le::HelloPinId pin = view.create_hello_pin({.layout = pins}).value();
         view.build_shape(le::ShapeOwner::hello_pin(pin)).rect(1.0, 1.0, 2.0, 2.0).create().value();
+    }
+    {
+        // And a HelloNetNote on a net.
+        le::WriteView view = session.write();
+        const le::DesignId design = view.create_design({.library = view.create_library({.name = "nets"}).value(), .name = "top"}).value();
+        const le::SchematicId schematic = view.create_schematic({.design = design}).value();
+        const le::NetId net = view.create_net({.schematic = schematic, .name = "clk"}).value();
+        view.create_hello_net_note({.net = net, .body = "keep it short"}).value();
     }
     std::filesystem::create_directories(kGoldenDir / kSchemaVersion);
     ASSERT_TRUE(session.write().write_db(kGoldenDir / kSchemaVersion / "notes.led", true));
