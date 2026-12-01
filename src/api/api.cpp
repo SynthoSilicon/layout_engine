@@ -773,8 +773,7 @@ namespace le::edit
         return std::unexpected(std::string("link_unresolved_instances: ") + e.what());
     }
 
-    // The netlist edits below change references that the generated
-    // update_<type> can't clear back to unset, so they call Root directly
+    // The netlist edits below change several objects through Root directly
     // and record each change by hand into one undo step.
 
     std::expected<void, std::string> delete_net_cascade(LeHandle &handle, NetId net_id)

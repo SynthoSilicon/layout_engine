@@ -2332,7 +2332,7 @@ Changes the given fields of a PhysicalPort; omitted flags leave a field unchange
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
-| `-net` | `token` | no | The logical Net this pin connects to, resolved by `link` against `net_name` |
+| `-net` | `token` | no | The logical Net this pin connects to, resolved by `link` against `net_name`; an empty value clears it |
 | `-name` | `str` | no | The name of the pin - unique within its layout |
 | `-net_name` | `str` | no | The name of the net this pin connects to, as read (DEF PINS NET) - see `net` for the resolved link |
 | `-direction` | `SignalDirection` | no | The direction of the pin |
@@ -2364,7 +2364,7 @@ Changes the given fields of a Placement; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-reference_design` | `token` | no | The reference Design, resolved from the referenced macro/design name at creation time - readers error rather than create a Placement with an unresolved reference |
-| `-instance` | `token` | no | The logical Instance this placement corresponds to, resolved by `link` against the sibling Schematic - never set for a physical_only Placement |
+| `-instance` | `token` | no | The logical Instance this placement corresponds to, resolved by `link` against the sibling Schematic - never set for a physical_only Placement; an empty value clears it |
 | `-name` | `str` | no | The name of the instance - unique within its layout |
 | `-physical_only` | `bool` | no | Set by `link` when no Instance in the sibling Schematic matches this Placement's name (e.g. a filler/decap cell with no logical counterpart) - not a DEF-native concept, always False until `link` runs |
 | `-placement_status` | `PlacementStatus` | no | Placement status (DEF COMPONENTS FIXED/COVER/PLACED/UNPLACED/SOFTFIXED) |
@@ -2395,7 +2395,7 @@ Changes the given fields of a Route; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
-| `-net` | `token` | no | The logical Net this routes, resolved by `link` against `name` |
+| `-net` | `token` | no | The logical Net this routes, resolved by `link` against `name`; an empty value clears it |
 | `-name` | `str` | no | The name of the net this routes, as read - unique within its layout. See net for the resolved link |
 | `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only |
 | `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only |
@@ -2798,7 +2798,7 @@ Changes the given fields of a Pin; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-instance` | `token` | no | Move it to this Instance (token) |
-| `-net` | `token` | no | The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index) |
+| `-net` | `token` | no | The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index); an empty value clears it |
 | `-name` | `str` | no | The pin name as connected in source, e.g. the A in .A(net23) |
 | `-direction` | `SignalDirection` | no | The pin's direction, if known |
 | `-raw_expression` | `str` | no | The connection expression exactly as written in the source |
@@ -2812,8 +2812,8 @@ Changes the given fields of a Port; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-schematic` | `token` | no | Move it to this Schematic (token) |
-| `-bus` | `token` | no | The PortBus this Port is one bit of, if it is part of a multi-bit port |
-| `-net` | `token` | no | The net this port corresponds to, if any (Verilog gives every port an implicit net of the same name) - the matching per-bit Net for a multi-bit port |
+| `-bus` | `token` | no | The PortBus this Port is one bit of, if it is part of a multi-bit port; an empty value clears it |
+| `-net` | `token` | no | The net this port corresponds to, if any (Verilog gives every port an implicit net of the same name) - the matching per-bit Net for a multi-bit port; an empty value clears it |
 | `-name` | `str` | no | The name of the port - the DEF-style bracketed form ("address[7]") for one bit of a multi-bit port, plain for a scalar port - unique within its schematic |
 | `-direction` | `SignalDirection` | no | The direction of the port |
 | `-use` | `SignalUse` | no | What the port carries - SIGNAL when unset |
@@ -4046,7 +4046,7 @@ Changes the given fields of a Design; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-library` | `token` | no | Move it to this Library (token) |
-| `-base_design` | `token` | no | For a parameterized module elaborated with non-default parameter values, the Design of its module definition |
+| `-base_design` | `token` | no | For a parameterized module elaborated with non-default parameter values, the Design of its module definition; an empty value clears it |
 | `-name` | `str` | no | The name of the design, unique within its library |
 
 ### update_library
@@ -4079,7 +4079,7 @@ Changes the given fields of a Shape; omitted flags leave a field unchanged.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `-layer` | `token` | no | The physical layer this shape is on. Exactly one of layer and purpose is set - a shape with no physical layer (a diearea, an abstract boundary, a placement blockage) uses purpose instead. From TCL, a layer:<name> token; create_shape -layer debug means -purpose DEBUG. |
+| `-layer` | `token` | no | The physical layer this shape is on. Exactly one of layer and purpose is set - a shape with no physical layer (a diearea, an abstract boundary, a placement blockage) uses purpose instead. From TCL, a layer:<name> token; create_shape -layer debug means -purpose DEBUG.; an empty value clears it |
 | `-purpose` | `ShapePurpose` | no | What this shape is, when it isn't on a physical layer - a boundary, a placement blockage or debug geometry. Exactly one of layer and purpose is set. |
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |

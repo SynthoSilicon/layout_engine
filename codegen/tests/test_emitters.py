@@ -69,6 +69,16 @@ class TestEmittersOverAHierarchy(unittest.TestCase):
         self.assertIn("if (reference) existing->reference = *reference;", body)
         self.assertIn("if (name) existing->name = std::move(*name);", body)
 
+    def test_update_op_clears_an_optional_reference_given_an_invalid_id(self):
+        body = edit_ops.update_op_body(self.klass["Instance"])
+        self.assertIn("if (changes.reference && changes.reference->valid() && !root.get_module(*changes.reference))", body)
+
+    def test_update_op_refuses_a_required_reference_given_an_invalid_id(self):
+        klass = copy.deepcopy(self.klass["Instance"])
+        reference = next(f for f in klass.fields if f.name == "reference")
+        reference.is_optional = False
+        self.assertIn("if (changes.reference && !root.get_module(*changes.reference))", edit_ops.update_op_body(klass))
+
     def test_apply_snapshot_passes_every_field(self):
         self.assertEqual(
             edit_ops.apply_snapshot_body(self.klass["Instance"]).strip(),
@@ -102,8 +112,12 @@ class TestTclProcEmitters(unittest.TestCase):
         self.assertEqual(tcl_procs.create_tcl_call_args(self.instance), "$opts(-module) $opts(-reference) $opts(-name)")
         self.assertEqual(
             tcl_procs.update_tcl_call_args(self.instance),
-            "[expr {$opts(-module) ne {} ? 1 : 0}] $opts(-module) [expr {$opts(-reference) ne {} ? 1 : 0}] $opts(-reference) $opts(-name)",
+            "[expr {$opts(-module) ne {} ? 1 : 0}] $opts(-module) [_flag_given $args -reference] $opts(-reference) $opts(-name)",
         )
+
+    def test_update_help_says_an_empty_optional_reference_clears_it(self):
+        self.assertIn("an empty value clears it", tcl_procs.update_tcl_help_options(self.instance))
+        self.assertNotIn("clears it", tcl_procs.create_tcl_help_options(self.instance))
 
     def test_a_reference_token_is_checked_before_the_call(self):
         checks = tcl_procs.tcl_reference_token_checks(self.instance, "create_instance")

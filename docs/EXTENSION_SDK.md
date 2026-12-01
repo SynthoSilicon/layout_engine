@@ -254,7 +254,8 @@ bool add_marker(le::ext::ExtensionContext &ctx, const std::string &name)
   `view.update_shape(shape, {.layer = metal2})`. `<Type>Changes` has one
   `std::optional` per field `update_<type>` in Tcl can change, including
   the parent, which moves the object. A rename or move is checked the same
-  way.
+  way. An optional reference set to an invalid id (`{.net = le::NetId{}}`,
+  or `-net {}` in Tcl) is cleared.
 - `delete_<type>(id)` also deletes everything the object owns, as Tcl's
   `delete_<type>` does.
 
@@ -1012,3 +1013,8 @@ The first version.
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core
   commands do.
+- Clearing an optional reference (changed in 0.3, without a version bump):
+  `update_<type>` given an invalid id for an optional reference clears it
+  instead of refusing it; Tcl's `update_<type> -<field> {}` does the same
+  (it used to leave the field unchanged). A required reference given an
+  invalid id is still refused.

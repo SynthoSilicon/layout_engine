@@ -190,9 +190,10 @@ def update_tcl_call_args(klass) -> str:
         parts.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
         parts.append(opt)
     for rf in klass.get_reference_create_fields():
-        opt = f"$opts(-{rf.name})"
-        parts.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
-        parts.append(opt)
+        # Given, even as {}: an empty token resolves to an invalid id, which
+        # clears an optional reference and is refused for a required one.
+        parts.append(f"[_flag_given $args -{rf.name}]")
+        parts.append(f"$opts(-{rf.name})")
     for f in klass.get_create_fields():
         parts.extend(cmd_tcl_call_args(f, "update"))
     return " ".join(parts)
@@ -326,8 +327,9 @@ def update_tcl_help_options(klass) -> str:
         desc = f"Move it to this {pf.type} (token)"
         parts.append(f"{{-{pf.name} {{type token required 0 description {{{tcl_brace_escape(desc)}}}}}}}")
     for rf in klass.get_reference_create_fields():
+        desc = rf.description if rf.create_required() else f"{rf.description}; an empty value clears it"
         parts.append(
-            f"{{-{rf.name} {{type token required 0 description {{{tcl_brace_escape(rf.description)}}}}}}}"
+            f"{{-{rf.name} {{type token required 0 description {{{tcl_brace_escape(desc)}}}}}}}"
         )
     for f in klass.get_create_fields():
         parts.append(
