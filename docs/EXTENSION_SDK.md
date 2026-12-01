@@ -1008,6 +1008,11 @@ The first version.
   such as `-rects`) and a `<Type>Changes` member, so it now needs an
   `example` (one element); `get_properties` returns it as a Tcl list under
   its own name instead of `<name>_count`.
+- Reference tokens in property tables (changed in 0.3, without a version
+  bump): `properties(id)`, `get_properties` and the Property Viewer show a
+  reference as the token `get_<type>s` returns for that object (numeric
+  for a class without a unique name, a Net by its path from the current
+  Schematic, `design:LIB/NAME` for an ambiguous Design), so it resolves.
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core

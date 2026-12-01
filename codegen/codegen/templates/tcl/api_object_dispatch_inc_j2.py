@@ -20,14 +20,15 @@ constexpr ObjectKindInfo kObjectKinds[] = {
 static_assert(std::is_same_v<std::variant_alternative_t<{{loop.index0}}, le::ObjectId>, le::{{klass.name}}Id>);
 {% endfor %}
 
-// Each class's property table (build_<x>_properties), in microns.
-std::vector<le::PropertyValue> build_object_id_properties(const le::Root &root, const le::ObjectId &id)
+// Each class's property table (build_<x>_properties), in microns, its
+// references as tokens resolved against `lk`.
+std::vector<le::PropertyValue> build_object_id_properties(const le::tokens::Lookup &lk, const le::ObjectId &id)
 {
     switch (id.index())
     {
 {% for klass in classes %}
     case {{loop.index0}}:
-        return build_{{klass.to_snake_case()}}_properties(root, std::get<{{loop.index0}}>(id));
+        return build_{{klass.to_snake_case()}}_properties(lk, std::get<{{loop.index0}}>(id));
 {% endfor %}
     }
     return {};
@@ -66,9 +67,10 @@ std::optional<le::ObjectId> object_id_parent(const le::Root &root, const le::Obj
 // `path` (parse_property_path's segments) read off `id`, in microns:
 // nullopt if `id` doesn't exist or the path leads nowhere (e.g. an unset
 // reference); an error if a segment names no field of its class.
-std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_path(const le::Root &root, const le::ObjectId &id,
+std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_path(const le::tokens::Lookup &lk, const le::ObjectId &id,
                                                                                    const std::vector<std::string> &path)
 {
+    const le::Root &root = lk.root;
     switch (id.index())
     {
 {% for klass in classes %}
@@ -80,7 +82,7 @@ std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_
             return std::nullopt;
         if (path.size() == 1)
         {
-            if (std::optional<le::PropertyValue> found = find_property_by_name(build_{{klass.to_snake_case()}}_properties(root, typed_id), path[0]))
+            if (std::optional<le::PropertyValue> found = find_property_by_name(build_{{klass.to_snake_case()}}_properties(lk, typed_id), path[0]))
                 return found;
             return std::unexpected("unknown field '" + path[0] + "' on {{klass.name}}");
         }

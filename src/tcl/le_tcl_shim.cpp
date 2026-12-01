@@ -203,7 +203,8 @@ namespace
     }
 
     // `id`'s property table, kept while Tcl reads it row by row (count,
-    // then each name and value) and the database doesn't change.
+    // then each name and value) and neither the database nor the current
+    // objects its reference tokens are named from change.
     const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id)
     {
         struct Cache
@@ -211,11 +212,16 @@ namespace
             const le::Root *root = nullptr;
             uint64_t version = 0;
             std::optional<le::ObjectId> id;
+            le::AbstractId abstract;
+            le::LayoutId layout;
+            le::SchematicId schematic;
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id)
-            cache = Cache{&view.root(), view.root().mutation_version(), id, view.properties(id)};
+        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id ||
+            cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic())
+            cache = Cache{&view.root(), view.root().mutation_version(), id, view.current_abstract(), view.current_layout(), view.current_schematic(),
+                          view.properties(id)};
         return cache.rows;
     }
 
