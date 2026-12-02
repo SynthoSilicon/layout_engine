@@ -502,16 +502,16 @@ open_design TESTCELL
 # Shape $shape) - the cascade must reach every level (each TerminalPort
 # and that port's own Shapes), or they'd be left as permanently-
 # unreachable orphaned pool entries.
-# get_properties on a deleted object's own now-stale friendly id degrades
-# to an empty dict (0 properties - same "unknown id -> 0 rows" contract
-# every property-table accessor already has), which only holds for
-# $shape too if the cascade actually reached two levels deep, not just
-# one. ---
+# get_properties on a deleted object's stale token fails as naming no
+# object, which only holds for $shape too if the cascade reached two
+# levels deep, not just one. ---
 
 check "delete_terminal return code" 0 [delete_terminal $in0]
 check "get_terminal_ports after cascade delete" {} [get_terminal_ports -filter {.terminal.name == IN0}]
-check "get_properties on the cascade-deleted TerminalPort is empty (also deleted)" {} [get_properties $port]
-check "get_properties on the cascade-deleted Shape is empty (also deleted - the 2-level cascade bug fix)" {} [get_properties $shape]
+foreach {what token} [list "the cascade-deleted TerminalPort" $port "the cascade-deleted Shape" $shape] {
+    check "get_properties on $what fails" 1 [catch {get_properties $token} err]
+    check "...naming no object" 1 [string match "get_properties: \"$token\" names no object*" $err]
+}
 
 check "delete_terminal (out0) return code" 0 [delete_terminal $out0]
 

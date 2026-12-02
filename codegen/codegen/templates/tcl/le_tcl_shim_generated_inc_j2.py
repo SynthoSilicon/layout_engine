@@ -8,14 +8,15 @@ TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
 // --- Property tables ---
 {% for klass in classes %}
 {%- set snake = klass.to_snake_case() %}
-// 1 if `id` is a well-formed token naming an object that resolves (a
-// numeric one only has its form checked; create_/update_<type> still
-// reject a stale id). Lets a create_/update_<type> proc reject a
-// reference flag that doesn't resolve instead of leaving it unset.
+// 1 if `id` is a well-formed token naming an object that exists. A
+// numeric token resolves by its form alone, so a deleted object's id is
+// looked up too. Lets get_properties fail on a token that names no object
+// and a create_/update_<type> proc reject a reference flag that doesn't
+// resolve instead of leaving it unset.
 int {{snake}}_token_resolves(const char *id)
 {
     const le::ReadView view = read_view();
-    return resolve_{{snake}}_id(lookup(view), id).valid() ? 1 : 0;
+    return view.root().get_{{snake}}(resolve_{{snake}}_id(lookup(view), id)) ? 1 : 0;
 }
 
 int {{snake}}_property_count(const char *id)
