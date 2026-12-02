@@ -7,6 +7,15 @@ proc expect {what actual expected} {
     }
 }
 
+proc expect_error {what script pattern} {
+    if {![catch {uplevel 1 $script} message]} {
+        error "$what: expected an error, got \"$message\""
+    }
+    if {![string match $pattern $message]} {
+        error "$what: error \"$message\" doesn't match \"$pattern\""
+    }
+}
+
 expect "starting libraries" [hello_library_count] 0
 hello_add_library world
 expect "after adding a library" [hello_library_count] 1
@@ -70,7 +79,7 @@ set shape [create_shape -hello_marker $marker -purpose DEBUG -rects {{{0 0} {2 1
 expect "the marker's shapes" [get_shapes -of $marker] $shape
 le_repl_eval "delete_hello_marker $marker"
 expect "the marker is gone" [llength [get_hello_markers -of $layout]] 0
-expect "the shape went with its marker (no properties left)" [get_properties $shape] {}
+expect_error "the shape went with its marker" {get_properties $shape} "get_properties: \"$shape\" names no object*"
 
 # hello_add_marker acts on the current layout, as one undo step.
 hello_add_marker reset_root
@@ -85,7 +94,7 @@ create_net -schematic $nn_schematic -name VDD
 set nn [create_hello_net_note -net net:VDD -body "keep it short"]
 delete_net net:VDD
 expect "net notes after delete_net" [llength [get_hello_net_notes]] 0
-expect "a deleted net's note's properties" [get_properties $nn] ""
+expect_error "a deleted net's note's properties" {get_properties $nn} "get_properties: \"$nn\" names no object*"
 if {![catch {update_hello_net_note $nn -body "gone"}]} {
     error "a deleted net's note can still be updated"
 }

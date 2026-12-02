@@ -75,6 +75,11 @@ check "...leaves the layer unchanged" M1 [layer_of $plain]
 delete_shape $plain
 delete_shape $dbg_created
 
+# A deleted shape's numeric token names no object, as an unknown name does.
+check_error "get_properties of a deleted shape" {get_properties $plain} "get_properties: \"$plain\" names no object*"
+check_error "a property of a deleted shape" {get_properties $plain .layer} "get_properties: \"$plain\" names no object*"
+check_error "report_properties of a deleted shape" {report_properties $plain} "report_properties: \"$plain\" names no object*"
+
 # --- boolean ---
 set or_shape [shape_or $a -with $b]
 check "shape_or makes one shape" 1 [llength $or_shape]
