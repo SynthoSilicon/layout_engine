@@ -85,6 +85,44 @@ TEST(MutationCascade, DeleteNetIsUndoable)
     EXPECT_TRUE(root.get_layout_routes(layout).empty());
 }
 
+TEST(MutationCascade, DeleteNetUndoRestoresEveryReferenceToIt)
+{
+    LeHandle handle;
+    Root &root = handle.root;
+    const LibraryId library = root.create_library(LibraryData{.name = "lib"});
+    const DesignId design = root.create_design(DesignData{.library = library, .name = "TOP"});
+    const SchematicId schematic = root.create_schematic(SchematicData{.design = design});
+    const InstanceId instance =
+        root.create_instance(InstanceData{.schematic = schematic, .name = "u1", .reference_design = design});
+    const NetId net = root.create_net(NetData{.schematic = schematic, .name = "n1"});
+    const NetId other = root.create_net(NetData{.schematic = schematic, .name = "n2"});
+    const PinId pin = root.create_pin(PinData{.instance = instance, .name = "A", .net = net});
+    const PinId other_pin = root.create_pin(PinData{.instance = instance, .name = "B", .net = other});
+    const PortId port = root.create_port(PortData{.schematic = schematic, .name = "n1_port", .net = net});
+    const LayoutId layout = root.create_layout(LayoutData{.design = design});
+    const PhysicalPortId physical_port =
+        root.create_physical_port(PhysicalPortData{.layout = layout, .name = "n1_pin", .net_name = "n1", .net = net});
+
+    ASSERT_TRUE(WriteView(&handle).delete_net_cascade(net));
+    EXPECT_FALSE(root.get_pin(pin)->net.valid());
+    EXPECT_EQ(root.get_pin(other_pin)->net, other);
+    EXPECT_FALSE(root.get_port(port)->net.valid());
+    EXPECT_FALSE(root.get_physical_port(physical_port)->net.valid());
+
+    ASSERT_TRUE(handle.command_history.undo().replayed);
+    ASSERT_NE(root.get_net(net), nullptr);
+    EXPECT_EQ(root.get_pin(pin)->net, net);
+    EXPECT_EQ(root.get_port(port)->net, net);
+    EXPECT_EQ(root.get_physical_port(physical_port)->net, net);
+    EXPECT_FALSE(handle.command_history.can_undo());
+
+    ASSERT_TRUE(handle.command_history.redo().replayed);
+    EXPECT_EQ(root.get_net(net), nullptr);
+    EXPECT_FALSE(root.get_pin(pin)->net.valid());
+    EXPECT_FALSE(root.get_port(port)->net.valid());
+    EXPECT_FALSE(root.get_physical_port(physical_port)->net.valid());
+}
+
 TEST(MutationCascade, DeleteNetFailsForUnknownId)
 {
     LeHandle handle;

@@ -783,9 +783,8 @@ namespace le::edit
         return std::unexpected(std::string("link_unresolved_instances: ") + e.what());
     }
 
-    // The netlist edits below change several objects through Root directly
-    // and record each change by hand into one undo step.
-
+    // One undo step: every reference to the net is cleared and its routes
+    // deleted through the generated ops, then the net itself.
     std::expected<void, std::string> delete_net_cascade(LeHandle &handle, NetId net_id)
     {
         Root &root = handle.root;
@@ -795,34 +794,31 @@ namespace le::edit
         const SchematicId schematic_id = existing_net->schematic;
 
         api_detail::OwnStep step(handle, "delete_net");
-        editing::Transaction *txn = handle.command_history.current();
+        const auto fail = [&step](std::expected<void, std::string> result) {
+            step.fail();
+            return result;
+        };
 
         const SchematicData *schematic = root.get_schematic(schematic_id);
         if (schematic)
         {
             for (const InstanceId instance_id : root.get_schematic_instances(schematic_id))
-            {
                 for (const PinId pin_id : root.get_instance_pins(instance_id))
                 {
                     const PinData *pin = root.get_pin(pin_id);
                     if (!pin || pin->net != net_id)
                         continue;
-                    const PinData before = *pin;
-                    root.update_pin(pin_id, InstanceId{}, std::optional<NetId>(NetId{}), std::nullopt, std::nullopt, std::nullopt);
-                    if (txn)
-                        txn->record_update<PinId, PinData>(pin_id, before, *root.get_pin(pin_id), &apply_pin_snapshot);
+                    if (std::expected<void, std::string> cleared = update_pin(handle, pin_id, {.net = NetId{}}); !cleared)
+                        return fail(cleared);
                 }
-            }
 
             for (const PortId port_id : root.get_schematic_ports(schematic_id))
             {
                 const PortData *port = root.get_port(port_id);
                 if (!port || port->net != net_id)
                     continue;
-                const PortData before = *port;
-                root.update_port(port_id, SchematicId{}, std::nullopt, std::optional<NetId>(NetId{}), std::nullopt, std::nullopt, std::nullopt, std::nullopt);
-                if (txn)
-                    txn->record_update<PortId, PortData>(port_id, before, *root.get_port(port_id), &apply_port_snapshot);
+                if (std::expected<void, std::string> cleared = update_port(handle, port_id, {.net = NetId{}}); !cleared)
+                    return fail(cleared);
             }
         }
 
@@ -841,29 +837,21 @@ namespace le::edit
             // end of its parent's list.
             for (auto route = routes_to_delete.rbegin(); route != routes_to_delete.rend(); ++route)
                 if (std::expected<void, std::string> deleted = delete_route(handle, *route); !deleted)
-                {
-                    step.fail();
-                    return deleted;
-                }
+                    return fail(deleted);
 
             for (const PhysicalPortId port_id : root.get_layout_physical_ports(layout_id))
             {
                 const PhysicalPortData *port = root.get_physical_port(port_id);
                 if (!port || port->net != net_id)
                     continue;
-                const PhysicalPortData before = *port;
-                root.update_physical_port(port_id, LayoutId{}, std::optional<NetId>(NetId{}), std::nullopt, std::nullopt, std::nullopt,
-                                          std::nullopt, std::nullopt, std::nullopt, std::nullopt);
-                if (txn)
-                    txn->record_update<PhysicalPortId, PhysicalPortData>(port_id, before, *root.get_physical_port(port_id),
-                                                                         &apply_physical_port_snapshot);
+                if (std::expected<void, std::string> cleared = update_physical_port(handle, port_id, {.net = NetId{}});
+                    !cleared)
+                    return fail(cleared);
             }
         }
 
         std::expected<void, std::string> deleted = delete_net(handle, net_id);
-        if (!deleted)
-            step.fail();
-        return deleted;
+        return deleted ? deleted : fail(deleted);
     }
 
     namespace
@@ -878,6 +866,8 @@ namespace le::edit
         }
     }
 
+    // The renames below change several objects through Root directly and
+    // record each change by hand into one undo step.
     std::expected<void, std::string> rename_net(LeHandle &handle, NetId net_id, const std::string &new_name)
     {
         Root &root = handle.root;
