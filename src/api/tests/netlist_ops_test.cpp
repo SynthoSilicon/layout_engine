@@ -134,3 +134,31 @@ TEST_F(NetlistFixture, PathSearchesFindAndFilter)
     EXPECT_TRUE(view.get_nets_by_path(schematic, "n1", ".name == other").value().empty());
     EXPECT_FALSE(view.get_ports_by_path(schematic, "*", ".name ==")); // no value
 }
+
+TEST_F(NetlistFixture, UpdateClearsAnOptionalReferenceGivenAnInvalidId)
+{
+    ASSERT_TRUE(session.write("update_pin").update_pin(pin, {.net = le::NetId{}}));
+    EXPECT_FALSE(session.read().root().get_pin(pin)->net.valid());
+
+    EXPECT_EQ(session.write().undo(), true);
+    EXPECT_EQ(session.read().root().get_pin(pin)->net, net);
+    EXPECT_EQ(session.write().redo(), true);
+    EXPECT_FALSE(session.read().root().get_pin(pin)->net.valid());
+}
+
+TEST_F(NetlistFixture, UpdateRefusesARequiredReferenceGivenAnInvalidId)
+{
+    const std::expected<void, std::string> updated = session.write().update_placement(placement, {.reference_design = le::DesignId{}});
+    ASSERT_FALSE(updated);
+    EXPECT_EQ(updated.error(), "unknown reference_design - no such Design exists");
+}
+
+TEST_F(NetlistFixture, UpdateRefusesAReferenceToNoObject)
+{
+    le::NetId dangling = net;
+    ++dangling.generation;
+    const std::expected<void, std::string> updated = session.write().update_pin(pin, {.net = dangling});
+    ASSERT_FALSE(updated);
+    EXPECT_EQ(updated.error(), "unknown net - no such Net exists");
+    EXPECT_EQ(session.read().root().get_pin(pin)->net, net);
+}

@@ -889,4 +889,19 @@ check "an empty list flag clears the list" {} [get_properties $rule .use_via_nam
 check "undo restores the cleared list" 1 [undo]
 check "the list is back after undo" c [get_properties $rule .use_via_names]
 
+# An optional reference given {} is cleared, undoably; an omitted one is
+# left alone.
+set ref_schematic [create_schematic -design [create_design -library [create_library -name REF_LIB] -name REF_TOP]]
+current_schematic $ref_schematic
+set ref_net [create_net -schematic $ref_schematic -name ref_n1]
+set ref_pin [create_pin -instance [create_instance -schematic $ref_schematic -name ref_u1] -name A -net $ref_net]
+update_pin $ref_pin -name B
+check "an omitted reference flag leaves it unchanged" $ref_net [get_properties $ref_pin .net]
+le_repl_eval "update_pin $ref_pin -net {}"
+check "an empty reference flag clears it" {} [get_properties $ref_pin .net]
+check "undo restores the cleared reference" 1 [undo]
+check "the net is back after undo" $ref_net [get_properties $ref_pin .net]
+check "redo clears it again" 1 [redo]
+check "the net is cleared after redo" {} [get_properties $ref_pin .net]
+
 puts "le_tcl CRUD test passed"

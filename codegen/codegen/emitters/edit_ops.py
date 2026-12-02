@@ -94,7 +94,8 @@ def update_op_body(klass) -> str:
     """
     The statement-list body of le::edit::update_<type>(LeHandle &handle,
     <Klass>Id id, <Klass>Changes changes) (edit_ops_defs.inc): checks
-    the object and every new parent/reference exist, applies the
+    the object and every new parent/reference exist (an invalid id for
+    an optional reference clears it), applies the
     changes with one Root::update_<type>() call, bumps the mutation
     version and records the before/after snapshots into the open
     transaction. The caller holds the handle's exclusive lock.
@@ -125,7 +126,11 @@ def update_op_body(klass) -> str:
             add(f"if (changes.{single_parent.name} && *changes.{single_parent.name} != before.{single_parent.name} && {getter}(*changes.{single_parent.name}).valid())")
             add(f'    return std::unexpected("the new {single_parent.name} already has a {single_parent.parent}");')
     for rf in reference_fields:
-        add(f"if (changes.{rf.name} && !root.get_{rf._type_klass.to_snake_case()}(*changes.{rf.name}))")
+        getter = f"root.get_{rf._type_klass.to_snake_case()}(*changes.{rf.name})"
+        # An optional reference given an invalid id is cleared; a valid id
+        # must name an object.
+        condition = f"changes.{rf.name} && !{getter}" if rf.create_required() else f"changes.{rf.name} && changes.{rf.name}->valid() && !{getter}"
+        add(f"if ({condition})")
         add(f'    return std::unexpected("unknown {rf.name} - no such {rf.type} exists");')
     for gf in klass.get_global_unique_fields():
         add(f"if (changes.{gf.name} && *changes.{gf.name} != before.{gf.name} && root.get_{snake}_by_{gf.name}(*changes.{gf.name}).valid())")
