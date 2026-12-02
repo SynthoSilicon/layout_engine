@@ -24,6 +24,7 @@
 #include "read_command.hpp"
 #include "le_handle.hpp"
 #include "le/extension.hpp"
+#include "object_tokens.hpp"
 #include "views.hpp"
 // Generated apply_<snake>_snapshot(Root&, <Klass>Id, const <Klass>Data&)
 // helpers - a real standalone header, unlike every
@@ -689,7 +690,16 @@ namespace le::edit
 {
 #include "generated/api/search_defs.inc"
 
-    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id) { return build_object_id_properties(handle.root, id); }
+    namespace
+    {
+        // What the handle's tokens resolve against, as a view's do.
+        tokens::Lookup token_lookup(const LeHandle &handle)
+        {
+            return tokens::Lookup{handle.root, handle.current_abstract_id, handle.current_layout_id, handle.current_schematic_id};
+        }
+    }
+
+    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id) { return build_object_id_properties(token_lookup(handle), id); }
 
     std::optional<ObjectId> object_parent(const LeHandle &handle, const ObjectId &id) { return object_id_parent(handle.root, id); }
 
@@ -698,7 +708,7 @@ namespace le::edit
         std::expected<std::vector<std::string>, std::string> parsed = parse_property_path(path);
         if (!parsed)
             return std::unexpected(parsed.error());
-        return object_id_property_path(handle.root, id, *parsed);
+        return object_id_property_path(token_lookup(handle), id, *parsed);
     }
 
     namespace

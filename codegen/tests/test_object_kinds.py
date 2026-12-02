@@ -26,11 +26,16 @@ class TestObjectKinds(unittest.TestCase):
         text = self.read("object_dispatch.inc")
         for index, klass in enumerate(self.readable):
             snake = klass.to_snake_case()
-            self.assertIn(f"return build_{snake}_properties(root, std::get<{index}>(id));", text)
+            self.assertIn(f"return build_{snake}_properties(lk, std::get<{index}>(id));", text)
             self.assertIn(f"static_assert(std::is_same_v<std::variant_alternative_t<{index}, le::ObjectId>, le::{klass.name}Id>);", text)
             self.assertIn(f'{{"{snake}", {"true" if klass.tcl_id_is_name() else "false"}}},', text)
             for field in klass.get_parent_fields():
                 self.assertIn(f"if (object->{field.accessor}.valid())\n            return le::ObjectId(object->{field.accessor});", text)
+
+    def test_a_reference_property_is_its_objects_token(self):
+        # Instance.reference is an optional reference to a Module.
+        text = self.read("property_accessors_internal.inc")
+        self.assertIn("root.get_module(data->reference) ? le::tokens::format_module_id(lk, data->reference) : std::string()", text)
 
 
 if __name__ == "__main__":

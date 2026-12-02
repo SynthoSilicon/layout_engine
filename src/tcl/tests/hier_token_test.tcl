@@ -81,4 +81,19 @@ check_error "unknown net, all properties" {get_properties net:nope} \
 check_error "report_properties" {report_properties instance:nope} \
     {report_properties: "instance:nope" names no object*}
 
+# A reference reads back as its object's own token, the one get_<type>s
+# returns, named from the current schematic, so it resolves.
+current_schematic $top
+set nested_y [get_pins -of $nested -filter {.name == y}]
+check "a nested pin's net is its get_nets token" net:u_mid/n_mid [get_properties $nested_y .net]
+check "the net token resolves" n_mid [get_properties [get_properties $nested_y .net] .name]
+check "the whole table agrees" net:u_mid/n_mid [dict get [get_properties $nested_y] net]
+
+# A Design name in two Libraries: the token names its Library.
+create_design -library [create_library -name other_lib] -name leaf
+set leaf_ref [get_properties instance:u_leaf .reference_design]
+check "an ambiguous design's token" design:lib/leaf $leaf_ref
+check "it is get_designs' token" 1 [expr {$leaf_ref in [get_designs]}]
+check "it resolves" lib [get_properties $leaf_ref .library.name]
+
 puts "PASS"
