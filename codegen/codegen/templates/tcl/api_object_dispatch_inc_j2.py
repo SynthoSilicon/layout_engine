@@ -66,7 +66,9 @@ std::optional<le::ObjectId> object_id_parent(const le::Root &root, const le::Obj
 
 // `path` (parse_property_path's segments) read off `id`, in microns:
 // nullopt if `id` doesn't exist or the path leads nowhere (e.g. an unset
-// reference); an error if a segment names no field of its class.
+// reference); an error if a segment names no field of its class. A
+// one-segment path reads the property table; a path of hops ending on
+// objects gives their tokens.
 std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_path(const le::tokens::Lookup &lk, const le::ObjectId &id,
                                                                                    const std::vector<std::string> &path)
 {
@@ -84,8 +86,11 @@ std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_
         {
             if (std::optional<le::PropertyValue> found = find_property_by_name(build_{{klass.to_snake_case()}}_properties(lk, typed_id), path[0]))
                 return found;
-            return std::unexpected("unknown field '" + path[0] + "' on {{klass.name}}");
         }
+        if (is_object_path("{{klass.name}}", path))
+            return object_path_value(lk, typed_id, *data, path);
+        if (path.size() == 1)
+            return std::unexpected("unknown field '" + path[0] + "' on {{klass.name}}");
         if (std::optional<std::string> error = validate_filter_path("{{klass.name}}", path))
             return std::unexpected(std::move(*error));
         std::optional<le::PropertyValue> value = le::resolve_property_path(root, typed_id, *data, path);

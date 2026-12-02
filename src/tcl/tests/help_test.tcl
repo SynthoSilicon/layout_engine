@@ -151,6 +151,12 @@ check_true "complete_command completes a single-level property path" \
     [expr {".layer" in [complete_command {get_properties shape:0 .lay}]}]
 check_true "complete_command completes a chained-hop property path" \
     [expr {".terminal_port.terminal" in [complete_command {get_properties shape:0 .terminal_port.te}]}]
+check "complete_command completes a value hop as a path's first segment" \
+    {.segments} [complete_command {get_properties wire:0 .seg}]
+check "complete_command completes an object hop after another hop" \
+    {.wires.layer} [complete_command {get_properties route:x .wires.lay}]
+check "complete_command never completes a value hop after another hop" \
+    {} [complete_command {get_properties route:x .wires.seg}]
 check "complete_command dot-path completion outside get_properties/report_properties" \
     {} [complete_command {get_terminals .lay}]
 check "complete_command dot-path completion with no resolvable seed token" \

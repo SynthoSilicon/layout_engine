@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 // Netlist edits that keep the Layout linked, property paths and the
 // hierarchical path searches, through the C++ API.
@@ -124,6 +125,38 @@ TEST_F(NetlistFixture, PropertyPathsReadThroughReferences)
     ASSERT_FALSE(view.property(pin, ".colour"));
     EXPECT_EQ(view.property(pin, ".colour").error(), "unknown field 'colour' on Pin");
     EXPECT_FALSE(view.property(pin, "name")); // a path starts with '.'
+}
+
+TEST_F(NetlistFixture, PropertyPathsEndingOnObjectsGiveTokens)
+{
+    {
+        le::WriteView view = session.write();
+        le::Root &root = view.unrecorded_root();
+        const le::InstanceId u2 = root.create_instance({.schematic = schematic, .name = "u2", .reference_design = root.get_instance(instance)->reference_design});
+        root.create_pin({.instance = u2, .name = "A", .net = net});
+        root.create_route({.layout = root.get_route(route)->layout, .name = "n2"});
+    }
+    const le::ReadView view = session.read();
+    const auto tokens = [&](auto id, const char *path) -> std::string
+    {
+        const auto value = view.property(id, path);
+        EXPECT_TRUE(value && *value) << path << ": " << (value ? "no value" : value.error());
+        if (!value || !*value)
+            return "";
+        EXPECT_EQ((*value)->name, std::string_view(path).substr(std::string_view(path).rfind('.') + 1));
+        return (*value)->string_value;
+    };
+
+    const le::LayoutId layout = view.root().get_route(route)->layout;
+    EXPECT_EQ(view.resolve_token(tokens(route, ".layout")).value(), le::ObjectId(layout)); // a parent
+    EXPECT_EQ(tokens(layout, ".routes"), "route:n1 route:n2");                             // a child list
+    EXPECT_EQ(tokens(route, ".layout.placements"), "placement:u1");
+    EXPECT_EQ(tokens(schematic, ".instances.pins.net"), "net:n1"); // every pin's net, once
+    EXPECT_EQ(tokens(pin, ".net"), "net:n1");
+    EXPECT_EQ(tokens(route, ".wires"), "");
+
+    EXPECT_EQ(view.property(placement, ".instance.pins.colour").error(), "unknown field 'colour' on Pin");
+    EXPECT_EQ(view.property(route, ".wires.segments").error(), "'segments' on Wire is a reference or list, not a field");
 }
 
 TEST_F(NetlistFixture, PathSearchesFindAndFilter)
