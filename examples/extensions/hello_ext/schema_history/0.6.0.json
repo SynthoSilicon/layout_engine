@@ -1,0 +1,98 @@
+{
+  "version": "0.6.0",
+  "fingerprint": "b7640d620795ddf3",
+  "descriptor": {
+    "format": 1,
+    "name": "hello_ext",
+    "namespace": "le",
+    "version": "0.6.0",
+    "classes": [
+      {
+        "name": "HelloPin",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "layout",
+            "kind": "parent",
+            "type": "Layout",
+            "parent_field": "hello_pins"
+          },
+          {
+            "name": "shapes",
+            "kind": "child",
+            "type": "Shape",
+            "list": true,
+            "owner": true
+          }
+        ]
+      },
+      {
+        "name": "HelloMarker",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "layout",
+            "kind": "parent",
+            "type": "Layout",
+            "parent_field": "hello_markers"
+          },
+          {
+            "name": "name",
+            "kind": "scalar",
+            "type": "str",
+            "index": true,
+            "unique_per_parent": true
+          },
+          {
+            "name": "shapes",
+            "kind": "child",
+            "type": "Shape",
+            "list": true,
+            "owner": true
+          }
+        ]
+      },
+      {
+        "name": "HelloNote",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "library",
+            "kind": "parent",
+            "type": "Library",
+            "parent_field": "hello_notes"
+          },
+          {
+            "name": "body",
+            "kind": "scalar",
+            "type": "str"
+          }
+        ]
+      },
+      {
+        "name": "HelloNetNote",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "net",
+            "kind": "parent",
+            "type": "Net",
+            "parent_field": "hello_net_notes"
+          },
+          {
+            "name": "route",
+            "kind": "parent",
+            "type": "Route",
+            "parent_field": "hello_net_notes"
+          },
+          {
+            "name": "body",
+            "kind": "scalar",
+            "type": "str"
+          }
+        ]
+      }
+    ]
+  },
+  "core_version": "0.56.0"
+}

@@ -827,18 +827,15 @@ namespace le::edit
                 if (route && route->net == net_id)
                     routes_to_delete.push_back(route_id);
             }
-            // Newest first, so each comes off the end of its parent's list.
+            // The generated delete cascades through every child list,
+            // extensions' included. Newest first, so each comes off the
+            // end of its parent's list.
             for (auto route = routes_to_delete.rbegin(); route != routes_to_delete.rend(); ++route)
-            {
-                // Copies: deleting a child edits the list being walked.
-                const std::vector<WireId> wire_ids = root.get_route_wires(*route);
-                for (auto wire = wire_ids.rbegin(); wire != wire_ids.rend(); ++wire)
-                    editing::delete_object(root, txn, *wire);
-                const std::vector<ShapeId> shape_ids = root.get_route_shapes(*route);
-                for (auto shape = shape_ids.rbegin(); shape != shape_ids.rend(); ++shape)
-                    editing::delete_object(root, txn, *shape);
-                editing::delete_object(root, txn, *route);
-            }
+                if (std::expected<void, std::string> deleted = delete_route(handle, *route); !deleted)
+                {
+                    step.fail();
+                    return deleted;
+                }
 
             for (const PhysicalPortId port_id : root.get_layout_physical_ports(layout_id))
             {
@@ -854,9 +851,10 @@ namespace le::edit
             }
         }
 
-        editing::delete_object(root, txn, net_id);
-        root.bump_mutation_version();
-        return {};
+        std::expected<void, std::string> deleted = delete_net(handle, net_id);
+        if (!deleted)
+            step.fail();
+        return deleted;
     }
 
     namespace

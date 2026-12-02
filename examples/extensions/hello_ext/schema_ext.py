@@ -4,7 +4,7 @@ from codegen.schema import Field, Klass, Purpose, Render
 
 # The schema's own version: bump it with any change below, and add a
 # migration (`le makemigration hello_ext --name what_changed`).
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 
 def extend(schema):
@@ -104,6 +104,34 @@ def extend(schema):
                     description="The note's text",
                     type="str",
                     example="remember to route the clock first",
+                ),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloNetNote",
+            description="A note on a net, or on one of its routes, from the hello_ext example extension",
+            # Exactly one of its two parents is set; deleting that parent
+            # deletes the note.
+            fields=[
+                Field(
+                    name="net",
+                    description="The net the note is on",
+                    type="Net",
+                    parent="hello_net_notes",
+                ),
+                Field(
+                    name="route",
+                    description="The route the note is on",
+                    type="Route",
+                    parent="hello_net_notes",
+                ),
+                Field(
+                    name="body",
+                    description="The note's text",
+                    type="str",
+                    example="keep this net short",
                 ),
             ],
         )

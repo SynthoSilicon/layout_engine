@@ -99,23 +99,22 @@ namespace
         return true;
     }
 
-    // Deletes `owner` (a Shape or a Wire), recording it for undo.
-    // Deletes every Shape and Wire in `owners`, each class as one batch so
-    // the child lists they leave are compacted once.
+    // Deletes every Shape and Wire in `owners` (each one that exists), each
+    // class as one batch so the child lists they leave are compacted once,
+    // with anything an extension parents by them. Recorded for undo.
     void delete_owners(LeHandle *handle, const std::vector<le::GeometryId> &owners)
     {
         std::vector<le::ShapeId> shapes;
         std::vector<le::WireId> wires;
         for (const le::GeometryId &owner : owners)
         {
-            if (owner.shape.valid())
+            if (owner.shape.valid() && handle->root.get_shape(owner.shape))
                 shapes.push_back(owner.shape);
-            else
+            else if (handle->root.get_wire(owner.wire))
                 wires.push_back(owner.wire);
         }
-        le::editing::Transaction *txn = handle->command_history.current();
-        le::editing::delete_objects(handle->root, txn, std::span<const le::ShapeId>(shapes));
-        le::editing::delete_objects(handle->root, txn, std::span<const le::WireId>(wires));
+        (void)le::edit::delete_shape_batch(*handle, shapes);
+        (void)le::edit::delete_wire_batch(*handle, wires);
     }
 }
 
