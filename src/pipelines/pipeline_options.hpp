@@ -180,7 +180,8 @@ namespace le
         /// `SelectedObject` kind:
         /// `ShapePiece` via `Geometry::extract_piece`, `RowId` via
         /// `row_footprint_bbox`, `RegionId` via its own `RegionData::rects`
-        /// directly, `PlacementId` via `placement_world_bbox`). One
+        /// directly, `PlacementId` via `placement_world_bbox`, a
+        /// `RenderedObject` as all of its Shapes). One
         /// `Shape` per selected piece, not indexed by which kind it came
         /// from - `ComposeStage` only needs to stroke an outline around
         /// each one, not know which selection-variant alternative

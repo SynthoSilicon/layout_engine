@@ -36,15 +36,29 @@ namespace le
         friend auto operator<=>(const ShapePiece &, const ShapePiece &) = default;
     };
 
+    /// @brief A whole object of a class drawn through a Render declaration
+    /// in the schema (an extension's, say): its class and the parts of its
+    /// id. Clicking one of its Shapes selects it. `le::object_id` and
+    /// `le::rendered_object` (api/views.hpp) convert to and from ObjectId.
+    struct RenderedObject
+    {
+        ChangeKlass klass{};
+        uint32_t index = 0;
+        uint32_t generation = 0;
+
+        friend auto operator<=>(const RenderedObject &, const RenderedObject &) = default;
+    };
+
     /// @brief One selection entry: a piece of anything with Shape or Wire
-    /// geometry (Terminal, Obstruction, Blockage, Route, PhysicalPort), or a
-    /// whole Row, Placement or Region, which have none of their own.
-    using SelectedObject = std::variant<ShapePiece, RowId, PlacementId, RegionId>;
+    /// geometry (Terminal, Obstruction, Blockage, Route, PhysicalPort), a
+    /// whole Row, Placement or Region, which have none of their own, or a
+    /// whole object of a rendered class.
+    using SelectedObject = std::variant<ShapePiece, RowId, PlacementId, RegionId, RenderedObject>;
 
     /// @brief What selecting a whole object takes: a Shape, Wire, Route or
-    /// PhysicalPort selects every piece of its geometry; a Row, Placement or
-    /// Region selects itself.
-    using SelectableObject = std::variant<ShapeId, WireId, RouteId, PhysicalPortId, RowId, PlacementId, RegionId>;
+    /// PhysicalPort selects every piece of its geometry; a Row, Placement,
+    /// Region or rendered object selects itself.
+    using SelectableObject = std::variant<ShapeId, WireId, RouteId, PhysicalPortId, RowId, PlacementId, RegionId, RenderedObject>;
 
     /// @brief One ruler: a polyline of dbu points. At most one ruler is
     /// unfinished - the last - and Ruler-mode clicks append to it.

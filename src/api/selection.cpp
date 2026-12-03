@@ -1,6 +1,7 @@
 #include "api_internal.hpp"
 #include "edit_ops.hpp"
 #include "hit_test.hpp"
+#include "views.hpp"
 #include "../geometry/geometry.hpp"
 #include "../geometry/row_geometry.hpp"
 #include "../pipelines/via_shapes.hpp"
@@ -59,6 +60,76 @@ namespace le::api_detail
         if (kind == le::PieceKind::VIA || kind == le::PieceKind::VIA_ITERATE)
             return le::Geometry::piece_in_range(data, kind, index) ? expanded_via_geometry(root, le::Geometry::extract_piece(data, kind, index), layout_id) : le::ShapeData{};
         return le::Geometry::extract_piece(data, kind, index);
+    }
+
+    // Calls f(R{}) for the renderable class `klass` names; whether there is one.
+    template <class F>
+    bool with_renderable(le::ChangeKlass klass, F &&f)
+    {
+        bool found = false;
+        le::renderable::for_each([&]<class R>(R r) {
+            if (R::klass == klass)
+            {
+                found = true;
+                f(r);
+            }
+        });
+        return found;
+    }
+
+    // The renderable-class object owning `shape`, if one does.
+    std::optional<le::RenderedObject> rendered_owner(const le::ShapeData &shape)
+    {
+        std::optional<le::RenderedObject> owner;
+        le::renderable::for_each([&]<class R>(R) {
+            if (const typename R::Id id = R::owner_of(shape); id.valid())
+                owner = le::RenderedObject{.klass = R::klass, .index = id.index, .generation = id.generation};
+        });
+        return owner;
+    }
+
+    bool rendered_object_exists(const le::Root &root, const le::RenderedObject &object)
+    {
+        bool exists = false;
+        with_renderable(object.klass, [&]<class R>(R)
+                        { exists = R::layout_of(root, typename R::Id{object.index, object.generation}).valid(); });
+        return exists;
+    }
+
+    le::ShapeData rendered_object_geometry(const le::Root &root, const le::RenderedObject &object, le::LayoutId layout_id)
+    {
+        le::ShapeData out;
+        if (!rendered_object_exists(root, object))
+            return out;
+        with_renderable(object.klass, [&]<class R>(R)
+                        {
+            for (const le::ShapeId shape_id : R::shapes(root, typename R::Id{object.index, object.generation}))
+            {
+                const le::ShapeData *shape = root.get_shape(shape_id);
+                if (!shape)
+                    continue;
+                out.rects.insert(out.rects.end(), shape->rects.begin(), shape->rects.end());
+                out.polygons.insert(out.polygons.end(), shape->polygons.begin(), shape->polygons.end());
+                out.paths.insert(out.paths.end(), shape->paths.begin(), shape->paths.end());
+                if (!shape->vias.empty() || !shape->via_iterates.empty())
+                {
+                    const le::ShapeData vias = expanded_via_geometry(root, le::ShapeData{.vias = shape->vias, .via_iterates = shape->via_iterates}, layout_id);
+                    out.rects.insert(out.rects.end(), vias.rects.begin(), vias.rects.end());
+                    out.polygons.insert(out.polygons.end(), vias.polygons.begin(), vias.polygons.end());
+                    out.paths.insert(out.paths.end(), vias.paths.begin(), vias.paths.end());
+                }
+            } });
+        return out;
+    }
+
+    // A hit piece's selection entry: the piece, or the renderable-class
+    // object owning its Shape, which is selected whole.
+    LeHandle::SelectedObject hit_entry(const le::Root &root, const le::AbstractHitPiece &hit)
+    {
+        if (const le::ShapeData *shape = root.get_shape(hit.shape_id))
+            if (const std::optional<le::RenderedObject> owner = rendered_owner(*shape))
+                return *owner;
+        return LeHandle::ShapePiece{.shape_id = hit.shape_id, .wire_id = hit.wire_id, .piece_kind = hit.piece_kind, .piece_index = hit.piece_index};
     }
 }
 
@@ -512,6 +583,12 @@ namespace le::api_detail
                         return le::ShapeData{.rects = region->rects};
                     return std::nullopt;
                 }
+                else if constexpr (std::is_same_v<T, le::RenderedObject>)
+                {
+                    if (!rendered_object_exists(handle->root, s))
+                        return std::nullopt;
+                    return rendered_object_geometry(handle->root, s, handle->current_layout());
+                }
                 else // le::PlacementId
                 {
                     if (!handle->current_layout().valid())
@@ -558,10 +635,16 @@ namespace
 
         const auto is_selectable = [handle](const std::string &layer_name, le::ViewLayerPurpose purpose)
         { return handle->is_view_layer_visible(layer_name, purpose) && handle->is_view_layer_selectable(layer_name, purpose); };
+        // A rendered object hit through several of its pieces is one
+        // candidate, where its topmost piece is.
         const auto add_pieces = [&](const std::vector<le::AbstractHitPiece> &hits)
         {
             for (const le::AbstractHitPiece &hit : hits)
-                objects.emplace_back(LeHandle::ShapePiece{.shape_id = hit.shape_id, .wire_id = hit.wire_id, .piece_kind = hit.piece_kind, .piece_index = hit.piece_index});
+            {
+                LeHandle::SelectedObject entry = hit_entry(handle->root, hit);
+                if (!std::holds_alternative<le::RenderedObject>(entry) || std::ranges::find(objects, entry) == objects.end())
+                    objects.push_back(std::move(entry));
+            }
         };
 
         if (const le::LayoutId layout_id = handle->current_layout(); layout_id.valid())
@@ -682,11 +765,13 @@ namespace le::api_detail
                     if (passes_object_filters(handle, placement_id))
                         handle->select(placement_id);
 
+            // A rendered object is selected when any of its pieces is
+            // inside the rectangle.
             for (const le::AbstractHitPiece &hit : le::hit_test_layout_rect(handle->root, handle->view_layers, layout_id, drag_rect, handle->scale(), is_selectable, shape_candidates))
             {
-                const LeHandle::ShapePiece piece{.shape_id = hit.shape_id, .wire_id = hit.wire_id, .piece_kind = hit.piece_kind, .piece_index = hit.piece_index};
-                if (passes_object_filters(handle, piece))
-                    handle->select_any(piece);
+                const LeHandle::SelectedObject entry = hit_entry(handle->root, hit);
+                if (passes_object_filters(handle, entry))
+                    handle->select_any(entry);
             }
             for (const LeHandle::ShapePiece &via : hit_test_via_rect(handle, drag_rect, shape_candidates))
                 if (passes_object_filters(handle, via))
@@ -832,6 +917,13 @@ namespace le::edit
                               [&](RowId id) -> Result { return whole(id, root.get_row(id), "Row"); },
                               [&](PlacementId id) -> Result { return whole(id, root.get_placement(id), "Placement"); },
                               [&](RegionId id) -> Result { return whole(id, root.get_region(id), "Region"); },
+                              [&](const RenderedObject &rendered) -> Result
+                              {
+                                  if (!api_detail::rendered_object_exists(root, rendered))
+                                      return std::unexpected("no such object");
+                                  handle.select(rendered);
+                                  return {};
+                              },
                           },
                           object);
     }
@@ -867,6 +959,8 @@ namespace le::edit
             return select(handle, *row);
         if (const auto *placement = std::get_if<PlacementId>(&entry))
             return select(handle, *placement);
+        if (const auto *rendered = std::get_if<RenderedObject>(&entry))
+            return select(handle, *rendered);
         return select(handle, std::get<RegionId>(entry));
     }
 
@@ -878,4 +972,32 @@ namespace le::edit
     }
 
     void clear_selection(LeHandle &handle) { handle.clear_selection(); }
+}
+
+namespace le
+{
+    ObjectId object_id(const RenderedObject &object)
+    {
+        ObjectId id;
+        api_detail::with_renderable(object.klass, [&]<class R>(R)
+                                    { id = typename R::Id{object.index, object.generation}; });
+        return id;
+    }
+
+    bool is_rendered_kind(std::string_view kind)
+    {
+        bool found = false;
+        renderable::for_each([&]<class R>(R) { found = found || object_kind_name(ObjectId(typename R::Id{})) == kind; });
+        return found;
+    }
+
+    std::optional<RenderedObject> rendered_object(const ObjectId &id)
+    {
+        std::optional<RenderedObject> object;
+        renderable::for_each([&]<class R>(R) {
+            if (const auto *typed = std::get_if<typename R::Id>(&id))
+                object = RenderedObject{.klass = R::klass, .index = typed->index, .generation = typed->generation};
+        });
+        return object;
+    }
 }

@@ -450,7 +450,7 @@ namespace le::api_detail
     // design's. One Root::get_shape(selected.shape_id) lookup per
     // ShapePiece selection entry (owned by `root`, outlives this call, no
     // copy needed), then a single Geometry::bbox call unions them. The
-    // bare-id kinds (Row/Region/Placement - no backing Shape) resolve
+    // whole-object kinds (Row/Region/Placement/rendered object) resolve
     // their own bbox directly and union in via expand_bbox_unlocked
     // instead. A no-op (view unchanged) if nothing is selected, unlike
     // fit_scene_unlocked, which always has the whole design to fall back
@@ -489,6 +489,11 @@ namespace le::api_detail
                 {
                     if (auto placement_bbox = le::placement_world_bbox(handle->root, s, remaining_depth))
                         expand_bbox_unlocked(bbox, *placement_bbox);
+                }
+                else if constexpr (std::is_same_v<T, le::RenderedObject>)
+                {
+                    if (auto object_bbox = le::Geometry::bbox(rendered_object_geometry(handle->root, s, handle->current_layout())))
+                        expand_bbox_unlocked(bbox, *object_bbox);
                 } }, selected);
         }
 

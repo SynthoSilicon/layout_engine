@@ -138,6 +138,8 @@ namespace le::gui
                                       return selected.wire_id;
                                   return selected.shape_id;
                               }
+                              else if constexpr (std::is_same_v<T, RenderedObject>)
+                                  return object_id(selected);
                               else
                                   return selected; },
                           selection[index]);

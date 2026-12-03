@@ -322,6 +322,8 @@ namespace le::test
                         return entry.wire_id;
                     return entry.shape_id;
                 }
+                else if constexpr (std::is_same_v<Entry, RenderedObject>)
+                    return object_id(entry);
                 else
                     return entry;
             },

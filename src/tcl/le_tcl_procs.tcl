@@ -246,6 +246,30 @@ proc _require_options {command opts required} {
     }
 }
 
+# The tokens `value` names: one token, or a list of them. A token holds a
+# space only when its object's name does. Given bare, such a token reads
+# as a list of words some of which have no `kind:` prefix, so a value
+# with any word that isn't a token is one token. A bare token (one
+# starting `kind:`) is kept exactly as written, since reading it as a
+# list element would drop its backslashes.
+proc _token_list {value} {
+    if {[catch {llength $value} count]} {
+        return [list $value]
+    }
+    if {$count <= 1} {
+        if {$count == 1 && [regexp {^[A-Za-z_][A-Za-z0-9_]*:} $value]} {
+            return [list $value]
+        }
+        return $value
+    }
+    foreach word $value {
+        if {[string first : $word] < 1} {
+            return [list $value]
+        }
+    }
+    return $value
+}
+
 # `help ?pattern?` - one line per registered command whose name matches
 # `pattern` (Tcl `string match` glob syntax, default `*` - every
 # command), e.g. `help get_*` lists every search command. Just the bare
@@ -1307,8 +1331,9 @@ register_command_help deselect_all \
 
 # get_selection/select, the script-driven counterpart to
 # select_all/deselect_all/a real mouse click. Only
-# shape:/wire:/row:/placement:/region: tokens are meaningful (the kinds
-# WriteView::select takes) - selecting a shape: or
+# shape:/wire:/row:/placement:/region: tokens and those of classes drawn
+# through a Render declaration (an extension's, such as hello_marker:) are
+# meaningful (the kinds WriteView::select takes) - selecting a shape: or
 # wire: token selects every one of its pieces, not one piece,
 # since piece-level granularity has no meaning outside a real mouse
 # hit-test.
@@ -1332,7 +1357,7 @@ proc get_selection {args} {
 }
 register_command_help get_selection \
     "get_selection \[-help\]" \
-    "Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:), each object once - the form select accepts." \
+    "Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, or an extension object's such as hello_marker:), each object once - the form select accepts." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -1342,21 +1367,25 @@ proc select {args} {
     if {[llength $args] < 1} {
         error "select: expected at least one <token>, got \"$args\""
     }
-    foreach token $args {
-        set status [select_cmd $token]
-        if {$status == 2} {
-            error "select: unrecognized token \"$token\" (expected a shape:/wire:/row:/placement:/region: token)"
-        } elseif {$status != 0} {
-            error "select: failed to select \"$token\": [last_error_cmd]"
+    # Each argument is a token or a list of them, so a get_<type> result
+    # can be passed as one argument. An empty list selects nothing.
+    foreach arg $args {
+        foreach token [_token_list $arg] {
+            set status [select_cmd $token]
+            if {$status == 2} {
+                error "select: unrecognized token \"$token\" (expected a shape:/wire:/row:/placement:/region: token, or an extension object's drawn in the layout)"
+            } elseif {$status != 0} {
+                error "select: failed to select \"$token\": [last_error_cmd]"
+            }
         }
     }
     return ""
 }
 register_command_help select \
-    "select <tokens> \[-help\] - Adds the given shape:/wire:/row:/placement:/region: tokens to the current selection" \
-    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). A shape: or wire: token selects all of its rects, polygons, paths and vias." \
+    "select <tokens> \[-help\] - Adds the given objects to the current selection" \
+    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object." \
     {
-        {<tokens> {type token required 1 description {One or more shape:/wire:/row:/placement:/region: tokens to select}}}
+        {<tokens> {type token... required 1 description {One or more shape:/wire:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
@@ -1988,7 +2017,7 @@ proc write_report_csv {args} {
     if {[llength $positional] != 1} {
         error "write_report_csv: expected exactly one <directory> argument, got \"$positional\""
     }
-    set written [write_report_csv_cmd [_expand_path [lindex $positional 0]] [dict get $opts -tables]]
+    set written [write_report_csv_cmd [_expand_path [lindex $positional 0]] [_token_list [dict get $opts -tables]]]
     if {$written eq {} && [last_error_cmd] ne {}} {
         error [last_error_cmd]
     }
@@ -2258,8 +2287,8 @@ proc properties_for_token {token {command get_properties}} {
 # objects gives their tokens as a list. property_path_failed tells
 # the two apart, and last_error_cmd gives the reason.
 proc get_properties {tokens {property_names {}}} {
-    set single_token [expr {[llength $tokens] == 1}]
-    set token_list [expr {$single_token ? [list $tokens] : $tokens}]
+    set token_list [_token_list $tokens]
+    set single_token [expr {[llength $token_list] == 1}]
 
     set results {}
     foreach token $token_list {
@@ -2299,7 +2328,7 @@ register_command_help get_properties \
 # Pretty-prints every property of every token to stdout, one block per
 # token, names padded (within that token's own block) to align values.
 proc report_properties {tokens} {
-    foreach token $tokens {
+    foreach token [_token_list $tokens] {
         puts $token
         set props [properties_for_token $token report_properties]
         set max_len 0

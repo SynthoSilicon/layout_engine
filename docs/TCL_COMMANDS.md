@@ -3059,7 +3059,7 @@ Returns 1 if route wiring whose DEF status is <status> are visible, 0 otherwise 
 
 `get_selection [-help]`
 
-Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:), each object once - the form select accepts.
+Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, or an extension object's such as hello_marker:), each object once - the form select accepts.
 
 ### get_view_flip
 
@@ -3082,11 +3082,11 @@ Opens the design <name> as the current view - its abstract (the default) or its 
 
 `select <tokens> [-help]`
 
-Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). A shape: or wire: token selects all of its rects, polygons, paths and vias.
+Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `<tokens>` | `token` | yes | One or more shape:/wire:/row:/placement:/region: tokens to select |
+| `<tokens>` | `token...` | yes | One or more shape:/wire:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1]) |
 
 ### set_hierarchy_depth
 
