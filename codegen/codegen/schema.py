@@ -2612,6 +2612,11 @@ class Field:
         instead of the raw integer std::to_string() would otherwise give,
         so every `dbu` field converts the same way, recursively.
 
+        Every value is one Tcl list element: a string is quoted
+        (tcl_list_element), so an empty one or one with spaces keeps its
+        place, and a list of plain values is one braced element of its
+        values, each shown as wrap_with_to_display_property shows them.
+
         A scalar reference to an embedded klass is wrapped in its own
         "{...}" here - to_property_string() itself returns bare,
         unbracketed content (its own fields space-joined, no enclosing
@@ -2631,6 +2636,12 @@ class Field:
         if self.is_list:
             if self.is_reference() and self._references_embedded_klass():
                 return f"{namespace}::to_property_list_string({code}, {dbu_var})"
+            item = self._scalar_list_item_display_expr("item", namespace, dbu_var)
+            if item is not None:
+                return (
+                    f"{namespace}::tcl_list_element({namespace}::to_tcl_list({code}, "
+                    f"[&](const auto &item) {{ return {item}; }}))"
+                )
             return f"std::to_string({code}.size())"
 
         if self._optional_enum_needs_unset_guard():
@@ -2645,7 +2656,7 @@ class Field:
             return f"{namespace}::to_string({code})"
 
         if self.type == "str":
-            return code
+            return f"{namespace}::tcl_list_element({code})"
 
         if self.type in DBU_TYPES:
             return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({code}, {dbu_var}))"

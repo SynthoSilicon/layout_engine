@@ -282,7 +282,7 @@ proc delete_{{snake}} {args} {
     if {[llength $args] != 1 || [llength [lindex $args 0]] == 0} {
         error "delete_{{snake}}: exactly one argument (a {{klass.name}} id, or a list of them) is required"
     }
-    if {[delete_{{snake}}_cmd [join [lindex $args 0]]] != 0} {
+    if {[delete_{{snake}}_cmd [_token_list [lindex $args 0]]] != 0} {
         error [last_error_cmd]
     }
     return 0
