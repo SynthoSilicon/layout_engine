@@ -104,14 +104,26 @@ namespace
         session.write().mouse_up(x, y);
     }
 
-    // The Shape or Wire of each selected piece.
-    std::vector<le::GeometryId> selected_shapes(le::Session &session)
+    // The selection, as the ids of the objects in it (a piece's Shape or
+    // Wire, a rendered object's own id).
+    std::vector<le::ObjectId> selected_objects(le::Session &session)
     {
-        std::vector<le::GeometryId> shapes;
+        std::vector<le::ObjectId> ids;
         for (const le::SelectedObject &entry : session.read().selection())
+        {
             if (const le::ShapePiece *piece = std::get_if<le::ShapePiece>(&entry))
-                shapes.push_back(piece->owner());
-        return shapes;
+                ids.push_back(piece->wire_id.valid() ? le::ObjectId(piece->wire_id) : le::ObjectId(piece->shape_id));
+            else if (const le::RenderedObject *object = std::get_if<le::RenderedObject>(&entry))
+                ids.push_back(le::object_id(*object));
+        }
+        return ids;
+    }
+
+    void drag(le::Session &session, int x0, int y0, int x1, int y1)
+    {
+        le::WriteView view = session.write();
+        view.mouse_down(x0, y0);
+        view.mouse_up(x1, y1);
     }
 
     // A purpose by its label: an extension's purposes are named after it.
@@ -462,16 +474,17 @@ TEST(HelloExt, MarkersOwnShapes)
 }
 
 // HelloMarker has render=: its shapes draw on the HELLO_MARKER row of the
-// Layout view and are selected by a click, and an edit redraws them.
+// Layout view, a click selects the marker, and an edit redraws them.
 TEST(HelloExt, MarkersDrawAndSelectInTheLayoutView)
 {
     le::ext::register_all();
     le::Session session;
     le::ShapeId shape;
+    le::HelloMarkerId marker;
     {
         le::WriteView view = session.write();
         const OpenLayout top = open_new_layout(view);
-        const le::HelloMarkerId marker = view.create_hello_marker({.layout = top.layout, .name = "clock_root"}).value();
+        marker = view.create_hello_marker({.layout = top.layout, .name = "clock_root"}).value();
         shape = view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(0.0, 0.0, 2.0, 1.0).create().value();
         ASSERT_TRUE(view.open_layout(top.design));
         view.set_viewport_size(200, 100);
@@ -480,7 +493,7 @@ TEST(HelloExt, MarkersDrawAndSelectInTheLayoutView)
     EXPECT_TRUE(lit(session, 60, 30)) << "the marker's rect fills the view";
 
     click(session, 100, 50);
-    EXPECT_EQ(selected_shapes(session), std::vector<le::GeometryId>{le::GeometryId(shape)});
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{marker});
 
     // Moving the marker's shape out of the way redraws its chunk.
     {
@@ -499,6 +512,7 @@ TEST(HelloExt, TiledPinsDrawSelectAndMoveBetweenTiles)
     le::ext::register_all();
     le::Session session;
     le::ShapeId lone;
+    le::HelloPinId lone_pin;
     {
         le::WriteView view = session.write();
         const OpenLayout top = open_new_layout(view);
@@ -506,13 +520,13 @@ TEST(HelloExt, TiledPinsDrawSelectAndMoveBetweenTiles)
         const auto add_pin = [&](double x, double y, double size)
         {
             const le::HelloPinId pin = view.create_hello_pin({.layout = top.layout}).value();
-            return view.build_shape(le::ShapeOwner::hello_pin(pin)).rect(x, y, x + size, y + size).create().value();
+            return std::pair{pin, view.build_shape(le::ShapeOwner::hello_pin(pin)).rect(x, y, x + size, y + size).create().value()};
         };
         // 6000 small pins in the left half (three tiles' worth), and one big
         // one alone at (73..77, 73..77) um.
         for (int i = 0; i < 6000; ++i)
             add_pin(0.8 * (i % 60), (i / 60) * 1.0, 0.4);
-        lone = add_pin(73, 73, 4);
+        std::tie(lone_pin, lone) = add_pin(73, 73, 4);
 
         ASSERT_TRUE(view.open_layout(top.design));
         view.set_viewport_size(400, 400);
@@ -522,7 +536,7 @@ TEST(HelloExt, TiledPinsDrawSelectAndMoveBetweenTiles)
     EXPECT_FALSE(lit(session, 300, 300)) << "nothing at (75, 25) um yet";
 
     click(session, 300, 100);
-    EXPECT_EQ(selected_shapes(session), std::vector<le::GeometryId>{le::GeometryId(lone)});
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{lone_pin});
     click(session, 10, 10); // empty space: deselect, and move the cursor box away
 
     // Into another tile: drawn there, gone from where it was.
@@ -546,8 +560,8 @@ TEST(HelloExt, PinsOnALayerDrawAndSelectInThatLayersRow)
     ASSERT_TRUE(hello_pin.has_value());
 
     le::Session session;
-    le::ShapeId on_m1;
-    le::ShapeId no_layer;
+    le::HelloPinId on_m1;
+    le::HelloPinId no_layer;
     {
         le::WriteView view = session.write();
         const OpenLayout top = open_new_layout(view);
@@ -559,7 +573,8 @@ TEST(HelloExt, PinsOnALayerDrawAndSelectInThatLayersRow)
             le::ShapeBuilder shape = view.build_shape(le::ShapeOwner::hello_pin(pin));
             if (layer.valid())
                 shape.layer(layer);
-            return shape.rect(x, y, x + 10, y + 10).create().value();
+            EXPECT_TRUE(shape.rect(x, y, x + 10, y + 10).create());
+            return pin;
         };
         on_m1 = add_pin(m1, 20, 70);                // pixels (80..120, 80..120)
         no_layer = add_pin(le::LayerId{}, 70, 70);  // pixels (280..320, 80..120)
@@ -581,7 +596,7 @@ TEST(HelloExt, PinsOnALayerDrawAndSelectInThatLayersRow)
     session.write().set_purpose_visible(*hello_pin, true);
 
     click(session, 100, 100);
-    EXPECT_EQ(selected_shapes(session), std::vector<le::GeometryId>{le::GeometryId(on_m1)});
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{on_m1});
     click(session, 380, 380); // empty space: deselect
     ASSERT_TRUE(session.read().selection().empty());
 
@@ -589,7 +604,89 @@ TEST(HelloExt, PinsOnALayerDrawAndSelectInThatLayersRow)
     click(session, 100, 100);
     EXPECT_TRUE(session.read().selection().empty()) << "M1 isn't selectable";
     click(session, 300, 100);
-    EXPECT_EQ(selected_shapes(session), std::vector<le::GeometryId>{le::GeometryId(no_layer)});
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{no_layer});
+}
+
+// A rendered object is selected whole: a click or a rubber band over any of
+// its shapes selects it once, select() and the selection round-trip its id,
+// its outline covers every shape, and it isn't picked while its purpose
+// isn't selectable.
+TEST(HelloExt, MarkersAreSelectedWhole)
+{
+    le::ext::register_all();
+    const std::optional<le::ViewLayerPurpose> hello_marker = purpose_named("helloMarker");
+    ASSERT_TRUE(hello_marker.has_value());
+
+    le::Session session;
+    le::HelloMarkerId marker;
+    le::ShapeId first;
+    {
+        le::WriteView view = session.write();
+        const OpenLayout top = open_new_layout(view);
+        add_die_area(view, top.layout);
+        marker = view.create_hello_marker({.layout = top.layout, .name = "clock_root"}).value();
+        // Two overlapping shapes and one apart: pixels (80..160, 240..320)
+        // and (280..320, 80..120).
+        first = view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(20, 20, 40, 40).create().value();
+        ASSERT_TRUE(view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(25, 25, 35, 35).create());
+        ASSERT_TRUE(view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(70, 70, 80, 80).create());
+        ASSERT_TRUE(view.open_layout(top.design));
+        view.set_viewport_size(400, 400);
+        view.fit_view(0); // 4 px per um: (x, y) um is pixel (4x, 400 - 4y)
+    }
+    const le::SelectedObject whole = *le::rendered_object(marker);
+
+    click(session, 120, 280); // over both overlapping shapes
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{marker});
+    click(session, 120, 280); // clicking again cycles to nothing new: still the marker
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{marker});
+
+    // select() round-trips it, and fitting the view to the selection covers
+    // every one of its shapes.
+    {
+        le::WriteView view = session.write();
+        view.clear_selection();
+        ASSERT_TRUE(view.select(std::get<le::RenderedObject>(whole)));
+        EXPECT_EQ(std::vector<le::SelectedObject>(view.selection().begin(), view.selection().end()), std::vector<le::SelectedObject>{whole});
+        view.key_down(le::Key::CTRL);
+        view.key_down(le::Key::FIT);
+        view.key_up(le::Key::FIT);
+        view.key_up(le::Key::CTRL);
+        const le::Rect area = view.view().visible_area;
+        const le::Units units = view.units().value();
+        EXPECT_LE(area.ll.x, units.to_dbu(20.0));
+        EXPECT_GE(area.ur.x, units.to_dbu(80.0));
+        EXPECT_GT(area.ll.x, units.to_dbu(10.0)) << "fitted to the marker, not the 100 um die";
+        view.fit_view(0);
+    }
+
+    // A rubber band enclosing only the far shape still selects the marker,
+    // once.
+    click(session, 380, 380);
+    ASSERT_TRUE(session.read().selection().empty());
+    drag(session, 270, 130, 330, 70);
+    EXPECT_EQ(selected_objects(session), std::vector<le::ObjectId>{marker});
+
+    // Its properties are the marker's (the Property Viewer's).
+    EXPECT_FALSE(session.read().properties(le::object_id(std::get<le::RenderedObject>(whole))).empty());
+
+    // Not picked while its purpose isn't selectable.
+    click(session, 380, 380);
+    session.write().set_purpose_selectable(*hello_marker, false);
+    click(session, 120, 280);
+    EXPECT_TRUE(session.read().selection().empty());
+    drag(session, 270, 130, 330, 70);
+    EXPECT_TRUE(session.read().selection().empty());
+    session.write().set_purpose_selectable(*hello_marker, true);
+
+    // Gone with the marker.
+    {
+        le::WriteView view = session.write();
+        ASSERT_TRUE(view.select(std::get<le::RenderedObject>(whole)));
+        ASSERT_TRUE(view.delete_hello_marker(marker));
+        EXPECT_FALSE(view.select(std::get<le::RenderedObject>(whole))) << "no such object";
+    }
+    EXPECT_FALSE(session.read().shape_bbox({le::GeometryId(first)})) << "its shapes went with it";
 }
 
 // HelloMarker is labelled with its name (render=Render(..., label_field="name")):

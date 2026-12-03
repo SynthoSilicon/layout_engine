@@ -343,9 +343,9 @@ database change, except reading a file. Every read is on `ReadView` and
 
 | Member | Use |
 |---|---|
-| `selection()` | The selection, in the order it was made: a `std::span<const le::SelectedObject>`, each a `le::ShapePiece` (one rect, polygon, path, via or via array of a Shape or Wire) or a whole `le::RowId`, `PlacementId` or `RegionId`. Valid while the view lives. |
+| `selection()` | The selection, in the order it was made: a `std::span<const le::SelectedObject>`, each a `le::ShapePiece` (one rect, polygon, path, via or via array of a Shape or Wire), a whole `le::RowId`, `PlacementId` or `RegionId`, or a whole `le::RenderedObject` (an object of a class with `render=`, yours included; `le::object_id(object)` gives its id, e.g. a `MyExtMarkerId` in the `le::ObjectId`). Valid while the view lives. |
 | `selection_version()` | Bumped on every selection change. |
-| `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement or Region. An error if it doesn't exist or has no geometry. |
+| `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement, Region or rendered object (`*le::rendered_object(marker_id)`). An error if it doesn't exist or has no geometry. |
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
@@ -527,8 +527,11 @@ def extend(schema):
   Its shapes draw in the Layout view on the purpose's own row (whatever
   their layers), which the Layers panel lists with visibility and
   selection toggles. They're kept up to date incrementally as they're
-  edited, and a click selects their pieces like any shape's; the
-  Properties panel's trail leads to your object. Without
+  edited. A click on any of an object's shapes, or a rubber band around
+  one, selects the object itself (a `le::RenderedObject`), which the
+  Properties panel shows; `get_selection` gives its token
+  (`my_ext_marker:...`) and `select` takes one, so a Tcl command can act on
+  what the user picked: `my_ext_assign -markers [get_selection]`. Without
   `has_selectable_objects=True` nothing on the purpose can be selected,
   and it has no selection toggle. The purpose's name and
   label start with your prefix. `render=` isn't stored data, so adding it
@@ -935,6 +938,10 @@ The first version.
 - Settings: `Registry::add_settings`, `SettingsSection`; `ExtensionInfo::directory`
   and `Registry::resource`.
 - Rendering: `Render(purpose=Purpose(...), tiled=..., per_layer=..., label_field=..., outline_color=..., fill_color=..., fill_pattern=...)` on a class.
+- Selecting rendered objects whole (added in 0.3, without a version bump):
+  `le::RenderedObject` in `SelectedObject` and `SelectableObject`,
+  `le::object_id` and `le::rendered_object`; a click on such an object's
+  shape selects the object, no longer one of its shape's pieces.
 - Database classes: `schema_ext.py` (`VERSION`, `extend(schema)`), its
   `schema_history/` and `migrations/` (`Migration(extension=...,
   depends_on_core=...)`, `--migrate-extension`), and the `"extensions"`

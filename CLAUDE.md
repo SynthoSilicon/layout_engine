@@ -192,7 +192,8 @@ fails on a temp path that isn't unique to its process.
   structs behind its methods: current Abstract *or* Layout (mutually
   exclusive by convention), pan/scale, visibility/selectability, selection
   (`SelectedObject` = `std::variant<ShapePiece, RowId, PlacementId,
-  RegionId>`), rulers, Move/Resize state, mode (`SELECT`/`EDIT`/`RULER`;
+  RegionId, RenderedObject>`; a click on a `render=` class's shape selects
+  its object whole), rulers, Move/Resize state, mode (`SELECT`/`EDIT`/`RULER`;
   only Select changes the selection). Renders and `ReadView`s take the
   handle's `shared_mutex` shared so the GUI stays live during a render;
   edits take it exclusive. Vias and via arrays are selectable pieces

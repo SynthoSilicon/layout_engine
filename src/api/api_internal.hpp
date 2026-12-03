@@ -82,6 +82,11 @@ namespace le::api_detail
     /// or for a via or via array, its expanded geometry.
     le::ShapeData drawable_piece(const le::Root &root, const le::ShapeData &data, le::PieceKind kind, size_t index, le::LayoutId layout_id);
 
+    /// @brief Whether a selected rendered object still exists.
+    bool rendered_object_exists(const le::Root &root, const le::RenderedObject &object);
+    /// @brief Every Shape of a rendered object, merged (vias expanded).
+    le::ShapeData rendered_object_geometry(const le::Root &root, const le::RenderedObject &object, le::LayoutId layout_id);
+
     /// @brief One selected object's outline geometry in dbu, for the
     /// selection overlay.
     std::optional<le::ShapeData> resolve_selected_outline(const LeHandle *handle, const LeHandle::SelectedObject &selected, int remaining_depth);

@@ -640,6 +640,15 @@ namespace le
     /// (`terminal:IN0`) rather than a number (`shape:12`).
     bool object_kind_is_named(const ObjectId &id);
 
+    /// @brief A rendered object's id (its token's, its properties').
+    ObjectId object_id(const RenderedObject &object);
+    /// @brief `id` as a selection's RenderedObject, if its class is drawn
+    /// through a Render declaration.
+    std::optional<RenderedObject> rendered_object(const ObjectId &id);
+    /// @brief Whether `kind`, a token's prefix (`hello_marker`), names a
+    /// class drawn through a Render declaration.
+    bool is_rendered_kind(std::string_view kind);
+
     /// @brief Describes a native database (.led) file without loading it:
     /// its versions, extensions, the migrations it needs and its object
     /// counts; an error if it can't be read.

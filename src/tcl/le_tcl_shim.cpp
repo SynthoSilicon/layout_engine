@@ -694,6 +694,8 @@ const char *get_selection_at_cmd(int index)
                                             return format_row_id(lk, entry);
                                         else if constexpr (std::is_same_v<T, le::PlacementId>)
                                             return format_placement_id(lk, entry);
+                                        else if constexpr (std::is_same_v<T, le::RenderedObject>)
+                                            return le::tokens::format_token(lk, le::object_id(entry));
                                         else
                                             return format_region_id(lk, entry); },
                                     selection[static_cast<size_t>(index)]));
@@ -718,7 +720,15 @@ int select_cmd(const char *token)
     else if (sv.starts_with("region:"))
         object = resolve_region_id(lk, token);
     else
-        return 2; // an unrecognized prefix: select names the token itself
+    {
+        // A rendered class's object (an extension's, say), selected whole.
+        if (!le::is_rendered_kind(sv.substr(0, sv.find(':'))))
+            return 2; // a class select doesn't take: select names the token itself
+        const std::expected<le::ObjectId, std::string> id = view.resolve_token(sv);
+        if (!id)
+            return fail(id.error());
+        object = *le::rendered_object(*id);
+    }
     return status(view.select(object));
 }
 

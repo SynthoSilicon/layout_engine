@@ -2844,8 +2844,9 @@ class Render:
     """
     Declares that a class is drawn in the Layout view: each object's owned
     Shapes go on `purpose`'s own row (one pseudo-row, whatever their
-    layers), or with `per_layer` in `purpose`'s column of their layer's row,
-    selectable as Shape pieces when the purpose has selectable objects. The class needs a parent field of type Layout and a list of
+    layers), or with `per_layer` in `purpose`'s column of their layer's row.
+    When the purpose has selectable objects, a click on a Shape selects its
+    object whole (a RenderedObject). The class needs a parent field of type Layout and a list of
     Shapes it owns (owner=True). codegen --target render lists every such
     class in renderable_classes.hpp, which the resolver, the hit tests and
     collect_dirty read, so a renderable class needs no hand-written core
