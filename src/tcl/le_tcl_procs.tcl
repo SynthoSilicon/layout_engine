@@ -1342,21 +1342,25 @@ proc select {args} {
     if {[llength $args] < 1} {
         error "select: expected at least one <token>, got \"$args\""
     }
-    foreach token $args {
-        set status [select_cmd $token]
-        if {$status == 2} {
-            error "select: unrecognized token \"$token\" (expected a shape:/wire:/row:/placement:/region: token)"
-        } elseif {$status != 0} {
-            error "select: failed to select \"$token\": [last_error_cmd]"
+    # Each argument is a token or a list of them, so a get_<type> result
+    # can be passed as one argument. An empty list selects nothing.
+    foreach arg $args {
+        foreach token $arg {
+            set status [select_cmd $token]
+            if {$status == 2} {
+                error "select: unrecognized token \"$token\" (expected a shape:/wire:/row:/placement:/region: token)"
+            } elseif {$status != 0} {
+                error "select: failed to select \"$token\": [last_error_cmd]"
+            }
         }
     }
     return ""
 }
 register_command_help select \
     "select <tokens> \[-help\] - Adds the given shape:/wire:/row:/placement:/region: tokens to the current selection" \
-    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). A shape: or wire: token selects all of its rects, polygons, paths and vias." \
+    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias." \
     {
-        {<tokens> {type token required 1 description {One or more shape:/wire:/row:/placement:/region: tokens to select}}}
+        {<tokens> {type token... required 1 description {One or more shape:/wire:/row:/placement:/region: tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
