@@ -604,9 +604,15 @@ proc _property_path_candidates {class_key partial} {
             lappend candidates "${resolved_prefix}${name}"
         }
     }
+    # A path may end on a hop to objects (giving their tokens); a hop to
+    # values (a Rect, a WireSegment) only as its first segment, which
+    # reads the object's own property table.
     if {[info exists ::property_hops($class_key)]} {
         foreach pair $::property_hops($class_key) {
-            set hop_name [lindex $pair 0]
+            lassign $pair hop_name target_key
+            if {[llength $hop_segments] > 0 && ![info exists ::property_scalars($target_key)]} {
+                continue
+            }
             if {[string match "${final_segment}*" $hop_name]} {
                 lappend candidates "${resolved_prefix}${hop_name}"
             }
@@ -2248,7 +2254,8 @@ proc properties_for_token {token {command get_properties}} {
 # dict-lookup fast path, so chained and unchained lookups behave
 # identically. A path that fails to parse or names an unrecognized
 # field/hop resolves to "", as does a valid path with no data for this
-# object (e.g. a list hop with no elements); property_path_failed tells
+# object (e.g. a list hop with no elements); a path ending on a hop to
+# objects gives their tokens as a list. property_path_failed tells
 # the two apart, and last_error_cmd gives the reason.
 proc get_properties {tokens {property_names {}}} {
     set single_token [expr {[llength $tokens] == 1}]
@@ -2283,7 +2290,7 @@ proc get_properties {tokens {property_names {}}} {
 }
 register_command_help get_properties \
     "get_properties <tokens> ?property_names? - Reads one or more dotted property paths from one or more friendly-id tokens" \
-    "Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties." \
+    "Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer). One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties." \
     {
         {<tokens> {type token... required 1 description {An object's token, or a list of them (e.g. the result of get_terminals)}}}
         {<property_names> {type str... required 0 description {A property path such as .name, or a list of them - every property if omitted}}}

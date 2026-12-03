@@ -92,6 +92,8 @@ namespace
             {
                 if (table_it->second.leaf_fields.count(segment))
                     return std::nullopt;
+                if (table_it->second.hops.count(segment))
+                    return fmt::format("'{}' on {} is a reference or list, not a field", segment, current_class);
                 return fmt::format("unknown field '{}' on {}", segment, current_class);
             }
 
@@ -101,6 +103,25 @@ namespace
             current_class = hop_it->second;
         }
         return std::string("empty field path");
+    }
+
+    // Whether every segment of `path` is a hop, starting from root_class,
+    // and the last lands on objects (a class with its own table) rather
+    // than values such as a Rect or a WireSegment.
+    bool is_object_path(const std::string &root_class, const std::vector<std::string> &path)
+    {
+        std::string current_class = root_class;
+        for (const std::string &segment : path)
+        {
+            const auto table_it = filter_field_tables().find(current_class);
+            if (table_it == filter_field_tables().end())
+                return false;
+            const auto hop_it = table_it->second.hops.find(segment);
+            if (hop_it == table_it->second.hops.end())
+                return false;
+            current_class = hop_it->second;
+        }
+        return !path.empty() && filter_field_tables().contains(current_class);
     }
 
     // Recurses through a parsed FilterExpr's And/Or tree, validating every
@@ -187,6 +208,46 @@ namespace
                 return property;
         }
         return std::nullopt;
+    }
+
+    // Every object `path` (all hops, see is_object_path) reaches from
+    // `id`. Unlike a path ending on a field, which reads the first list
+    // element the rest of the path resolves from, a list hop here fans out
+    // to every element, so `.wires.layer` gives each wire's layer.
+    template <typename IdT, typename DataT>
+    void collect_path_objects(const le::Root &root, IdT id, const DataT &data, const std::vector<std::string> &path, size_t index,
+                              std::vector<le::ObjectId> &out)
+    {
+        match_hop(root, id, data, path[index], [&](const auto &...target) -> bool
+                  {
+                      if constexpr (sizeof...(target) == 2)
+                      {
+                          const auto &[target_id, target_data] = std::tie(target...);
+                          if (index + 1 < path.size())
+                              collect_path_objects(root, target_id, target_data, path, index + 1, out);
+                          else if constexpr (std::is_constructible_v<le::ObjectId, std::remove_cvref_t<decltype(target_id)>>)
+                              out.emplace_back(target_id);
+                      }
+                      return false; // visit every target
+                  });
+    }
+
+    // An object path's value: the tokens of the objects it reaches, each
+    // once, in the order reached, as a Tcl list.
+    template <typename IdT, typename DataT>
+    le::PropertyValue object_path_value(const le::tokens::Lookup &lk, IdT id, const DataT &data, const std::vector<std::string> &path)
+    {
+        std::vector<le::ObjectId> objects;
+        collect_path_objects(lk.root, id, data, path, 0, objects);
+        std::vector<std::string> tokens;
+        std::unordered_set<std::string> seen;
+        for (const le::ObjectId &object : objects)
+        {
+            std::string token = le::tokens::format_token(lk, object);
+            if (seen.insert(token).second)
+                tokens.push_back(std::move(token));
+        }
+        return le::PropertyValue::make_string(path.back(), le::to_tcl_list(tokens, [](const std::string &token) { return token; }));
     }
 
     // build_<type>_properties for every readable class: its property
