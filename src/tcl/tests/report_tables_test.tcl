@@ -51,4 +51,28 @@ file delete -force $dir
 
 check "delete_report_tables count" 1 [delete_report_tables -source pin_check]
 check "other source kept" report_table:opens [get_report_tables]
+
+# A table whose name has spaces: its token works bare, as a list element
+# and inside a list, and its rows read back with their statuses.
+set spaced [replace_report_table -name "1. Net Checks" -source spaced -columns {Net {Length REAL um}} \
+    -rows {{pass A 1.5} {fail {B C} 2}}]
+check "spaced token" "report_table:1. Net Checks" $spaced
+check "get_report_tables keeps it one element" 1 [llength [lsearch -all -inline -exact [get_report_tables] $spaced]]
+check "bare spaced token" "1. Net Checks" [get_properties $spaced .name]
+check "spaced token as a list" "1. Net Checks" [get_properties [list $spaced] .name]
+check "spaced token from get_report_tables" "1. Net Checks" [get_properties [lindex [lsearch -all -inline -glob [get_report_tables] "report_table:1.*"] 0] .name]
+check "with other tokens" [list opens "1. Net Checks"] [get_properties [list report_table:opens $spaced] .name]
+check "rows with statuses and cells" {{pass {A 1.5}} {fail {{B C} 2}}} [get_properties $spaced .rows]
+set statuses {}
+foreach row [get_properties $spaced .rows] {
+    lassign $row status cells
+    lappend statuses $status [lindex $cells 0]
+}
+check "each row's status and first cell" {pass A fail {B C}} $statuses
+check "an empty units column keeps its place" {{Net STRING {}} {Length REAL um}} [get_properties $spaced .columns]
+check "write_report_csv -tables takes it bare" [list [file join $dir "1. Net Checks.csv"]] [write_report_csv -tables $spaced $dir]
+file delete -force $dir
+check "update takes it" "Long checks" [get_properties [update_report_table $spaced -description "Long checks"] .description]
+check "delete takes it bare" 0 [delete_report_table $spaced]
+check "deleted" report_table:opens [get_report_tables]
 puts "all report table checks passed"

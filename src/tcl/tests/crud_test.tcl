@@ -821,6 +821,25 @@ select $scratch_shape
 check "select is additive - a third select call adds to, not replaces, the selection" \
     [lsort [list $scratch_row $scratch_region $scratch_shape]] [lsort [get_selection]]
 
+# A list of tokens works as one argument (the result of a get_ command),
+# mixed with plain tokens; an empty list selects nothing.
+deselect_all
+select [list $scratch_row $scratch_region]
+check "select takes a list of tokens as one argument" [lsort [list $scratch_row $scratch_region]] [lsort [get_selection]]
+deselect_all
+select [list $scratch_row] $scratch_shape [list $scratch_region]
+check "select takes lists and plain tokens together" \
+    [lsort [list $scratch_row $scratch_region $scratch_shape]] [lsort [get_selection]]
+deselect_all
+select {}
+check "select with an empty list selects nothing" {} [get_selection]
+if {[catch {select [list $scratch_row "shape:999999"]} err]} {
+    check_true "select names the bad token inside a list" [expr {[string first "shape:999999" $err] >= 0}]
+} else {
+    puts stderr "FAIL: select accepted an unresolvable token inside a list"
+    exit 1
+}
+
 deselect_all
 if {[catch {select "not_a_real_token"} err]} {
     check_true "select rejects an unrecognized token with a clear error" \
