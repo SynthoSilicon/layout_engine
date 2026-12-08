@@ -2022,3 +2022,26 @@ cache hit, so it measures the hand-off alone; a pan tick is
 
 The graph costs ~5 us per frame regardless of design size, far below
 pan-frame noise. The single graph stays.
+
+## 2026-12-08 — Rollback traces on Tcl commands (#383)
+
+Every registered core and extension Tcl command runs under an execution
+trace that takes a savepoint as it starts and rolls back on an error.
+`scripts/rollback_trace_benchmark.tcl` (Release `le_tcl`, Tcl 8.6.14),
+best of 5 runs, per call. Machine: AMD Ryzen 9 7950X, WSL2.
+
+| Command                 | Traced    | Traced, in a step | Untraced  |
+| ----------------------- | --------- | ----------------- | --------- |
+| `get_libraries`         | 5.74 us   | 5.65 us           | 2.28 us   |
+| `get_properties .name`  | 6.86 us   | 6.75 us           | 3.20 us   |
+| `update_library -name`  | 5.35 us   | 5.23 us           | 1.73 us   |
+| `get_designs` (50)      | 24.7 us   | 24.7 us           | 16.6 us   |
+| `get_designs` (20000)   | 8.4 ms    | 8.5 ms            | 6.8 ms    |
+
+A trace costs about 3.5 us a call, nearly all of it Tcl's: the two C++
+savepoint calls together take 0.2 us. A `leave` trace is also handed the
+command's result as a string, which costs ~20% on a 20000-element result.
+Tracing unregistered helper procs too (`parse_get_args`, ...) roughly
+tripled the overhead on `get_*` (16 us for `get_libraries`), so only
+registered commands are traced. A C-level command wrapper would avoid both
+Tcl costs.

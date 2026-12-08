@@ -9,6 +9,7 @@
 #include "../core/session_types.hpp"
 #include "../database/database.hpp"
 #include "../database/wire_helpers.hpp"
+#include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
 #include "generated/api/edit_types.hpp"
 #include "interaction_types.hpp"
@@ -267,13 +268,14 @@ namespace le
         explicit WriteView(LeHandle *handle);
         /// @brief Also opens an undo step labelled `label`, closed when the
         /// view ends. Joins the step already open, if any (e.g. inside a
-        /// typed Tcl command).
+        /// typed Tcl command), with a savepoint for fail().
         WriteView(LeHandle *handle, const std::string &label);
         ~WriteView();
         WriteView(const WriteView &) = delete;
         WriteView &operator=(const WriteView &) = delete;
 
-        /// @brief Records the undo step this view opened as failed.
+        /// @brief When the view ends, rolls back every edit made since
+        /// write(label) opened it (or its step), instead of keeping them.
         void fail() { succeeded_ = false; }
 
         /// @brief The database, read-only; edit it through the members below.
@@ -493,10 +495,17 @@ namespace le
         /// view, until end_command, and holds renders meanwhile: for a front
         /// end bracketing one command that spans several views.
         void begin_command(const std::string &label);
-        /// @brief Closes the step begin_command opened (kept if it recorded
-        /// anything), adds its label to the command history and releases
-        /// renders.
+        /// @brief Closes the step begin_command opened, adds its label to
+        /// the command history and releases renders. A succeeded step is
+        /// kept if it recorded anything; a failed one is rolled back.
         void end_command(bool succeeded);
+        /// @brief Opens a savepoint for one command: joins the open undo
+        /// step, or opens one labelled `label`, left out of the command
+        /// history and holding renders, until end_command_scope.
+        editing::StepScope begin_command_scope(const std::string &label);
+        /// @brief Closes `scope`; if `succeeded` is false, first rolls back
+        /// every edit made since it opened.
+        void end_command_scope(const editing::StepScope &scope, bool succeeded);
 
         // Netlist edits that keep the Layout linked. Each is one undo step,
         // or part of the open one.
@@ -568,7 +577,7 @@ namespace le
         std::unique_lock<std::shared_mutex> lock_;
         Root *root_;
         uint64_t begin_; // the change log's end when the view opened
-        bool owns_step_ = false;
+        std::optional<editing::StepScope> scope_; // set by the label constructor
         bool succeeded_ = true;
         bool root_lent_ = false; // unrecorded_root() was called
     };
@@ -611,10 +620,12 @@ namespace le
 
     /// @brief Groups every edit made while it lives, through any of the
     /// session's WriteViews, into one undo step labelled `label`, and holds
-    /// renders until it ends. Recorded as succeeded unless fail() is
-    /// called. Does nothing if a step is already open, e.g. inside a typed
-    /// Tcl command. Takes the session's lock to open and close the step, so
-    /// don't construct or destroy one while holding a view.
+    /// renders until it ends. If fail() is called, every one of those edits
+    /// is rolled back when it ends instead. Inside a step that is already
+    /// open, e.g. a typed Tcl command, it joins that step, and fail() rolls
+    /// back only the edits made since it opened. Takes the session's lock
+    /// to open and close, so don't construct or destroy one while holding a
+    /// view.
     class Transaction
     {
     public:
@@ -623,11 +634,12 @@ namespace le
         Transaction(const Transaction &) = delete;
         Transaction &operator=(const Transaction &) = delete;
 
+        /// @brief Rolls back every edit made while it lives, when it ends.
         void fail() { succeeded_ = false; }
 
     private:
         LeHandle *handle_;
-        bool owns_ = false;
+        editing::StepScope scope_;
         bool succeeded_ = true;
     };
 

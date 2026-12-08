@@ -95,25 +95,17 @@ namespace le
     {
     }
 
-    // Opens the step under this view's lock, as begin_command does
+    // Opens the scope under this view's lock, as begin_command does
     // under its own.
     WriteView::WriteView(LeHandle *handle, const std::string &label) : WriteView(handle)
     {
-        if (!handle_->command_history.is_recording())
-        {
-            handle_->command_history.begin(label);
-            handle_->hold_renders();
-            owns_step_ = true;
-        }
+        scope_ = api_detail::open_step_scope(*handle_, label, /*recalled=*/true);
     }
 
     WriteView::~WriteView()
     {
-        if (owns_step_)
-        {
-            handle_->command_history.end(succeeded_);
-            handle_->release_renders();
-        }
+        if (scope_)
+            api_detail::close_step_scope(*handle_, *scope_, succeeded_, "write");
         if (root_lent_)
             root_->bump_mutation_version();
         handle_->note_write_finished(begin_);
@@ -429,6 +421,14 @@ namespace le
     std::expected<bool, std::string> WriteView::undo() { return edit::undo(*handle_); }
     void WriteView::begin_command(const std::string &label) { edit::begin_command(*handle_, label); }
     void WriteView::end_command(bool succeeded) { edit::end_command(*handle_, succeeded); }
+    editing::StepScope WriteView::begin_command_scope(const std::string &label)
+    {
+        return api_detail::open_step_scope(*handle_, label, /*recalled=*/false);
+    }
+    void WriteView::end_command_scope(const editing::StepScope &scope, bool succeeded)
+    {
+        api_detail::close_step_scope(*handle_, scope, succeeded, "command");
+    }
     std::expected<void, std::string> WriteView::delete_net_cascade(NetId net) { return edit::delete_net_cascade(*handle_, net); }
     std::expected<void, std::string> WriteView::rename_net(NetId net, const std::string &name) { return edit::rename_net(*handle_, net, name); }
     std::expected<void, std::string> WriteView::rename_instance(InstanceId instance, const std::string &name)
@@ -517,21 +517,15 @@ namespace le
     Transaction::Transaction(LeHandle *handle, const std::string &label) : handle_(handle)
     {
         HandleWriteLock lock(handle_, "a Transaction");
-        if (!handle_->command_history.is_recording())
-        {
-            handle_->command_history.begin(label);
-            handle_->hold_renders();
-            owns_ = true;
-        }
+        scope_ = api_detail::open_step_scope(*handle_, label, /*recalled=*/true);
     }
 
     Transaction::~Transaction()
     {
-        if (!owns_)
+        if (!scope_.owns && succeeded_)
             return;
         HandleWriteLock lock(handle_, "the end of a Transaction");
-        handle_->command_history.end(succeeded_);
-        handle_->release_renders();
+        api_detail::close_step_scope(*handle_, scope_, succeeded_, "transaction");
     }
 
 #include "generated/api/view_current_defs.inc"

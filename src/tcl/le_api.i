@@ -256,6 +256,8 @@ const char *shape_bbox_cmd(const char *shape_tokens);
 // --- Editing / undo-redo ---
 void begin_command(const char *label);
 int end_command(int succeeded);
+long long command_scope_begin(const char *label);
+void command_scope_end(long long scope, int succeeded);
 int undo_command();
 int redo_command();
 int command_history_count();

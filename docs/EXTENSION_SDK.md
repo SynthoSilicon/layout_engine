@@ -219,9 +219,9 @@ le::ext::ExtensionContext ctx(session.handle(), "my_ext");
 | Member | Use |
 |---|---|
 | `read()` | A `ReadView`: `view.root()` is a `const le::Root &`, held under a shared lock for the view's lifetime. |
-| `write(label)` | A `WriteView` whose edits are one undo step named `label` (below). Call `view.fail()` if the operation failed. Inside a typed Tcl command, which is already a step, it joins that one. |
+| `write(label)` | A `WriteView` whose edits are one undo step named `label` (below). Call `view.fail()` if the operation failed: its edits are rolled back when the view ends. Inside a typed Tcl command, which is already a step, it joins that one, and `fail()` rolls back only the view's own edits. |
 | `write()` | A `WriteView` that opens no undo step, held under an exclusive lock. `view.root()` is a `const le::Root &`; `view.unrecorded_root()` is the writable `le::Root &`, for bulk work such as importing: edits through it aren't validated or recorded for undo. When the view ends, it wakes the renderer, and bumps the database's mutation version if `unrecorded_root()` was used. |
-| `transaction(label)` | A `Transaction`: the edits made while it lives, through any of its views, become one undo step named `label`, rendered once when it ends. Call `fail()` if the operation failed. It does nothing if a step is already open. |
+| `transaction(label)` | A `Transaction`: the edits made while it lives, through any of its views, become one undo step named `label`, rendered once when it ends. Call `fail()` if the operation failed: those edits are rolled back when it ends. Inside a step that is already open it joins that one, and `fail()` rolls back only the edits made since it opened. |
 | `data<T>()` | Your state of type `T` for this session, default-constructed on first use and destroyed with the session. Unsynchronized. |
 | `with_data<T>(fn)` | Calls `fn(T &)` on that state with it locked against every other `with_data<T>()` on any thread, and returns what `fn` returns. Use it for state another thread also touches (below). Don't nest it for the same `T`. |
 | `current_layout()`, `current_schematic()`, `current_abstract()`, `current_technology()` | The session's current object (what Tcl's `current_layout` etc. set), as an `le::LayoutId` etc.; invalid if none. `ReadView` and `WriteView` have the same accessors. |
@@ -774,6 +774,11 @@ free.
 A command typed in the console is already one undo step, so a
 `transaction()` inside it simply joins it.
 
+Every command you register with `register_command_help` is all or
+nothing, like Layout Engine's own: if it raises an error, every edit it
+made is rolled back, while the script that called it keeps what ran
+before. Helper procs you don't register aren't.
+
 **Object tokens.** A command that takes an object should take the same
 token a core command does (`layer:M1`, `net:VDD`, `design:lib/top`,
 `shape:4294967296`, or one of your own classes'), and resolve it with
@@ -948,6 +953,14 @@ The first version.
   entry in `.led` files. Every create field needs an `example`, from
   which `<name>_generated_tests` is built.
 - `extensions.json` format 1.
+- Rollback on failure (changed in 0.3, without a version bump):
+  `WriteView::fail()` and `Transaction::fail()` roll back the edits they
+  cover instead of keeping them as an undo step, to their own savepoint
+  when nested in an open step. `WriteView::end_command(false)` rolls back
+  the step. `WriteView::begin_command_scope`/`end_command_scope`
+  (`le::editing::StepScope`) give one command a savepoint. Each command
+  registered with `register_command_help` is rolled back when it raises an
+  error.
 - The views, `Transaction`, `Units`, `PointUm`, `RectUm` and
   `ShapeBuilder` are the core's C++ API (`views.hpp`, namespace `le`), with
   `le::Session` (owns a session) and `le::Renderer`; `le::ext::` names them

@@ -88,6 +88,14 @@ namespace le::editing
             return failed;
         }
 
+        /// @brief Drops every step without undoing it, giving back the ids
+        /// it holds retired.
+        void clear(Root &root)
+        {
+            release(root);
+            steps_.clear();
+        }
+
         /// @brief The transaction is leaving the history: give back every
         /// id it holds retired.
         void release(Root &root)

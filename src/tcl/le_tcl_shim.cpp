@@ -1331,6 +1331,19 @@ int end_command(int succeeded)
     return 0;
 }
 
+long long command_scope_begin(const char *label)
+{
+    const le::editing::StepScope scope = write_view().begin_command_scope(label ? label : "");
+    return scope.owns ? -1 : static_cast<long long>(scope.mark);
+}
+
+void command_scope_end(long long scope, int succeeded)
+{
+    const le::editing::StepScope step_scope =
+        scope < 0 ? le::editing::StepScope{.owns = true} : le::editing::StepScope{.mark = static_cast<std::size_t>(scope)};
+    write_view().end_command_scope(step_scope, succeeded != 0);
+}
+
 int undo_command()
 {
     const std::expected<bool, std::string> undone = write_view().undo();

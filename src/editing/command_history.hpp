@@ -1,4 +1,5 @@
 #pragma once
+#include "step_scope.hpp"
 #include "transaction.hpp"
 #include "../database/database.hpp"
 #include <deque>
@@ -30,9 +31,10 @@ namespace le::editing
     ///
     /// begin()/end() bracket a single recording transaction - every
     /// generated create/update/delete edit op and the hand-written edits
-    /// check current() and record themselves into it if active. No nesting: a begin() while already recording is a no-op,
-    /// matching le_repl_eval's own "one begin/end per top-level typed
-    /// command" usage - there is no reentrant call path that needs more.
+    /// check current() and record themselves into it if active. A begin()
+    /// while already recording is a no-op; open_scope()/close_scope() give
+    /// a nested user a savepoint in the open step instead, so its failure
+    /// rolls back only its own edits.
     class CommandHistory
     {
     public:
@@ -52,33 +54,36 @@ namespace le::editing
             trim_undo_stack();
         }
 
-        void begin(std::string label)
+        /// @brief Opens the recording step, unless one is open. `recalled`
+        /// says whether end() adds its label to the recall log.
+        void begin(std::string label, bool recalled = true)
         {
             if (recording_)
                 return;
             recording_.emplace(std::move(label));
+            recalled_ = recalled;
         }
 
-        /// @brief Ends the current recording transaction (a no-op if
-        /// none is active). If it recorded at least one step, pushes it
-        /// onto the undo stack (clearing the redo stack - a fresh edit
-        /// invalidates old redo history, standard undo/redo convention)
-        /// regardless of `succeeded`. The transaction's own label is
-        /// always appended to the recall log too, `succeeded` or not -
-        /// a failed command is exactly
-        /// the one a user most wants back, to recall and edit into a
-        /// working one, rather than retyping it from scratch. `succeeded`
-        /// is still accepted (not collapsed into a no-op parameter) since
-        /// callers - le_repl_eval, Move - already compute it for their
-        /// own error-message/undo-step-empty reasons regardless.
-        void end(bool succeeded)
+        /// @brief Ends the recording step (a no-op if none is open). A
+        /// failed step is rolled back (rollback_to(0)) and not kept; a
+        /// succeeded one that recorded anything is pushed onto the undo
+        /// stack, clearing the redo stack. The label joins the recall log
+        /// either way: a failed command is the one a user most wants back
+        /// to edit. Returns how many steps couldn't be rolled back.
+        size_t end(bool succeeded)
         {
             if (!recording_)
-                return;
+                return 0;
 
+            const size_t failed = succeeded ? 0 : rollback_to(0);
             Transaction txn = std::move(*recording_);
             recording_.reset();
-            const std::string label = txn.label();
+            if (recalled_)
+            {
+                command_text_log_.push_back(txn.label());
+                if (command_text_log_.size() > kRecallLimit)
+                    command_text_log_.pop_front();
+            }
 
             if (!txn.empty())
             {
@@ -86,10 +91,40 @@ namespace le::editing
                 release_all(redo_stack_);
                 trim_undo_stack();
             }
+            return failed;
+        }
 
-            command_text_log_.push_back(label);
-            if (command_text_log_.size() > kRecallLimit)
-                command_text_log_.pop_front();
+        /// @brief Opens a scope: joins the recording step with a savepoint
+        /// at its current size, or opens the step (begin()) if none is.
+        StepScope open_scope(std::string label, bool recalled = true)
+        {
+            if (recording_)
+                return {.owns = false, .mark = recording_->size()};
+            begin(std::move(label), recalled);
+            return {.owns = true};
+        }
+
+        /// @brief Closes `scope`: ends the step it opened, or on failure
+        /// rolls the step back to its savepoint. Returns how many steps
+        /// couldn't be rolled back.
+        size_t close_scope(const StepScope &scope, bool succeeded)
+        {
+            if (scope.owns)
+                return end(succeeded);
+            return succeeded ? 0 : rollback_to(scope.mark);
+        }
+
+        /// @brief Undoes and drops the recording step's steps after the
+        /// first `mark`, newest first. Returns how many couldn't be undone.
+        size_t rollback_to(size_t mark)
+        {
+            if (!recording_ || recording_->size() <= mark)
+                return 0;
+            const size_t failed = recording_->rollback_to(root_, mark);
+            // Undone steps call Root directly, which leaves bumping the
+            // mutation version to its caller; render caches key on it.
+            root_.bump_mutation_version();
+            return failed;
         }
 
         bool is_recording() const { return recording_.has_value(); }
@@ -106,11 +141,14 @@ namespace le::editing
         bool can_undo() const { return !undo_stack_.empty(); }
         bool can_redo() const { return !redo_stack_.empty(); }
 
-        /// @brief Forget every undo/redo step (the recall log is kept) -
-        /// for when the database is replaced wholesale (read_db), since
-        /// the steps' object Ids would refer to the new objects.
+        /// @brief Forget every undo/redo step and the open step's (the
+        /// recall log is kept) - for when the database is replaced
+        /// wholesale (read_db), since the steps' object Ids would refer to
+        /// the new objects.
         void clear_undo_redo()
         {
+            if (recording_)
+                recording_->clear(root_);
             release_all(undo_stack_);
             release_all(redo_stack_);
         }
@@ -155,6 +193,7 @@ namespace le::editing
         Root &root_;
         size_t undo_limit_ = kDefaultUndoLimit;
         std::optional<Transaction> recording_;
+        bool recalled_ = true;
         std::deque<Transaction> undo_stack_;
         std::deque<Transaction> redo_stack_;
         std::deque<std::string> command_text_log_;

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 // Undo, the command history, the database file's state and the session's
 // cross-thread requests through the C++ API.
@@ -38,6 +39,136 @@ TEST(History, EveryClosedStepIsRecalledInOrder)
     ASSERT_EQ(view.command_history_size(), 2u);
     EXPECT_EQ(view.command_history_at(0), "first");
     EXPECT_EQ(view.command_history_at(1), "second");
+}
+
+namespace
+{
+    std::vector<std::string> library_names(le::Session &session)
+    {
+        const le::ReadView view = session.read();
+        std::vector<std::string> names;
+        for (const le::LibraryId id : view.root().get_library_ids())
+            names.push_back(view.root().get_library(id)->name);
+        return names;
+    }
+}
+
+TEST(History, AFailedTransactionRollsBackItsEdits)
+{
+    le::Session session;
+    session.write("keep").create_library({.name = "kept"}).value();
+    {
+        le::Transaction transaction = session.transaction("drop");
+        session.write().create_library({.name = "a"}).value();
+        session.write().create_library({.name = "b"}).value();
+        transaction.fail();
+    }
+    EXPECT_EQ(library_names(session), std::vector<std::string>{"kept"});
+    EXPECT_EQ(session.read().command_history_size(), 2u); // still recalled
+    EXPECT_EQ(session.write().undo(), true);              // undoes "keep"
+    EXPECT_TRUE(library_names(session).empty());
+    EXPECT_FALSE(session.read().can_undo());
+}
+
+TEST(History, AFailedLabelledWriteViewRollsBackItsEdits)
+{
+    le::Session session;
+    {
+        le::WriteView view = session.write("drop");
+        view.create_library({.name = "a"}).value();
+        view.fail();
+    }
+    EXPECT_TRUE(library_names(session).empty());
+    EXPECT_FALSE(session.read().can_undo());
+}
+
+TEST(History, AFailedNestedTransactionRollsBackOnlyItsOwnEdits)
+{
+    le::Session session;
+    {
+        le::Transaction outer = session.transaction("outer");
+        session.write().create_library({.name = "a"}).value();
+        {
+            le::Transaction inner = session.transaction("inner");
+            session.write().create_library({.name = "b"}).value();
+            inner.fail();
+        }
+        {
+            le::WriteView view = session.write("inner write");
+            view.create_library({.name = "c"}).value();
+            view.fail();
+        }
+        session.write().create_library({.name = "d"}).value();
+    }
+    EXPECT_EQ(library_names(session), (std::vector<std::string>{"a", "d"}));
+    EXPECT_EQ(session.write().undo(), true); // one step, the outer one
+    EXPECT_TRUE(library_names(session).empty());
+    EXPECT_FALSE(session.read().can_undo());
+}
+
+TEST(History, ASucceededNestedTransactionIsRolledBackWithAFailedOuterOne)
+{
+    le::Session session;
+    {
+        le::Transaction outer = session.transaction("outer");
+        {
+            le::Transaction inner = session.transaction("inner");
+            session.write().create_library({.name = "a"}).value();
+        }
+        outer.fail();
+    }
+    EXPECT_TRUE(library_names(session).empty());
+    EXPECT_FALSE(session.read().can_undo());
+}
+
+TEST(History, AFailedCommandScopeRollsBackOnlyItsOwnEdits)
+{
+    le::Session session;
+    session.write().begin_command("line");
+    session.write().create_library({.name = "a"}).value();
+    {
+        le::WriteView view = session.write();
+        const le::editing::StepScope scope = view.begin_command_scope("cmd");
+        EXPECT_FALSE(scope.owns);
+        view.create_library({.name = "b"}).value();
+        view.end_command_scope(scope, /*succeeded=*/false);
+    }
+    session.write().end_command(true);
+    EXPECT_EQ(library_names(session), std::vector<std::string>{"a"});
+    EXPECT_EQ(session.read().command_history_size(), 1u);
+}
+
+TEST(History, ACommandScopeOutsideAStepIsItsOwnUnrecalledStep)
+{
+    le::Session session;
+    {
+        le::WriteView view = session.write();
+        const le::editing::StepScope scope = view.begin_command_scope("create_library a");
+        EXPECT_TRUE(scope.owns);
+        view.create_library({.name = "a"}).value();
+        view.end_command_scope(scope, /*succeeded=*/true);
+    }
+    {
+        le::WriteView view = session.write();
+        const le::editing::StepScope scope = view.begin_command_scope("create_library b");
+        view.create_library({.name = "b"}).value();
+        view.end_command_scope(scope, /*succeeded=*/false);
+    }
+    EXPECT_EQ(library_names(session), std::vector<std::string>{"a"});
+    EXPECT_EQ(session.read().command_history_size(), 0u);
+    EXPECT_EQ(session.write().undo(), true);
+    EXPECT_TRUE(library_names(session).empty());
+}
+
+TEST(History, AFailedEndCommandRollsBackTheStep)
+{
+    le::Session session;
+    session.write().begin_command("line");
+    session.write().create_library({.name = "a"}).value();
+    session.write().end_command(false);
+    EXPECT_TRUE(library_names(session).empty());
+    EXPECT_FALSE(session.read().can_undo());
+    EXPECT_EQ(session.read().command_history_size(), 1u);
 }
 
 TEST(DatabaseFile, TracksUnsavedChangesAndThePathLastWritten)

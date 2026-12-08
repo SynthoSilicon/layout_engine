@@ -282,6 +282,37 @@ namespace le::api_detail
         spdlog::error("{}", error);
         return std::unexpected(error);
     }
+
+    // Logs that `failed` steps of `verb`'s rollback couldn't be undone.
+    void warn_unrolled(std::string_view verb, size_t failed)
+    {
+        if (failed)
+            spdlog::warn("{}: {} step(s) couldn't be rolled back", verb, failed);
+    }
+
+    editing::StepScope open_step_scope(LeHandle &handle, const std::string &label, bool recalled)
+    {
+        const editing::StepScope scope = handle.command_history.open_scope(label, recalled);
+        if (scope.owns)
+            handle.hold_renders();
+        return scope;
+    }
+
+    void close_step_scope(LeHandle &handle, const editing::StepScope &scope, bool succeeded, std::string_view verb)
+    {
+        warn_unrolled(verb, handle.command_history.close_scope(scope, succeeded));
+        if (!succeeded)
+            refresh_armed_move_geometry_unlocked(&handle);
+        if (scope.owns)
+            handle.release_renders();
+    }
+
+    void OwnStep::close()
+    {
+        warn_unrolled(label_, handle_.command_history.close_scope(scope_, succeeded_));
+        if (!succeeded_)
+            refresh_armed_move_geometry_unlocked(&handle_);
+    }
 }
 
 namespace
@@ -500,12 +531,8 @@ namespace le::edit
 
         // All or nothing: a refused update undoes the ones before it.
         api_detail::OwnStep step(handle, "read_def");
-        editing::Transaction *const transaction = handle.command_history.current();
-        const size_t mark = transaction ? transaction->size() : 0;
         const auto roll_back = [&](const std::string &error)
         {
-            if (transaction)
-                transaction->rollback_to(root, mark);
             step.fail();
             return logged_error("read_def", error);
         };
@@ -1107,7 +1134,7 @@ namespace le::edit
 
     void end_command(LeHandle &handle, bool succeeded)
     {
-        handle.command_history.end(succeeded);
+        api_detail::warn_unrolled("command", handle.command_history.end(succeeded));
         handle.release_renders();
     }
 

@@ -77,7 +77,9 @@ proc le_repl_eval {command} {
     }
     begin_command $command
     set code [catch {uplevel #0 $command} result]
-    end_command [expr {$code == 0}]
+    # Kept even on an error: the failing command has rolled back its own
+    # edits (the rollback traces below), and what ran before it stays.
+    end_command 1
     # help/man/generate_command_docs build and *return* their own listing
     # as a plain string rather than printing it via `puts`, so mechanically
     # they look just like a risky get_<type> query's own return value -
@@ -90,6 +92,45 @@ proc le_repl_eval {command} {
         return $result
     }
     return [truncate_for_display $result]
+}
+
+# --- Rollback on failure ---
+#
+# Every core and extension command is all or nothing: an execution trace
+# takes a savepoint in the open undo step as the command starts (outside
+# one, e.g. in a batch script, it opens a step of its own) and, if the
+# command raises an error, rolls back what it did. User code - a sourced
+# script, a user proc, a loop - isn't traced, so a script that fails stops
+# with what ran before the failing command kept, as it was just before
+# that command. Traced: every command registered with
+# register_command_help (core and extensions' alike), except the ones that
+# run user scripts (le_repl_eval, source) or replay the history (undo,
+# redo); helpers they call aren't, as a trace costs a few microseconds a
+# call. Execution traces leave proc bodies, line numbers and errorInfo as
+# they are. A proc redefined later loses its trace.
+set ::_rollback_scopes {}
+
+proc _rollback_enter {command op} {
+    lappend ::_rollback_scopes [command_scope_begin $command]
+}
+
+proc _rollback_leave {command code result op} {
+    set scope [lindex $::_rollback_scopes end]
+    set ::_rollback_scopes [lrange $::_rollback_scopes 0 end-1]
+    command_scope_end $scope [expr {$code != 1}]
+}
+
+# Traces every registered command that isn't traced yet. Called at the
+# end of this file and again by le_shell after extensions' procs files.
+proc _trace_rollback_commands {} {
+    foreach name [dict keys $::command_help] {
+        if {$name in {le_repl_eval source undo redo} || [info commands ::$name] eq ""
+            || {enter _rollback_enter} in [trace info execution ::$name]} {
+            continue
+        }
+        trace add execution $name enter _rollback_enter
+        trace add execution $name leave _rollback_leave
+    }
 }
 
 # --- Help system ---
@@ -791,6 +832,8 @@ proc generate_command_docs {{path {}}} {
     lappend lines "# TCL Command Reference"
     lappend lines ""
     lappend lines "Every Tcl command le_shell provides. Objects are named by tokens such as `layer:M1`, `terminal:A` or `shape:12` - what the `get_` commands return and every other command accepts. Every command also takes `-help`, which returns its usage; `help <pattern>` lists matching commands and `man <command>` shows one in full. All lengths and coordinates - including points `{x y}`, rectangles and `-filter` comparisons - are in microns (`um`), and areas in square microns (`um2`)."
+    lappend lines ""
+    lappend lines "A command that raises an error changes nothing: everything it did is rolled back. A script, loop or proc of your own stops at that command and keeps what ran before it, so you can look at the database as it was just before the failure. Each line typed at the console is one undo step."
     lappend lines ""
     # Each section's commands; one without a section (help_test keeps there
     # being none) goes under the last.
@@ -3435,3 +3478,5 @@ proc update_instance {id args} {
     return $new_id
 }
 register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read}}} {-source_file {type str required 0 description {The file rtl_text came from, if known}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+
+_trace_rollback_commands
