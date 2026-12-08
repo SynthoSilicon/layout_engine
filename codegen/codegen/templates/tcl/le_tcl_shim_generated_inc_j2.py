@@ -161,18 +161,17 @@ const char *update_{{snake}}_cmd({{klass.update_shim_params()}})
 }
 {% endfor %}
 
-// --- delete_<type>: `ids` is a space-separated list of tokens (none
-// contains whitespace), deleted together: all or nothing, one undo step. ---
+// --- delete_<type>: `ids` is the tokens, deleted together: all or
+// nothing, one undo step. ---
 {% for klass in classes %}
 {%- set snake = klass.to_snake_case() %}
-int delete_{{snake}}_cmd(const char *ids)
+int delete_{{snake}}_cmd(const std::vector<std::string> &ids)
 {
     le::WriteView view = write_view();
     const Lookup lk = lookup(view);
     std::vector<le::{{klass.name}}Id> resolved;
-    std::istringstream stream(ids ? ids : "");
-    std::string token;
-    while (stream >> token)
+    resolved.reserve(ids.size());
+    for (const std::string &token : ids)
         resolved.push_back(resolve_{{snake}}_id(lk, token.c_str()));
     if (resolved.empty())
         return fail("delete_{{snake}}: no ids given");

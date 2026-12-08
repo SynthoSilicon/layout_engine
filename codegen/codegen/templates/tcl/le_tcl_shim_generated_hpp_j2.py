@@ -64,6 +64,6 @@ const char *update_{{klass.to_snake_case()}}_cmd({{klass.update_shim_params()}})
 // everything they own. Returns 0 on success, nonzero (nothing deleted)
 // if the list is empty or any id is unknown. ---
 {% for klass in classes %}
-int delete_{{klass.to_snake_case()}}_cmd(const char *ids);
+int delete_{{klass.to_snake_case()}}_cmd(const std::vector<std::string> &ids);
 {% endfor %}
 """

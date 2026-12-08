@@ -205,3 +205,19 @@ class TestScalarListFields(unittest.TestCase):
         self.assertIn('make_string("tags", t::to_tcl_list(value.tags', prop)
         prop = self.fields["widths"].wrap_with_to_display_property("value.widths", "t")
         self.assertIn("t::format_coordinate_um(t::to_um(item, dbu_per_um))", prop)
+
+    def test_nested_property_string_is_one_list_element(self):
+        # Inside an embedded struct's property string a list of plain values
+        # is one braced element holding every value, not its count.
+        nested = self.fields["tags"].wrap_with_to_property_string("value.tags", "t")
+        self.assertEqual(nested, "t::tcl_list_element(t::to_tcl_list(value.tags, [&](const auto &item) { return std::string(item); }))")
+        self.assertIn("t::format_coordinate_um", self.fields["widths"].wrap_with_to_property_string("value.widths", "t"))
+        self.assertEqual(self.fields["hidden"].wrap_with_to_property_string("value.hidden", "t"),
+                         "t::tcl_list_element(t::to_tcl_list(value.hidden, [&](const auto &item) { return std::to_string(static_cast<int64_t>(item)); }))")
+
+    def test_nested_string_is_quoted(self):
+        # A string with spaces, or an empty one, stays one element.
+        name = Field(name="name", description="", type="str")
+        Schema(name="t", description="", namespace="t", version="1.0.0",
+               classes=[Klass(name="Note", description="", fields=[name])]).link()
+        self.assertEqual(name.wrap_with_to_property_string("value.name", "t"), "t::tcl_list_element(value.name)")
