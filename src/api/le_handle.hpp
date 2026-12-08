@@ -346,7 +346,8 @@ struct LeHandle
     // === Per-handle view/interaction state ===
     //
     // Selection entries (le::ShapePiece, le::SelectedObject): one per
-    // clicked or dragged piece, or per whole Row/Placement/Region.
+    // clicked or dragged piece, or per whole Row/Placement/Region/rendered
+    // object.
     using ShapePiece = le::ShapePiece;
     using SelectedObject = le::SelectedObject;
 
@@ -1498,6 +1499,7 @@ struct LeHandle
         void select(le::RowId row_id) { select_object(SelectedObject{row_id}); }
         void select(le::PlacementId placement_id) { select_object(SelectedObject{placement_id}); }
         void select(le::RegionId region_id) { select_object(SelectedObject{region_id}); }
+        void select(const le::RenderedObject &object) { select_object(SelectedObject{object}); }
 
         void deselect(le::ShapeId shape_id, le::PieceKind piece_kind = le::PieceKind::RECT, size_t piece_index = 0)
         {
@@ -1507,6 +1509,7 @@ struct LeHandle
         void deselect(le::RowId row_id) { deselect_object(SelectedObject{row_id}); }
         void deselect(le::PlacementId placement_id) { deselect_object(SelectedObject{placement_id}); }
         void deselect(le::RegionId region_id) { deselect_object(SelectedObject{region_id}); }
+        void deselect(const le::RenderedObject &object) { deselect_object(SelectedObject{object}); }
 
         void clear_selection()
         {

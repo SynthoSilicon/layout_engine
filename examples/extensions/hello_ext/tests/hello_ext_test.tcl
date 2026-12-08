@@ -77,6 +77,19 @@ expect "the same name in another layout" [llength [get_hello_markers -of $other_
 
 set shape [create_shape -hello_marker $marker -purpose DEBUG -rects {{{0 0} {2 1}}}]
 expect "the marker's shapes" [get_shapes -of $marker] $shape
+
+# A marker is drawn in the layout, so select takes its token and selects it
+# whole, and get_selection gives the token back.
+deselect_all
+select $marker
+expect "a selected marker" [get_selection] $marker
+deselect_all
+select [list $marker]
+expect "a marker from a list" [get_selection] $marker
+deselect_all
+expect_error "an unknown marker" {select hello_marker:nope} "select: failed to select*"
+expect_error "a class that isn't drawn" {select library:notes_lib} "select: unrecognized token*"
+expect "nothing selected after the errors" [get_selection] {}
 le_repl_eval "delete_hello_marker $marker"
 expect "the marker is gone" [llength [get_hello_markers -of $layout]] 0
 expect_error "the shape went with its marker" {get_properties $shape} "get_properties: \"$shape\" names no object*"
