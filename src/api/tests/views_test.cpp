@@ -124,7 +124,7 @@ TEST(Transaction, GroupsEveryEditIntoOneUndoStep)
     EXPECT_FALSE(session.read().can_undo());
 }
 
-TEST(Transaction, InsideAnOpenStepDoesNothing)
+TEST(Transaction, InsideAnOpenStepJoinsIt)
 {
     le::Session session;
     {
@@ -141,7 +141,7 @@ TEST(Transaction, InsideAnOpenStepDoesNothing)
     EXPECT_TRUE(session.read().root().get_library_ids().empty());
 }
 
-TEST(Transaction, AFailedOneIsStillUndoable)
+TEST(Transaction, AFailedOneIsRolledBackAndLeavesNothingToUndo)
 {
     le::Session session;
     {
@@ -149,8 +149,8 @@ TEST(Transaction, AFailedOneIsStillUndoable)
         add_library(session, "a");
         transaction.fail();
     }
-    EXPECT_EQ(session.write().undo(), true);
     EXPECT_TRUE(session.read().root().get_library_ids().empty());
+    EXPECT_EQ(session.write().undo(), false);
 }
 
 TEST(Renderer, AnUnsizedViewportRendersAnEmptyFrame)

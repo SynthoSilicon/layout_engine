@@ -992,6 +992,16 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/api/tests/fixtures/testcell.lef
     )
 
+    # A failing core command rolls back its own edits; user code around it
+    # keeps what ran before (src/tcl/tests/rollback_test.tcl).
+    add_test(
+        NAME le_tcl_rollback
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/rollback_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+    )
+
     # le_shell (src/tcl/le_shell.cpp) - the interactive/batch Tcl console,
     # not linked against le_tcl itself (it dynamically `load`s the built
     # shared module at startup, same as tclsh would) - only needs Tcl

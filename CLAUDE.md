@@ -145,7 +145,13 @@ fails on a temp path that isn't unique to its process.
   shape op records itself into the recording transaction (in `le::edit`,
   below), and a typed LEF/DEF/Verilog read is one step over its creation
   journal (`api/read_command.hpp`); `le_repl_eval`, GUI edits (Move, Resize, Delete) and
-  `ExtensionContext::write(label)` bracket one. Ids are stable across
+  `ExtensionContext::write(label)` bracket one. A failed step is rolled
+  back, not kept; a `Transaction`/`write(label)`/`OwnStep` opened inside
+  an open step joins it with a savepoint (`CommandHistory::open_scope`)
+  and its `fail()` rolls back to that. In Tcl, every command registered
+  with `register_command_help` runs under an execution trace that does the
+  same (`le_tcl_procs.tcl`'s rollback traces), so a failing command undoes
+  its own edits while the user's script keeps what ran before it. Ids are stable across
   undo/redo: a recorded delete retires the object (`Root::retire`, its
   slot kept off the free list) and undo/redo `restore` it at the same id
   and child-list position; a transaction leaving the history releases

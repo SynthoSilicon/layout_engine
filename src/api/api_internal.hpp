@@ -182,30 +182,35 @@ namespace le::api_detail
         bool settings_clean_;
     };
 
+    /// @brief Opens a scope on handle's undo step
+    /// (CommandHistory::open_scope), holding renders if it opens the step.
+    /// The caller holds the exclusive lock.
+    editing::StepScope open_step_scope(LeHandle &handle, const std::string &label, bool recalled);
+    /// @brief Closes `scope` (CommandHistory::close_scope), releasing
+    /// renders if it opened the step, and logs as `verb`'s any step that
+    /// couldn't be rolled back. The caller holds the exclusive lock.
+    void close_step_scope(LeHandle &handle, const editing::StepScope &scope, bool succeeded, std::string_view verb);
+
     // An edit's own undo step - unless one is already open (a typed Tcl
-    // command, a Transaction), which it then records into and leaves open.
-    // The caller holds the exclusive lock.
+    // command, a Transaction), which it then joins with a savepoint. If
+    // fail() is called, its edits are rolled back when it ends. The caller
+    // holds the exclusive lock.
     class OwnStep
     {
     public:
-        OwnStep(LeHandle &handle, const char *label) : handle_(handle), owns_(!handle.command_history.is_recording())
-        {
-            if (owns_)
-                handle_.command_history.begin(label);
-        }
-        ~OwnStep()
-        {
-            if (owns_)
-                handle_.command_history.end(succeeded_);
-        }
+        OwnStep(LeHandle &handle, const char *label) : handle_(handle), label_(label), scope_(handle.command_history.open_scope(label)) {}
+        ~OwnStep() { close(); }
         OwnStep(const OwnStep &) = delete;
         OwnStep &operator=(const OwnStep &) = delete;
 
         void fail() { succeeded_ = false; }
 
     private:
+        void close();
+
         LeHandle &handle_;
-        bool owns_;
+        const char *label_;
+        editing::StepScope scope_;
         bool succeeded_ = true;
     };
 }

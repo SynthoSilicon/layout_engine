@@ -4,6 +4,8 @@
 
 Every Tcl command le_shell provides. Objects are named by tokens such as `layer:M1`, `terminal:A` or `shape:12` - what the `get_` commands return and every other command accepts. Every command also takes `-help`, which returns its usage; `help <pattern>` lists matching commands and `man <command>` shows one in full. All lengths and coordinates - including points `{x y}`, rectangles and `-filter` comparisons - are in microns (`um`), and areas in square microns (`um2`).
 
+A command that raises an error changes nothing: everything it did is rolled back. A script, loop or proc of your own stops at that command and keeps what ran before it, so you can look at the database as it was just before the failure. Each line typed at the console is one undo step.
+
 ## Contents
 
 - [Technology](#technology) (89 commands)

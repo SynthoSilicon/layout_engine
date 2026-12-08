@@ -298,6 +298,10 @@ const char *shape_bbox_cmd(const char *shape_tokens);
 
 void begin_command(const char *label);
 int end_command(int succeeded);
+// A savepoint for one core or extension command (le_tcl_procs.tcl's
+// rollback traces): the open step's size, or -1 if it opened a step.
+long long command_scope_begin(const char *label);
+void command_scope_end(long long scope, int succeeded);
 int undo_command();
 int redo_command();
 int command_history_count();

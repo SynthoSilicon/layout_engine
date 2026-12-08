@@ -483,3 +483,111 @@ TEST(CommandHistoryTest, TheRecallLogKeepsTheNewestLines)
     EXPECT_EQ(history.recall_at(0), "cmd 5");
     EXPECT_EQ(history.recall_at(CommandHistory::kRecallLimit - 1), "cmd " + std::to_string(CommandHistory::kRecallLimit + 4));
 }
+
+TEST(CommandHistoryTest, AFailedStepIsRolledBackAndNotKept)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    const TerminalId kept = create_recorded(history, cell, "IN0");
+    const uint64_t version = cell.root.mutation_version();
+
+    history.begin("create_terminal IN1");
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN1")));
+    EXPECT_EQ(history.end(/*succeeded=*/false), 0u);
+
+    EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"IN0"});
+    EXPECT_GT(cell.root.mutation_version(), version);
+    ASSERT_EQ(history.recall_count(), 2u);
+    EXPECT_EQ(history.recall_at(1), "create_terminal IN1");
+    // The undo stack still ends with the earlier step.
+    ASSERT_TRUE(history.undo().replayed);
+    EXPECT_EQ(cell.root.get_terminal(kept), nullptr);
+    EXPECT_TRUE(cell.terminal_names().empty());
+}
+
+TEST(CommandHistoryTest, AFailedJoiningScopeRollsBackOnlyItsOwnSteps)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    const StepScope outer = history.open_scope("outer");
+    EXPECT_TRUE(outer.owns);
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN0")));
+
+    const StepScope inner = history.open_scope("inner");
+    EXPECT_FALSE(inner.owns);
+    EXPECT_EQ(inner.mark, 1u);
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN1")));
+    EXPECT_EQ(history.close_scope(inner, /*succeeded=*/false), 0u);
+    EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"IN0"});
+
+    history.close_scope(outer, /*succeeded=*/true);
+    ASSERT_EQ(history.recall_count(), 1u);
+    EXPECT_EQ(history.recall_at(0), "outer");
+    ASSERT_TRUE(history.undo().replayed);
+    EXPECT_TRUE(cell.terminal_names().empty());
+    EXPECT_FALSE(history.can_undo());
+}
+
+TEST(CommandHistoryTest, ASucceededJoiningScopeKeepsItsSteps)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    history.begin("outer");
+    const StepScope inner = history.open_scope("inner");
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN0")));
+    history.close_scope(inner, /*succeeded=*/true);
+    EXPECT_EQ(history.current()->size(), 1u);
+    history.end(true);
+    EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"IN0"});
+}
+
+TEST(CommandHistoryTest, AFailedOuterStepRollsBackItsJoinedScopes)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    const StepScope outer = history.open_scope("outer");
+    const StepScope inner = history.open_scope("inner");
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN0")));
+    history.close_scope(inner, /*succeeded=*/true);
+    history.close_scope(outer, /*succeeded=*/false);
+    EXPECT_TRUE(cell.terminal_names().empty());
+    EXPECT_FALSE(history.can_undo());
+}
+
+TEST(CommandHistoryTest, AnUnrecalledStepIsKeptButNotRecalled)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    const StepScope scope = history.open_scope("create_terminal IN0", /*recalled=*/false);
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN0")));
+    history.close_scope(scope, /*succeeded=*/true);
+    EXPECT_EQ(history.recall_count(), 0u);
+    EXPECT_TRUE(history.can_undo());
+    // The next step is recalled again.
+    create_recorded(history, cell, "IN1");
+    EXPECT_EQ(history.recall_count(), 1u);
+}
+
+TEST(CommandHistoryTest, ARolledBackDeleteGivesTheObjectBackAtItsId)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    const TerminalId id = create_recorded(history, cell, "IN0");
+    history.begin("delete_terminal");
+    ASSERT_TRUE(delete_object(cell.root, history.current(), id));
+    history.end(false);
+    ASSERT_NE(cell.root.get_terminal(id), nullptr);
+    EXPECT_EQ(cell.root.get_terminal(id)->name, "IN0");
+}
+
+TEST(CommandHistoryTest, ClearingTheHistoryDropsTheOpenStepsSteps)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    history.begin("create");
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN0")));
+    history.clear_undo_redo();
+    EXPECT_TRUE(history.current()->empty());
+    history.end(false); // nothing left to roll back
+    EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"IN0"});
+}

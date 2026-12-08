@@ -254,6 +254,8 @@ namespace
                 }
         }
         Tcl_UnsetVar(interp, "le_extension", TCL_GLOBAL_ONLY);
+        if (Tcl_Eval(interp, "_trace_rollback_commands") != TCL_OK)
+            return TCL_ERROR;
         if (g_extensions.startup && Tcl_EvalFile(interp, g_extensions.startup->c_str()) != TCL_OK)
         {
             std::fprintf(stderr, "le_shell: startup script %s: %s\n", g_extensions.startup->c_str(), Tcl_GetStringResult(interp));
