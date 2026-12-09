@@ -105,10 +105,60 @@ namespace le::ext
     }
 }
 
+namespace
+{
+    using SequenceRanges = std::vector<std::pair<uint64_t, uint64_t>>;
+
+    bool in_ranges(const SequenceRanges &ranges, uint64_t sequence)
+    {
+        return std::ranges::any_of(ranges, [&](const auto &range)
+                                   { return sequence >= range.first && sequence < range.second; });
+    }
+
+    // Whether `ranges` together cover every sequence in [begin, end).
+    bool covers_all(SequenceRanges ranges, uint64_t begin, uint64_t end)
+    {
+        std::ranges::sort(ranges);
+        for (const auto &[first, last] : ranges)
+            if (first <= begin && last > begin)
+                begin = last;
+        return begin >= end;
+    }
+
+    // One call to the listeners: a run of changes that are all, or all
+    // not, an undo or redo.
+    struct ListenerCall
+    {
+        bool everything = false;
+        bool replay = false;
+        std::vector<le::ChangeLogEntry> changes;
+    };
+
+    void call_listeners(LeHandle *handle, const ListenerCall &call)
+    {
+        const le::ext::MutationEvent event{.everything = call.everything, .changes = call.changes, .replay = call.replay};
+        for (const auto &[name, on_mutation] : le::ext::registry().mutation_listeners())
+        {
+            le::ext::ExtensionContext ctx(handle, name);
+            try
+            {
+                on_mutation(ctx, event);
+            }
+            catch (const std::exception &error)
+            {
+                spdlog::error("{}: mutation listener failed: {}", name, error.what());
+            }
+            catch (...)
+            {
+                spdlog::error("{}: mutation listener failed", name);
+            }
+        }
+    }
+}
+
 void dispatch_mutation_listeners(LeHandle *handle)
 {
-    const auto &listeners = le::ext::registry().mutation_listeners();
-    if (listeners.empty())
+    if (le::ext::registry().mutation_listeners().empty())
         return;
     LeHandle::MutationDispatch &dispatch = handle->mutation_dispatch;
     if (dispatch.thread.load() == std::this_thread::get_id())
@@ -122,51 +172,50 @@ void dispatch_mutation_listeners(LeHandle *handle)
         std::lock_guard<std::mutex> guard(dispatch.mutex, std::adopt_lock);
         while (dispatch.pending.exchange(false))
         {
-            le::ext::MutationEvent event;
-            std::vector<le::ChangeLogEntry> changes;
+            std::vector<ListenerCall> calls;
+            bool resumed = false;
             {
                 const le::lock_check::Scope check(handle, "mutation listener dispatch");
-                std::shared_lock<std::shared_mutex> lock(handle->mutex_);
+                std::unique_lock<std::shared_mutex> lock(handle->mutex_);
                 const le::ChangeLog &log = handle->root.change_log();
                 const uint64_t end = log.end_sequence();
                 if (end == dispatch.delivered)
                     continue;
-                const std::vector<std::pair<uint64_t, uint64_t>> own = std::exchange(dispatch.own_changes, {});
+                const SequenceRanges own = std::exchange(dispatch.own_changes, {});
+                const SequenceRanges replays = std::exchange(dispatch.replays, {});
                 if (!log.covers(dispatch.delivered))
-                    event.everything = true;
+                    calls.push_back({.everything = true, .replay = covers_all(replays, dispatch.delivered, end)});
                 else
                 {
                     uint64_t sequence = dispatch.delivered;
                     log.for_each_since(dispatch.delivered, [&](const le::ChangeLogEntry &entry)
                                        {
-                                           if (std::ranges::none_of(own, [&](const auto &range)
-                                                                    { return sequence >= range.first && sequence < range.second; }))
-                                               changes.push_back(entry);
+                                           if (!in_ranges(own, sequence))
+                                           {
+                                               const bool replay = in_ranges(replays, sequence);
+                                               if (calls.empty() || calls.back().replay != replay)
+                                                   calls.push_back({.replay = replay});
+                                               calls.back().changes.push_back(entry);
+                                           }
                                            ++sequence; });
                 }
                 dispatch.delivered = end;
+                // Listeners' edits join the step these changes ended, if
+                // nothing has changed since it did.
+                if (std::ranges::any_of(calls, [](const ListenerCall &call)
+                                        { return !call.replay; }))
+                    resumed = handle->command_history.resume_last();
             }
-            if (!event.everything && changes.empty())
-                continue;
-            event.changes = changes;
             dispatch.thread.store(std::this_thread::get_id());
-            for (const auto &[name, on_mutation] : listeners)
-            {
-                le::ext::ExtensionContext ctx(handle, name);
-                try
-                {
-                    on_mutation(ctx, event);
-                }
-                catch (const std::exception &error)
-                {
-                    spdlog::error("{}: mutation listener failed: {}", name, error.what());
-                }
-                catch (...)
-                {
-                    spdlog::error("{}: mutation listener failed", name);
-                }
-            }
+            for (const ListenerCall &call : calls)
+                call_listeners(handle, call);
             dispatch.thread.store(std::thread::id{});
+            if (resumed)
+            {
+                const le::lock_check::Scope check(handle, "mutation listener dispatch");
+                std::unique_lock<std::shared_mutex> lock(handle->mutex_);
+                handle->command_history.end(/*succeeded=*/true);
+            }
         }
     }
 }

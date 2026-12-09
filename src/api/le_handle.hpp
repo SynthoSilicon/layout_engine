@@ -148,7 +148,10 @@ struct LeHandle
     // the dispatching thread loops on. `delivered` is the change-log
     // sequence listeners have been told up to (under `mutex`);
     // `own_changes` the [begin, end) sequences listeners made themselves,
-    // left out of the next event (under mutex_).
+    // left out of the next event, and `replays` those an undo or redo made,
+    // delivered with MutationEvent::replay set (both under mutex_).
+    // A dispatch reopens the step that made the changes it delivers
+    // (CommandHistory::resume_last), so listeners' edits join it.
     struct MutationDispatch
     {
         std::mutex mutex;
@@ -156,6 +159,7 @@ struct LeHandle
         std::atomic<std::thread::id> thread{};
         uint64_t delivered = 0;
         std::vector<std::pair<uint64_t, uint64_t>> own_changes;
+        std::vector<std::pair<uint64_t, uint64_t>> replays;
     } mutation_dispatch;
 
     // Called under mutex_ as a write lock ends: the change-log sequences

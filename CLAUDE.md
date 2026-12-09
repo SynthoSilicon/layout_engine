@@ -253,7 +253,9 @@ fails on a temp path that isn't unique to its process.
   (`Registry::add_mutation_listener`) get Root's change-log entries from
   `dispatch_mutation_listeners` (`extension.cpp`), which `HandleWriteLock`
   and `WriteView` call after releasing the lock (deferred to the end of a
-  typed command). `cmake/le_extensions.cmake`
+  typed command). It reopens the step that made the changes
+  (`CommandHistory::resume_last`), so a listener's edits undo with them,
+  and flags an undo's or redo's changes `MutationEvent::replay`. `cmake/le_extensions.cmake`
   builds each directory in `LE_EXTENSION_DIRS` (its `le_extension.toml`
   checked and ordered by `codegen/codegen/extension_manifest.py`, its
   `le_extension.cmake` calling `le_add_extension()`) into the

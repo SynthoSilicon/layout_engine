@@ -450,6 +450,14 @@ void le_ext_my_ext_register(le::ext::Registry &registry)
   call aren't reported back to listeners, so updating your own classes in
   response doesn't loop. A change another thread makes meanwhile comes in a
   following call.
+- **Undo:** your edits join the undo step of the change you were told
+  about, through `write()`, `write(label)` or `transaction(label)` alike,
+  so one `undo` reverts both and one `redo` replays both. A failed
+  `write(label)` or `transaction(label)` rolls back only your edits. An
+  undo or redo is reported with `event.replay` set: update your own state
+  (`data<T>()`), but don't edit the database, since your edits are already
+  replayed with it. A change that wasn't recorded (a `write()` with no
+  step open) has no step to join, so your edits aren't recorded either.
 - **Edits through a mutable `Root` pointer:** these are reported only if
   you call `root.note_<type>_changed(id)`; the generated
   `create_`/`update_`/`delete_` calls always are.
@@ -929,6 +937,9 @@ The first version.
   extension).
 - Mutation listeners: `Registry::add_mutation_listener`, `MutationEvent`
   (added in 0.3, without a version bump: it can't break an extension).
+  A listener's edits join the undo step of the change it was told about,
+  and `MutationEvent::replay` marks an undo or redo (changed in 0.3,
+  without a version bump).
 - Session state on the views (added in 0.3, without a version bump: it
   can't break an extension): the selection (`selection`,
   `selection_version`, `select`, `select_entry`, `deselect`,
