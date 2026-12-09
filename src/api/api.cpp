@@ -1138,9 +1138,30 @@ namespace le::edit
         handle.release_renders();
     }
 
-    std::expected<bool, std::string> undo(LeHandle &handle) { return api_detail::replay_outcome(&handle, handle.command_history.undo(), "undo"); }
+    namespace
+    {
+        // Runs an undo or redo, noting the change-log sequences it made so
+        // mutation listeners are told they're a replay.
+        editing::ReplayResult replay_noting(LeHandle &handle, editing::ReplayResult (editing::CommandHistory::*apply)())
+        {
+            const uint64_t begin = handle.root.change_log().end_sequence();
+            editing::ReplayResult result = (handle.command_history.*apply)();
+            const uint64_t end = handle.root.change_log().end_sequence();
+            if (end != begin && !le::ext::registry().mutation_listeners().empty())
+                handle.mutation_dispatch.replays.emplace_back(begin, end);
+            return result;
+        }
+    }
 
-    std::expected<bool, std::string> redo(LeHandle &handle) { return api_detail::replay_outcome(&handle, handle.command_history.redo(), "redo"); }
+    std::expected<bool, std::string> undo(LeHandle &handle)
+    {
+        return api_detail::replay_outcome(&handle, replay_noting(handle, &editing::CommandHistory::undo), "undo");
+    }
+
+    std::expected<bool, std::string> redo(LeHandle &handle)
+    {
+        return api_detail::replay_outcome(&handle, replay_noting(handle, &editing::CommandHistory::redo), "redo");
+    }
 
     bool can_undo(const LeHandle &handle) { return handle.command_history.can_undo(); }
 

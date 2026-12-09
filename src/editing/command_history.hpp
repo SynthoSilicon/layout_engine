@@ -2,6 +2,7 @@
 #include "step_scope.hpp"
 #include "transaction.hpp"
 #include "../database/database.hpp"
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <string>
@@ -90,8 +91,24 @@ namespace le::editing
                 undo_stack_.push_back(std::move(txn));
                 release_all(redo_stack_);
                 trim_undo_stack();
+                ended_at_ = root_.change_log().end_sequence();
             }
             return failed;
+        }
+
+        /// @brief Reopens the newest undo step as the recording step, if
+        /// the database hasn't changed since end() pushed it, so edits made
+        /// in response to it (mutation listeners') join it; end() pushes
+        /// it back. Its label isn't added to the recall log again. Returns
+        /// whether it reopened one.
+        bool resume_last()
+        {
+            if (recording_ || undo_stack_.empty() || ended_at_ != root_.change_log().end_sequence())
+                return false;
+            recording_.emplace(std::move(undo_stack_.back()));
+            undo_stack_.pop_back();
+            recalled_ = false;
+            return true;
         }
 
         /// @brief Opens a scope: joins the recording step with a savepoint
@@ -149,6 +166,7 @@ namespace le::editing
         {
             if (recording_)
                 recording_->clear(root_);
+            ended_at_.reset();
             release_all(undo_stack_);
             release_all(redo_stack_);
         }
@@ -165,6 +183,7 @@ namespace le::editing
                 return {};
             Transaction txn = std::move(from.back());
             from.pop_back();
+            ended_at_.reset();
             ReplayResult result{.replayed = true, .steps = txn.size(), .failed_steps = (txn.*apply)(root_), .label = txn.label()};
             // Replayed steps call Root directly, which leaves bumping the
             // mutation version to its caller; render caches key on it.
@@ -194,6 +213,9 @@ namespace le::editing
         size_t undo_limit_ = kDefaultUndoLimit;
         std::optional<Transaction> recording_;
         bool recalled_ = true;
+        // The change-log sequence when end() last pushed a step, until an
+        // undo or redo: resume_last() reopens it only if nothing followed.
+        std::optional<uint64_t> ended_at_;
         std::deque<Transaction> undo_stack_;
         std::deque<Transaction> redo_stack_;
         std::deque<std::string> command_text_log_;

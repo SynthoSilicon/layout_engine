@@ -591,3 +591,39 @@ TEST(CommandHistoryTest, ClearingTheHistoryDropsTheOpenStepsSteps)
     history.end(false); // nothing left to roll back
     EXPECT_EQ(cell.terminal_names(), std::vector<std::string>{"IN0"});
 }
+
+TEST(CommandHistoryTest, ResumingTheLastStepAddsToItAndUndoesAsOne)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    create_recorded(history, cell, "IN0");
+    ASSERT_TRUE(history.resume_last());
+    EXPECT_FALSE(history.can_undo());
+    history.current()->record_create(cell.root.create_terminal(make_terminal_data(cell.abstract, "IN1")));
+    history.end(true);
+    EXPECT_EQ(history.recall_count(), 1u) << "not recalled again";
+
+    ASSERT_TRUE(history.undo().replayed);
+    EXPECT_TRUE(cell.terminal_names().empty());
+    EXPECT_FALSE(history.can_undo());
+}
+
+TEST(CommandHistoryTest, OnlyAnUnchangedLastStepResumes)
+{
+    Cell cell;
+    CommandHistory history(cell.root);
+    EXPECT_FALSE(history.resume_last()) << "no step";
+
+    create_recorded(history, cell, "IN0");
+    cell.root.create_terminal(make_terminal_data(cell.abstract, "IN1")); // unrecorded
+    EXPECT_FALSE(history.resume_last()) << "changed since";
+
+    create_recorded(history, cell, "IN2");
+    ASSERT_TRUE(history.undo().replayed);
+    ASSERT_TRUE(history.redo().replayed);
+    EXPECT_FALSE(history.resume_last()) << "replayed since";
+
+    history.begin("open");
+    EXPECT_FALSE(history.resume_last()) << "a step is open";
+    history.end(true);
+}

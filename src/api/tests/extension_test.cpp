@@ -557,7 +557,7 @@ namespace
         ListenerLog &log = listener_log();
         if (!ctx.data<Watched>().watched)
             return;
-        log.events.push_back(le::ext::MutationEvent{.everything = event.everything});
+        log.events.push_back(le::ext::MutationEvent{.everything = event.everything, .replay = event.replay});
         log.changes.emplace_back(event.changes.begin(), event.changes.end());
         log.thread = std::this_thread::get_id();
         if (log.respond)
@@ -693,6 +693,112 @@ TEST(MutationListeners, AListenerCanReadAndEditButIsNotToldOfItsOwnEdits)
     le::WriteView(handle).create_library({.name = "later"}).value_or(le::LibraryId{});
     ASSERT_EQ(listener_log().events.size(), 2u);
     ASSERT_EQ(listener_log().changes[1].size(), 1u) << "not the listener's earlier edit either";
+}
+
+namespace
+{
+    std::vector<std::string> library_names(LeHandle *handle)
+    {
+        const le::ReadView view(handle);
+        std::vector<std::string> names;
+        for (const le::LibraryId id : view.root().get_library_ids())
+            names.push_back(view.root().get_library(id)->name);
+        std::ranges::sort(names);
+        return names;
+    }
+
+    // Creates library "derived" for every ordinary (not replayed) event.
+    void derive_a_library(le::ext::ExtensionContext &ctx)
+    {
+        if (listener_log().events.back().replay)
+            return;
+        ctx.write().create_library({.name = "derived"});
+    }
+}
+
+TEST(MutationListeners, AListenersEditsAreUndoneAndRedoneWithTheChangeThatTriggeredThem)
+{
+    le::Session session = watched_session();
+    LeHandle *handle = session.handle();
+    le::ext::ExtensionContext ctx(handle, "mutation_listener_test");
+    listener_log().respond = &derive_a_library;
+    ctx.write("make lib").create_library({.name = "lib"});
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"derived", "lib"}));
+
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    EXPECT_TRUE(library_names(handle).empty()) << "one undo reverts both";
+    EXPECT_FALSE(le::WriteView(handle).undo().value_or(true));
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_TRUE(listener_log().events[1].replay);
+
+    ASSERT_EQ(le::WriteView(handle).redo(), true);
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"derived", "lib"})) << "replayed, not derived again";
+    ASSERT_EQ(listener_log().events.size(), 3u);
+    EXPECT_TRUE(listener_log().events[2].replay);
+    EXPECT_FALSE(le::WriteView(handle).redo().value_or(true));
+}
+
+TEST(MutationListeners, ATypedCommandsListenerEditsJoinItsStep)
+{
+    le::Session session = watched_session();
+    LeHandle *handle = session.handle();
+    listener_log().respond = &derive_a_library;
+    le::WriteView(handle).begin_command("create_library -name lib");
+    le::WriteView(handle).create_library({.name = "lib"}).value_or(le::LibraryId{});
+    le::WriteView(handle).end_command(1);
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"derived", "lib"}));
+    EXPECT_EQ(le::ReadView(handle).command_history_size(), 1u) << "not recalled twice";
+
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    EXPECT_TRUE(library_names(handle).empty());
+}
+
+TEST(MutationListeners, AListenersFailedWriteRollsBackOnlyItsOwnEdits)
+{
+    le::Session session = watched_session();
+    LeHandle *handle = session.handle();
+    le::ext::ExtensionContext ctx(handle, "mutation_listener_test");
+    listener_log().respond = [](le::ext::ExtensionContext &ctx)
+    {
+        le::ext::WriteView view = ctx.write("derive");
+        view.create_library({.name = "derived"});
+        view.fail();
+    };
+    ctx.write("make lib").create_library({.name = "lib"});
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"lib"}));
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    EXPECT_TRUE(library_names(handle).empty());
+}
+
+TEST(MutationListeners, AnUnrecordedChangeDoesNotReopenAnEarlierStep)
+{
+    le::Session session = watched_session();
+    LeHandle *handle = session.handle();
+    le::ext::ExtensionContext ctx(handle, "mutation_listener_test");
+    ctx.write("make a").create_library({.name = "a"});
+    listener_log().respond = &derive_a_library;
+    le::WriteView(handle).create_library({.name = "b"}).value_or(le::LibraryId{}); // no step open
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"a", "b", "derived"}));
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    EXPECT_EQ(library_names(handle), (std::vector<std::string>{"b", "derived"}));
+}
+
+TEST(MutationListeners, AnUndoAndAnEditInOneCommandAreSeparateCalls)
+{
+    le::Session session = watched_session();
+    LeHandle *handle = session.handle();
+    le::ext::ExtensionContext ctx(handle, "mutation_listener_test");
+    ctx.write("make a").create_library({.name = "a"});
+    listener_log() = ListenerLog{};
+    le::WriteView(handle).begin_command("undo; create_library -name c");
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    le::WriteView(handle).create_library({.name = "c"}).value_or(le::LibraryId{});
+    le::WriteView(handle).end_command(1);
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_TRUE(listener_log().events[0].replay);
+    EXPECT_TRUE(has_change(listener_log().changes[0], le::ChangeKlass::Library, le::ChangeOp::DELETE));
+    EXPECT_FALSE(listener_log().events[1].replay);
+    EXPECT_TRUE(has_change(listener_log().changes[1], le::ChangeKlass::Library, le::ChangeOp::CREATE));
 }
 
 TEST(MutationListeners, AnotherThreadsEditDuringACallComesInTheNextCall)

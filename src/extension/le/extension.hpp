@@ -76,6 +76,10 @@ namespace le::ext
         /// log entries: the object, what happened, and its owner). Empty
         /// when `everything`. Valid only during the call.
         std::span<const ChangeLogEntry> changes;
+        /// @brief The changes are an undo or redo. Edits made in response
+        /// to the original change are part of its undo step and replayed
+        /// with it, so update only your own state: don't edit.
+        bool replay = false;
     };
 
     /// @brief What the extensions built into this process registered.
@@ -106,8 +110,10 @@ namespace le::ext
         /// the thread that made the change, one call at a time per session.
         /// Changes it (or another listener) makes during the call aren't
         /// reported back to listeners; ones another thread makes meanwhile
-        /// are, in a following call. Edits made through a mutable Root
-        /// pointer are reported only if their maker calls
+        /// are, in a following call. Its edits join the undo step that
+        /// made the change, so one undo reverts both; an undo or redo is
+        /// reported with MutationEvent::replay set. Edits made through a
+        /// mutable Root pointer are reported only if their maker calls
         /// note_<type>_changed().
         void add_mutation_listener(void (*on_mutation)(ExtensionContext &ctx, const MutationEvent &event));
         /// @brief Every mutation listener: (extension name, callback), in
