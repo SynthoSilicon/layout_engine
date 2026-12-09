@@ -1,0 +1,18 @@
+# The tcl template: Tcl procs only, so it needs no compiler and installs into
+# a prebuilt release. CI builds and tests it; `le new-extension --template
+# tcl` copies it (renamed, without this comment).
+[extension]
+name = "script_ext"
+version = "0.1.0"
+prefix = "ScriptExt"
+description = "Template script extension: a greeting command"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[contents]
+# Sourced at startup, after Layout Engine's own procs, in this order.
+tcl_procs = ["tcl/script_ext.tcl"]
+# Run by `le test`, through le_shell with every extension loaded.
+tcl_tests = ["tests/script_ext_test.tcl"]

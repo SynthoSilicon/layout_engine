@@ -1,5 +1,5 @@
 """
-Writing extensions: `le new-extension` scaffolds one from the examples CI
+Writing extensions: `le new-extension` scaffolds one from a template CI
 builds, `le test` runs extensions' tests in the project build, `le
 makemigration` drafts a schema migration, and `le check` compares a .led
 file's extensions with the project.
@@ -25,17 +25,22 @@ class AuthoringError(Exception):
 
 # --- new-extension ---------------------------------------------------------------
 
-COMPILED_TEMPLATE = "hello_ext"
-SCRIPT_TEMPLATE = "hello_script"
+# What `--template` offers: each a directory of examples/templates/.
+TEMPLATES = {
+    "empty": "a compiled extension that does nothing yet",
+    "full": "one of everything an extension can have, explained in comments",
+    "tcl": "Tcl procs only, needing no compiler",
+}
+DEFAULT_TEMPLATE = "empty"
 # A new extension starts at schema 0.1.0 with no history of its own.
 _NOT_COPIED = {"__pycache__", "schema_history", "migrations", "golden"}
 
 
 def template_dir(template: str) -> Path:
-    """The example extension a new one is copied from."""
+    """The template extension a new one is copied from."""
     if installer._FROZEN:
         return installer._data_dir() / "templates" / template
-    return installer._REPO_ROOT / "examples" / "extensions" / template
+    return installer._REPO_ROOT / "examples" / "templates" / template
 
 
 def to_snake_case(name: str) -> str:
@@ -47,28 +52,29 @@ def default_prefix(name: str) -> str:
     return "".join(part.capitalize() for part in name.split("_"))
 
 
-def _renamer(template: str, name: str, prefix: str):
-    """Rewrites the template's identifiers in one pass, so a new name containing
-    the template's words isn't rewritten twice."""
+def _lower_camel(prefix: str) -> str:
+    return prefix[0].lower() + prefix[1:]
+
+
+def _renamer(template: extension_manifest.Manifest, name: str, prefix: str):
+    """Rewrites the template's identifiers, all derived from its name and
+    prefix, in one pass, so a new name containing the template's words isn't
+    rewritten twice: the name (demo_ext), the prefix (Demo), its UPPER_SNAKE
+    form (DEMO), its lowerCamel form before a capital (demoMarker) and its
+    snake_case form (demo)."""
+    old_snake = to_snake_case(template.prefix)
     snake = to_snake_case(prefix)
-    if template == SCRIPT_TEMPLATE:
-        words = {"hello_script": name, "HelloScript": prefix, "HELLO_SCRIPT": snake.upper()}
-        pattern = re.compile("hello_script|HelloScript|HELLO_SCRIPT")
-        return lambda text: pattern.sub(lambda m: words[m.group(0)], text)
-    lower_camel = prefix[0].lower() + prefix[1:]
-    pattern = re.compile(r"hello_ext|HELLO|Hello|hello(?=[A-Z])|hello")
-
-    def replace(m: re.Match) -> str:
-        word = m.group(0)
-        if word == "hello_ext":
-            return name
-        if word == "HELLO":
-            return snake.upper()
-        if word == "Hello":
-            return prefix
-        return lower_camel if m.end() < len(m.string) and m.string[m.end()].isupper() else snake
-
-    return lambda text: pattern.sub(replace, text)
+    words = [
+        (template.name, name),
+        (old_snake.upper(), snake.upper()),
+        (template.prefix, prefix),
+        (_lower_camel(template.prefix), _lower_camel(prefix)),
+        (old_snake, snake),
+    ]
+    # One group per form, tried in order; the lowerCamel form only before a
+    # capital, since for a one-word prefix it's the same text as snake_case.
+    pattern = re.compile("|".join(f"(?P<w{i}>{re.escape(old)}{'(?=[A-Z])' if i == 3 else ''})" for i, (old, _) in enumerate(words)))
+    return lambda text: pattern.sub(lambda m: words[int(m.lastgroup[1:])][1], text)
 
 
 def _manifest_text(text: str, description: str, layout_engine: str) -> str:
@@ -80,8 +86,8 @@ def _manifest_text(text: str, description: str, layout_engine: str) -> str:
     return re.sub(r'^layout_engine = ".*"$', lambda _: f"layout_engine = {projectfile._quote(layout_engine)}", text, flags=re.M)
 
 
-def new_extension(name: str, directory: Path, script: bool, prefix: Optional[str], description: Optional[str]) -> Path:
-    """Copies the compiled or script example into `directory` as extension `name`; returns the directory."""
+def new_extension(name: str, directory: Path, template: str, prefix: Optional[str], description: Optional[str]) -> Path:
+    """Copies `template` (a TEMPLATES key) into `directory` as extension `name`; returns the directory."""
     if not extension_manifest._NAME.match(name):
         raise AuthoringError(f"name {name!r} must be snake_case (lower case, digits, underscores)")
     prefix = prefix or default_prefix(name)
@@ -89,13 +95,14 @@ def new_extension(name: str, directory: Path, script: bool, prefix: Optional[str
         raise AuthoringError(f"prefix {prefix!r} must be PascalCase, e.g. Acme")
     if directory.exists():
         raise AuthoringError(f"{directory} already exists")
-    template = SCRIPT_TEMPLATE if script else COMPILED_TEMPLATE
+    if template not in TEMPLATES:
+        raise AuthoringError(f"no template {template!r} (there are {', '.join(TEMPLATES)})")
     source = template_dir(template)
     if not source.is_dir():
         raise AuthoringError(f"the {template} template isn't at {source}")
     major, minor, _ = installer.own_layout_engine_version().split(".")
     layout_engine = f">={major}.{minor}, <{major}.{int(minor) + 1}"
-    rename = _renamer(template, name, prefix)
+    rename = _renamer(extension_manifest.load(source), name, prefix)
 
     for path in sorted(source.rglob("*")):
         relative = path.relative_to(source)

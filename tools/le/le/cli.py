@@ -202,7 +202,7 @@ def cmd_bundle(args) -> int:
 
 
 def cmd_new_extension(args) -> int:
-    directory = authoring.new_extension(args.name, Path(args.directory or args.name).resolve(), args.script, args.prefix, args.description)
+    directory = authoring.new_extension(args.name, Path(args.directory or args.name).resolve(), args.template, args.prefix, args.description)
     print(f"le: created {directory}")
     try:
         root = find_root(Path.cwd())
@@ -295,9 +295,14 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--off", action="store_true", help="go back to this machine's own compilers and libraries")
     s.set_defaults(func=cmd_toolchain)
 
-    s = sub.add_parser("new-extension", help="create an extension directory from the examples")
+    s = sub.add_parser("new-extension", help="create an extension directory from a template")
     s.add_argument("name", help="snake_case, e.g. acme_router")
-    s.add_argument("--script", action="store_true", help="Tcl procs only (no compiler needed), from hello_script; default: compiled, from hello_ext")
+    s.add_argument(
+        "--template",
+        choices=list(authoring.TEMPLATES),
+        default=authoring.DEFAULT_TEMPLATE,
+        help="; ".join(f"{key}: {what}" for key, what in authoring.TEMPLATES.items()) + f" (default: {authoring.DEFAULT_TEMPLATE})",
+    )
     s.add_argument("--prefix", help="PascalCase prefix for its classes and purposes (default: from the name, e.g. AcmeRouter)")
     s.add_argument("--description", help="the manifest's description")
     s.add_argument("--directory", help="where to create it (default: ./<name>)")

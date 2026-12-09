@@ -1,0 +1,35 @@
+# The full template: one of everything an extension can have, each part
+# explained where it is. CI builds and tests it; `le new-extension --template
+# full` copies it (renamed, without this comment).
+[extension]
+# snake_case and unique in a build: it names your C++ symbols
+# (le_ext_<name>_register), CMake targets (<name>_core) and install directory.
+name = "demo_ext"
+# Your package's version, MAJOR.MINOR.PATCH.
+version = "0.1.0"
+# PascalCase and unique in a build: your classes start with it, and your Tcl
+# commands with its snake_case form.
+prefix = "Demo"
+description = "Template extension: markers in a layout, with Tcl commands, a GUI window and an overlay"
+
+[compatibility]
+# The Layout Engine versions you support; the build refuses any other.
+layout_engine = ">=0.3, <0.4"
+# The SDK version you wrote against (LE_EXTENSION_API_VERSION).
+extension_api = 1
+
+# Other extensions you need, each with a version constraint. They load first.
+[dependencies]
+
+[contents]
+# Your build file: its presence makes the extension compiled.
+cmake = "le_extension.cmake"
+# Your database classes.
+schema = "schema_ext.py"
+# Sourced at startup, after Layout Engine's own procs, in this order.
+tcl_procs = ["tcl/demo_ext.tcl"]
+# Run by `le test`, through le_shell with every extension loaded.
+tcl_tests = ["tests/demo_ext_test.tcl"]
+# Installed with your procs under ext/<name>/ in a bundle, at the same
+# relative paths.
+resources = ["data/"]

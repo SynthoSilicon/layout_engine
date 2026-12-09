@@ -36,50 +36,65 @@ class TestNewExtension(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def test_compiled_is_hello_ext_renamed_with_no_history(self):
-        directory = authoring.new_extension("acme_router", self.root / "acme_router", False, None, None)
+    def leftovers(self, written: dict) -> list:
+        """Template words left in a scaffold's paths or text."""
+        pattern = re.compile("demo|blank|script_?ext|hello", re.I)
+        return sorted({m.group(0) for text in [*written, *written.values()] for m in pattern.finditer(text) if m.group(0) != "Hello"})
+
+    def test_empty_is_the_default_and_a_bare_compiled_extension(self):
+        directory = authoring.new_extension("acme_router", self.root / "acme_router", authoring.DEFAULT_TEMPLATE, None, None)
+        self.assertEqual(authoring.DEFAULT_TEMPLATE, "empty")
         manifest = extension_manifest.load(directory)
         self.assertEqual((manifest.name, manifest.prefix, manifest.version), ("acme_router", "AcmeRouter", "0.1.0"))
         major, minor, _ = installer.own_layout_engine_version().split(".")
         self.assertEqual(manifest.layout_engine, f">={major}.{minor}, <{major}.{int(minor) + 1}")
         self.assertEqual(manifest.description, "acme_router: a Layout Engine extension")
         self.assertTrue(manifest.compiled)
-
         written = files(directory)
-        self.assertIn("include/acme_router/acme_router.hpp", written)
-        self.assertIn("tcl/acme_router.tcl", written)
-        self.assertFalse(any(re.search("schema_history|migrations|golden|__pycache__", path) for path in written), sorted(written))
-        self.assertFalse(any("hello" in text.lower() for text in written.values()))
-        self.assertFalse(written["le_extension.toml"].startswith("#"), "the example's header comment is dropped")
-        self.assertIn('VERSION = "0.1.0"', written["schema_ext.py"])
-        self.assertIn('kSchemaVersion = "0.1.0";', written["tests/acme_router_test.cpp"])
-        schema = written["schema_ext.py"]
-        for expected in ('name="AcmeRouterPin"', 'name="ACME_ROUTER_PIN"', 'label="acmeRouterPin"', 'parent="acme_router_pins"'):
-            self.assertIn(expected, schema)
-        self.assertIn(".create_acme_router_note({", written["tests/acme_router_test.cpp"])
-        self.assertIn("namespace acme_router", written["include/acme_router/acme_router.hpp"])
+        self.assertEqual(sorted(written), ["le_extension.cmake", "le_extension.toml", "src/acme_router.cpp", "tests/acme_router_test.cpp"])
+        self.assertFalse(written["le_extension.toml"].startswith("#"), "the template's header comment is dropped")
+        self.assertIn("void le_ext_acme_router_register(", written["src/acme_router.cpp"])
+        self.assertEqual(self.leftovers(written), [])
 
-    def test_codegen_accepts_the_compiled_scaffold(self):
-        directory = authoring.new_extension("acme_router", self.root / "acme_router", False, "Acme", None)
+    def test_full_has_everything_renamed(self):
+        directory = authoring.new_extension("acme_router", self.root / "acme_router", "full", None, None)
+        manifest = extension_manifest.load(directory)
+        self.assertTrue(manifest.compiled)
+        self.assertEqual([p.name for p in manifest.resources], ["data"])
+        written = files(directory)
+        for path in ("include/acme_router/acme_router.hpp", "include/acme_router/acme_router_tcl.hpp", "src/acme_router.cpp", "tcl/acme_router.i",
+                     "tcl/acme_router_tcl.cpp", "tcl/acme_router.tcl", "gui/acme_router_gui.cpp", "tests/acme_router_test.cpp",
+                     "tests/acme_router_test.tcl", "schema_ext.py", "data/about.txt"):
+            self.assertIn(path, written)
+        self.assertEqual(self.leftovers(written), [])
+        schema = written["schema_ext.py"]
+        for expected in ('name="AcmeRouterMarker"', 'name="ACME_ROUTER_MARKER"', 'label="acmeRouterMarker"', 'parent="acme_router_markers"',
+                         'VERSION = "0.1.0"'):
+            self.assertIn(expected, schema)
+        self.assertIn("namespace acme_router", written["include/acme_router/acme_router.hpp"])
+        self.assertIn("proc acme_router_add_marker", written["tcl/acme_router.tcl"])
+        self.assertIn("void le_ext_acme_router_register_gui(", written["gui/acme_router_gui.cpp"])
+
+    def test_codegen_accepts_the_full_scaffold(self):
+        directory = authoring.new_extension("acme_router", self.root / "acme_router", "full", "Acme", None)
         result = subprocess.run(
             [sys.executable, "-m", "codegen.cli", "--schema", str(REPO / "src" / "database" / "schema.py"),
              "--output", str(self.root / "generated"), "--target", "render", "--extension", str(directory)],
             env={**os.environ, "PYTHONPATH": str(REPO / "codegen")}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        generated = (self.root / "generated" / "renderable_classes.hpp").read_text()
-        self.assertIn("AcmePin", generated)
-        self.assertIn("AcmeMarker", generated)
+        self.assertIn("AcmeMarker", (self.root / "generated" / "renderable_classes.hpp").read_text())
 
     def test_a_prefix_sets_class_and_command_names(self):
-        directory = authoring.new_extension("acme_router", self.root / "acme_router", False, "Acme", None)
+        directory = authoring.new_extension("acme_router", self.root / "acme_router", "full", "Acme", None)
         written = files(directory)
         self.assertIn("include/acme_router/acme.hpp", written)
-        self.assertIn('name="AcmeNote"', written["schema_ext.py"])
+        self.assertIn('name="AcmeMarker"', written["schema_ext.py"])
         self.assertIn('label="acmeMarker"', written["schema_ext.py"])
-        self.assertIn("proc acme_add_library", written["tcl/acme_router.tcl"])
+        self.assertIn("proc acme_add_marker", written["tcl/acme_router.tcl"])
+        self.assertIn('ExtensionContext(le::ext::tcl_session(), "acme_router")', written["tcl/acme_tcl.cpp"])
 
-    def test_script_is_hello_script_renamed(self):
-        directory = authoring.new_extension("my_checks", self.root / "my_checks", True, None, "Design checks")
+    def test_tcl_is_procs_only(self):
+        directory = authoring.new_extension("my_checks", self.root / "my_checks", "tcl", None, "Design checks")
         manifest = extension_manifest.load(directory)
         self.assertEqual((manifest.name, manifest.prefix), ("my_checks", "MyChecks"))
         self.assertEqual(manifest.description, "Design checks")
@@ -88,19 +103,27 @@ class TestNewExtension(unittest.TestCase):
         self.assertEqual(sorted(written), ["le_extension.toml", "tcl/my_checks.tcl", "tests/my_checks_test.tcl"])
         self.assertIn("proc my_checks_greet", written["tcl/my_checks.tcl"])
         self.assertIn('"Hello, $name!"', written["tcl/my_checks.tcl"], "plain words aren't identifiers")
+        self.assertEqual(self.leftovers(written), [])
 
     def test_a_name_containing_the_templates_words_is_renamed_once(self):
-        directory = authoring.new_extension("hello_router", self.root / "hello_router", False, None, None)
+        directory = authoring.new_extension("demo_router", self.root / "demo_router", "full", None, None)
         written = files(directory)
-        self.assertIn("tcl/hello_router.tcl", written)
-        self.assertNotIn("hello_router_router", "".join(written.values()))
-        self.assertEqual(extension_manifest.load(directory).prefix, "HelloRouter")
+        self.assertIn("tcl/demo_router.tcl", written)
+        self.assertNotIn("demo_router_router", "".join(written.values()))
+        self.assertIn('name="DemoRouterMarker"', written["schema_ext.py"])
+        self.assertEqual(extension_manifest.load(directory).prefix, "DemoRouter")
+
+    def test_every_template_passes_its_manifest_check(self):
+        for template in authoring.TEMPLATES:
+            with self.subTest(template=template):
+                extension_manifest.load(authoring.template_dir(template))
 
     def test_refusals(self):
         for args, message in (
-            (("Bad-Name", self.root / "a", False, None, None), "snake_case"),
-            (("good", self.root / "b", False, "lower", None), "PascalCase"),
-            (("good", self.root, False, None, None), "already exists"),
+            (("Bad-Name", self.root / "a", "empty", None, None), "snake_case"),
+            (("good", self.root / "b", "empty", "lower", None), "PascalCase"),
+            (("good", self.root, "empty", None, None), "already exists"),
+            (("good", self.root / "c", "hello", None, None), "no template 'hello' (there are empty, full, tcl)"),
         ):
             with self.assertRaises(authoring.AuthoringError) as e:
                 authoring.new_extension(*args)
@@ -109,12 +132,12 @@ class TestNewExtension(unittest.TestCase):
     def test_cli(self):
         os.chdir(self.root)
         self.addCleanup(os.chdir, REPO)
-        code, out, _ = le("new-extension", "acme", "--script")
+        code, out, _ = le("new-extension", "acme", "--template", "tcl")
         self.assertEqual(code, 0)
         self.assertIn("make this directory a project", out)
         self.assertIn("`le init --layout-engine-path <layout_engine checkout>`, then `le add acme --path acme`", out)
         self.assertTrue((self.root / "acme" / "le_extension.toml").is_file())
-        code, _, err = le("new-extension", "acme", "--script")
+        code, _, err = le("new-extension", "acme")
         self.assertEqual(code, 1)
         self.assertIn("already exists", err)
 
@@ -124,7 +147,7 @@ class TestNewExtension(unittest.TestCase):
         (project / "le_project.toml").write_text("")  # only found, not read
         os.chdir(project / ".")
         self.addCleanup(os.chdir, REPO)
-        code, out, _ = le("new-extension", "acme", "--script", "--directory", "ext/acme")
+        code, out, _ = le("new-extension", "acme", "--directory", "ext/acme")
         self.assertEqual(code, 0)
         self.assertIn("`le add acme --path ext/acme`", out)
         self.assertNotIn("le init", out)
@@ -259,7 +282,7 @@ class TestProjectCommands(unittest.TestCase):
 
     def test_makemigration_runs_codegen_against_the_project_source(self):
         compiled = self.root / "comp"
-        authoring.new_extension("comp", compiled, False, None, None)
+        authoring.new_extension("comp", compiled, "full", None, None)
         self.assertEqual(le("add", "comp", "--path", str(compiled))[0], 0)
         self.assertEqual(le("install")[0], 0)
         with self.record():
