@@ -1416,7 +1416,7 @@ proc select {args} {
         foreach token [_token_list $arg] {
             set status [select_cmd $token]
             if {$status == 2} {
-                error "select: unrecognized token \"$token\" (expected a shape:/wire:/row:/placement:/region: token, or an extension object's drawn in the layout)"
+                error "select: unrecognized token \"$token\" (expected a shape:/wire:/route:/physical_port:/row:/placement:/region: token, or an extension object's drawn in the layout)"
             } elseif {$status != 0} {
                 error "select: failed to select \"$token\": [last_error_cmd]"
             }
@@ -1426,9 +1426,9 @@ proc select {args} {
 }
 register_command_help select \
     "select <tokens> \[-help\] - Adds the given objects to the current selection" \
-    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object." \
+    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object." \
     {
-        {<tokens> {type token... required 1 description {One or more shape:/wire:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
+        {<tokens> {type token... required 1 description {One or more shape:/wire:/route:/physical_port:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

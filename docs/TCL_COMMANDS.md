@@ -3084,11 +3084,11 @@ Opens the design <name> as the current view - its abstract (the default) or its 
 
 `select <tokens> [-help]`
 
-Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object.
+Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `<tokens>` | `token...` | yes | One or more shape:/wire:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1]) |
+| `<tokens>` | `token...` | yes | One or more shape:/wire:/route:/physical_port:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1]) |
 
 ### set_hierarchy_depth
 
