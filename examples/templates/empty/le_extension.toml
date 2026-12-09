@@ -1,0 +1,14 @@
+# The empty template: a compiled extension that does nothing yet. CI builds
+# and tests it; `le new-extension` copies it (renamed, without this comment).
+[extension]
+name = "blank_ext"
+version = "0.1.0"
+prefix = "Blank"
+description = "Template extension that does nothing yet"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[contents]
+cmake = "le_extension.cmake"

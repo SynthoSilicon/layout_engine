@@ -52,7 +52,7 @@ jobs:
           python3 -m pip install --no-cache-dir --break-system-packages ./codegen &&
           cmake -S . -B /build/clang -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
-          -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/hello_script"
+          -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/tcl"
           -DLE_TEST_READLINE_DIRS=/opt/readline-8.3-unpatched/lib &&
           cmake --build /build/clang -j "$BUILD_JOBS" &&
           ctest --test-dir /build/clang --output-on-failure'
@@ -87,7 +87,7 @@ jobs:
             echo "le=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # `le` builds a real project (Layout Engine plus both example extensions)
+  # `le` builds a real project (Layout Engine, hello_ext and two templates)
   # from this checkout and runs it - tools/le/tests/integration_test.py.
   # codegen's packages aren't installed: `le` provides them itself.
   le-integration:

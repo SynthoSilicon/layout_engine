@@ -56,7 +56,7 @@ Writing extensions:
 
 | Command | What it does |
 |---|---|
-| `le new-extension <name> [--script] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from `hello_ext` (compiled) or `hello_script` (`--script`), renamed throughout, at schema 0.1.0 with no history. Needs no project. |
+| `le new-extension <name> [--template empty\|full\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `tcl` is Tcl procs only. Needs no project. |
 | `le test [name...]` | Builds and runs the named extensions' tests (all if none) in the project build; on a release bundle, runs their `tcl_tests` through its `le_shell`. |
 | `le makemigration <name> --name <slug> [--non-interactive]` | Drafts a path extension's next schema migration with codegen, against the project's Layout Engine source. Bump `VERSION` in `schema_ext.py` first; it doesn't rebuild, since the new version doesn't build until its migration exists. |
 

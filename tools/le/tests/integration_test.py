@@ -1,15 +1,15 @@
 """
 End to end: `le` builds a real project from this checkout - hello_ext from a
-local path, hello_script from a signed tag on a fake GitHub, my_ext from `le
-new-extension`, as a superbuild embedding Layout Engine with add_subdirectory
+local path, script_ext (the tcl template) from a signed tag on a fake GitHub,
+my_ext from `le new-extension --template full`, as a superbuild embedding Layout Engine with add_subdirectory
 (the route users write by hand too) - runs their commands through `le shell`, then edits the path
 extension and checks `le shell` rebuilds, and that a missing return in it
 fails the build. `le bundle` copies each project
 into a directory that runs on its own after being moved. `le test` runs my_ext's and
-hello_script's tests, and `le check` reads a file of my_ext's objects before
+script_ext's tests, and `le check` reads a file of my_ext's objects before
 and after a schema change drafted by `le makemigration`. Then a script-only
 project gets a signed release bundle (this build reconfigured with no
-extensions, signed with a test key), runs hello_script and its test with no
+extensions, signed with a test key), runs script_ext and its test with no
 compiler or cmake on PATH, and `le check` finds hello_ext missing. Slow (it builds Layout Engine), so it's a ctest
 only when LE_TEST_PACKAGE_MANAGER is ON. A second project of another build
 type then configures from the shared dependency sources without downloading
@@ -83,13 +83,13 @@ def main() -> int:
         root = github.root
         key = helpers.make_key(root, "acme")
 
-        # hello_script, published as acme/hello_script with a signed tag.
-        work = root / "work" / "hello_script"
-        shutil.copytree(source / "examples" / "extensions" / "hello_script", work)
+        # The tcl template, published as acme/script_ext with a signed tag.
+        work = root / "work" / "script_ext"
+        shutil.copytree(source / "examples" / "templates" / "tcl", work)
         helpers.run("git", "init", "-q", cwd=work)
-        helpers.git_commit_all(work, "hello_script 0.1.0")
+        helpers.git_commit_all(work, "script_ext 0.1.0")
         helpers.git_tag(work, "v0.1.0", key)
-        github.publish(work, "acme/hello_script")
+        github.publish(work, "acme/script_ext")
 
         # hello_ext as a local path copy we can edit.
         hello_ext = root / "hello_ext"
@@ -98,9 +98,9 @@ def main() -> int:
         project = root / "project"
         le(root, "init", str(project), "--layout-engine-path", str(source))
         le(project, "trust", "acme", "@" + str(key) + ".pub")
-        le(project, "add", "hello_script", "--github", "acme/hello_script", "--tag", "v0.1.0", "--publisher", "acme")
+        le(project, "add", "script_ext", "--github", "acme/script_ext", "--tag", "v0.1.0", "--publisher", "acme")
         my_ext = root / "my_ext"
-        le(root, "new-extension", "my_ext", "--directory", str(my_ext))
+        le(root, "new-extension", "my_ext", "--template", "full", "--directory", str(my_ext))
         le(project, "add", "my_ext", "--path", str(my_ext))
         le(project, "add", "hello_ext", "--path", str(hello_ext))
         if USE_TOOLCHAIN:
@@ -110,7 +110,7 @@ def main() -> int:
 
         script = project / "check.tcl"
         script.write_text(
-            'if {[hello_script_greet world] ne "Hello, world!"} { error "hello_script_greet" }\n'
+            'if {[script_ext_greet world] ne "Hello, world!"} { error "script_ext_greet" }\n'
             "hello_add_library world\n"
             'if {[hello_library_count] != 1} { error "hello_library_count" }\n'
             "puts [hello_ext_info]\n"
@@ -154,7 +154,7 @@ def main() -> int:
             raise SystemExit(f"le doctor should check what this project's build needs:\n{out}")
 
         listing = le(project, "list")
-        for expected in ("hello_ext 0.1.0", "hello_script 0.1.0", "github:acme/hello_script@", "signed SHA256:"):
+        for expected in ("hello_ext 0.1.0", "script_ext 0.1.0", "github:acme/script_ext@", "signed SHA256:"):
             if expected not in listing:
                 raise SystemExit(f"le list is missing {expected!r}:\n{listing}")
 
@@ -188,31 +188,34 @@ def shares_sources_only(source: Path, root: Path, first_build: Path) -> None:
         raise SystemExit(f"the second project downloaded {downloaded} instead of using the shared sources")
 
 
-AUTHOR_FIELD = '                Field(name="author", description="Who wrote the note", type="str", is_optional=True, example="Ada"),\n'
+AUTHOR_FIELD = '                Field(name="author", description="Who placed the marker", type="str", is_optional=True, example="Ada"),\n'
 
 
 def authoring(project: Path, my_ext: Path) -> None:
     """The authoring loop on the new extension: test, write a file, change the schema, check the file."""
-    out = le(project, "test", "my_ext", "hello_script")
-    for expected in ("my_ext.MyExtExt.", "my_ext.my_ext_test", "hello_script.hello_script_test", "100% tests passed"):
+    out = le(project, "test", "my_ext", "script_ext")
+    for expected in ("my_ext.MyExtExt.", "my_ext.my_ext_test", "script_ext.script_ext_test", "100% tests passed"):
         if expected not in out:
             raise SystemExit(f"le test output is missing {expected!r}:\n{out}")
 
-    led = project / "notes.led"
+    led = project / "markers.led"
     script = project / "write.tcl"
-    script.write_text(f"create_my_ext_note -library [create_library -name lib1] -body hi\nwrite_db {{{led}}}\n")
+    script.write_text(
+        "create_design -library [create_library -name lib1] -name top\n"
+        f"create_my_ext_marker -layout [create_layout -design design:top] -name m1\nwrite_db {{{led}}}\n"
+    )
     le(project, "shell", str(script))
     out = le(project, "check", str(led))
     if not has_line(out, "my_ext", "matches"):
         raise SystemExit(f"le check should say my_ext matches:\n{out}")
 
-    # A new optional field on MyExtNote: a schema change needing a migration.
+    # A new optional field on MyExtMarker: a schema change needing a migration.
     schema = my_ext / "schema_ext.py"
     text = schema.read_text().replace('VERSION = "0.1.0"', 'VERSION = "0.2.0"')
-    fields = text.index("            fields=[\n", text.index('name="MyExtNote"')) + len("            fields=[\n")
+    fields = text.index("            fields=[\n", text.index('name="MyExtMarker"')) + len("            fields=[\n")
     schema.write_text(text[:fields] + AUTHOR_FIELD + text[fields:])
-    le(project, "makemigration", "my_ext", "--name", "note_author", "--non-interactive")
-    if len(list((my_ext / "migrations").glob("*_note_author.py"))) != 1:
+    le(project, "makemigration", "my_ext", "--name", "marker_author", "--non-interactive")
+    if len(list((my_ext / "migrations").glob("*_marker_author.py"))) != 1:
         raise SystemExit(f"le makemigration wrote no migration: {sorted((my_ext / 'migrations').glob('*'))}")
     out = le(project, "check", str(led))  # rebuilds with the new schema first
     if not has_line(out, "my_ext", "will", "migrate"):
@@ -242,9 +245,9 @@ def release_project(source: Path, github: helpers.FakeGithub, build_dir: Path, a
     if f'version = ">={major}.{minor}, <{major}.{int(minor) + 1}"' not in text:
         raise SystemExit(f"le init didn't default to this version's range:\n{text}")
     le(project, "trust", "acme", "@" + str(acme_key) + ".pub", path=str(tools))
-    le(project, "add", "hello_script", "--github", "acme/hello_script", "--version", ">=0.1", "--publisher", "acme", path=str(tools))
+    le(project, "add", "script_ext", "--github", "acme/script_ext", "--version", ">=0.1", "--publisher", "acme", path=str(tools))
     script = project / "check.tcl"
-    script.write_text('puts [hello_script_greet release]\n')
+    script.write_text('puts [script_ext_greet release]\n')
     out = le(project, "shell", str(script), path=str(tools))
     if "Hello, release!" not in out:
         raise SystemExit(f"unexpected le shell output from the release:\n{out}")

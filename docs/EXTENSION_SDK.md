@@ -16,7 +16,7 @@ into it. The `le` tool builds, tests, runs and bundles it (below).
 | Contains | Tcl procs, data files | C++ (and usually Tcl too) |
 | Needs a compiler | no | yes: Layout Engine is rebuilt with it |
 | Manifest `[contents]` | `tcl_procs`, `resources`, `tcl_tests` | adds `cmake` |
-| Example | `examples/extensions/hello_script` | `examples/extensions/hello_ext` |
+| Template | `le new-extension --template tcl` | `le new-extension` (`--template empty`), or `--template full` |
 
 A compiled extension is compiled into `le_shell` and the `le_tcl` module.
 There's no binary plugin interface, because extensions are built from source
@@ -80,11 +80,21 @@ Reference for every command and file: `tools/le/README.md`.
 
 ## Writing one: quick start
 
-1. Create it: `le new-extension my_ext --directory ext/my_ext` copies `hello_ext` (or, with `--script`,
-   `hello_script`), renamed: the name, the prefix (`--prefix`, default
+1. Create it: `le new-extension my_ext --directory ext/my_ext` copies a
+   template, renamed: the name, the prefix (`--prefix`, default
    `MyExt`) and every class, purpose, function and Tcl command derived
-   from them. It starts at schema `0.1.0` with no history. The directory
-   name doesn't matter; the manifest's `name` does.
+   from them. `--template` picks it:
+   - `empty` (the default): a compiled extension that registers itself and
+     has one test, for when you know what you want.
+   - `full`: one of everything an extension can have, with comments
+     explaining each: a database class drawn in the Layout view, edits as
+     undo steps, Tcl commands, a GUI window, menu item, toolbar button and
+     shortcut, settings, an overlay, a mutation listener, a resource, and
+     C++ and Tcl tests. Start here to learn, and delete what you don't need.
+   - `tcl`: Tcl procs only, needing no compiler.
+
+   It starts at schema `0.1.0` with no history. The directory name doesn't
+   matter; the manifest's `name` does.
 2. Add it to the project, run its tests and try it: `le add my_ext --path
    ext/my_ext`, `le test my_ext`, `le shell`. Edit, then `le test` or
    `le shell` again: they rebuild what changed.
@@ -232,17 +242,13 @@ return database types (`le::LayoutId`, `<Type>Data`, lengths in dbu) and
 return `std::expected`, whose error is a message:
 
 ```cpp
-bool add_marker(le::ext::ExtensionContext &ctx, const std::string &name)
+std::expected<le::MyExtMarkerId, std::string> add_marker(le::ext::ExtensionContext &ctx, const std::string &name)
 {
     le::ext::WriteView view = ctx.write("my_ext_add_marker " + name);
     const auto marker = view.create_my_ext_marker({.layout = view.current_layout(), .name = name});
     if (!marker)
-    {
-        view.fail();
-        spdlog::error("my_ext_add_marker: {}", marker.error());
-        return false;
-    }
-    return true;
+        view.fail(); // rolls back the view's edits when it ends
+    return marker;
 }
 ```
 
@@ -408,7 +414,7 @@ Your code runs on three threads: overlays on the render thread, GUI
 callbacks on the GUI thread, and Tcl commands, settings and mutation
 listeners on the console thread. The session lock doesn't cover your state
 (GUI callbacks don't take it), so state more than one of them uses goes
-through `with_data<T>()` everywhere, as `hello_ext`'s `State` does:
+through `with_data<T>()` everywhere, as the full template's `State` does:
 
 ```cpp
 ctx.with_data<State>([](State &state) { state.show_origin = !state.show_origin; });
@@ -602,7 +608,7 @@ def extend(schema):
   file holding none of your objects doesn't mention you, so it opens
   anywhere.
 - **Golden files:** keep a `.led` file per schema version and load them
-  all in your tests (old ones go through your migrations), as `hello_ext`'s `EverySchemaVersionsGoldenFileStillLoads`
+  all in your tests (old ones go through your migrations), as the full template's `EverySchemaVersionsGoldenFileStillLoads`
   does, so a later change that breaks old files fails your CI.
 
 ## Drawing on the design view: `<le/extension_overlay.hpp>`
@@ -850,7 +856,7 @@ none named).
 - **C++:** `TESTS` sources build into `<name>_tests`, each test reported as
   `<name>.<Suite>.<Test>`. They link every extension, so
   `le::ext::register_all()` works in them.
-  Make sessions with `le::Session`, as `hello_ext`'s tests do.
+  Make sessions with `le::Session`, as the templates' tests do.
 - **Generated:** an extension with database classes also gets
   `<name>_generated_tests`, built from the fields' examples:
   `<name>.GeneratedEditOps.<Class>_CreateDeleteUndoRedo` and one
@@ -864,9 +870,9 @@ none named).
       error "expected no things, got [my_ext_thing_count]"
   }
   ```
-- **Golden files:** a new extension has none, so its golden test skips
-  until you write the first (see `hello_ext`'s
-  `DISABLED_WriteGoldenFileForThisSchemaVersion`).
+- **Golden files:** an extension made from the full template has none, so
+  its golden test skips until you write the first with
+  `DISABLED_WriteGoldenFileForThisSchemaVersion`.
 
 ## What's public
 

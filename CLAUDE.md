@@ -283,9 +283,12 @@ fails on a temp path that isn't unique to its process.
   (`Migration(extension=, depends_on_core=)`, drafted with
   `--target makemigration --migrate-extension <name>`) may only change its
   own classes and merge into one generated table, each right after the
-  core migration it depends on. `examples/extensions/`
-  holds the compiled (`hello_ext`) and script (`hello_script`) examples
-  CI builds. `docs/EXTENSION_SDK.md` is the authors' reference and the
+  core migration it depends on. `examples/extensions/hello_ext` is the
+  SDK's regression bed (every feature, its schema history, migrations and
+  golden files); `examples/templates/` holds `le new-extension`'s templates
+  (`empty`, `full` with every feature explained, `tcl`), each a real
+  extension with placeholder names (`blank_ext`, `demo_ext`,
+  `script_ext`). CI builds and tests all four. `docs/EXTENSION_SDK.md` is the authors' reference and the
   API changelog - update it with any change to the SDK.
 - `tools/le/` — `le`, the package manager (stdlib-only Python 3.11+,
   `tools/le/bin/le`): a project's `le_project.toml`/`le_project.lock`,
@@ -298,8 +301,9 @@ fails on a temp path that isn't unique to its process.
   made by a pinned pixi and shared per lock. Signatures are checked with
   `ssh-keygen -Y` (OpenSSH 8.1+): the host's, else conda-forge's OpenSSH
   that `openssh.py` makes the same way. Authoring (`authoring.py`):
-  `new-extension` copies `hello_ext`/`hello_script` renamed (so both
-  examples are its templates), `test`, `makemigration`, and `check`
+  `new-extension --template empty|full|tcl` copies one of
+  `examples/templates/`, renaming every identifier derived from the
+  template's name and prefix, `test`, `makemigration`, and `check`
   (parses `db_info` from the project's `le_shell`). Reuses
   `codegen/codegen/extension_manifest.py`. `-DLE_BUILD_LE_BINARY=ON`
   freezes it with PyInstaller into the bundle (the release build does).

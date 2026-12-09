@@ -1,0 +1,39 @@
+{
+  "version": "0.1.0",
+  "fingerprint": "6eb4ee469f42dd1e",
+  "descriptor": {
+    "format": 1,
+    "name": "demo_ext",
+    "namespace": "le",
+    "version": "0.1.0",
+    "classes": [
+      {
+        "name": "DemoMarker",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "layout",
+            "kind": "parent",
+            "type": "Layout",
+            "parent_field": "demo_markers"
+          },
+          {
+            "name": "name",
+            "kind": "scalar",
+            "type": "str",
+            "index": true,
+            "unique_per_parent": true
+          },
+          {
+            "name": "shapes",
+            "kind": "child",
+            "type": "Shape",
+            "list": true,
+            "owner": true
+          }
+        ]
+      }
+    ]
+  },
+  "core_version": "0.56.0"
+}
