@@ -116,6 +116,27 @@ TEST(SchematicLayoutLinker, CreatesADefaultPlacementForAnInstanceWithNoneAtTopLe
     EXPECT_EQ(*data->orientation, Orientation::N);
 }
 
+TEST(SchematicLayoutLinker, AnEscapedDefNameCountsAsItsInstancesPlacement)
+{
+    // DEF spells Verilog's \blk[0] as blk\[0\]: link must match it to the
+    // instance and not create a second, default Placement beside it.
+    Root root;
+    const LibraryId library = root.create_library(LibraryData{.name = "lib"});
+    const DesignId leaf = root.create_design(DesignData{.library = library, .name = "LEAF"});
+    const DesignId top = root.create_design(DesignData{.library = library, .name = "TOP"});
+    const SchematicId schematic = root.create_schematic(SchematicData{.design = top});
+    const InstanceId instance = root.create_instance(InstanceData{.schematic = schematic, .name = "blk[0]", .reference_design = leaf});
+    const LayoutId layout = root.create_layout(LayoutData{.design = top});
+    const PlacementId placement = root.create_placement(PlacementData{
+        .layout = layout, .name = "blk\\[0\\]", .reference_design = leaf, .placement_status = PlacementStatus::PLACED});
+
+    const PhysicalLinkResult result = link_physical(root);
+    EXPECT_EQ(result.placements_linked, 1u);
+    EXPECT_EQ(result.default_placements_created, 0u);
+    EXPECT_EQ(root.get_layout_placements(layout).size(), 1u);
+    EXPECT_EQ(root.get_placement(placement)->instance, instance);
+}
+
 TEST(SchematicLayoutLinker, GenuinelyResolvedRowsAreNeverReprocessedOnARepeatedCall)
 {
     // A permanent resolution (Placement.instance/Route.net/

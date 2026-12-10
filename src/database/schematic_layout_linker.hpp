@@ -114,12 +114,16 @@ namespace le
         /// `link` re-run, or a DEF placing the same instance, lines up by
         /// name. Keyed by path, not Instance: a module instantiated twice
         /// has one Instance per child but a path (and Placement) per
-        /// instantiation. `ancestors` holds the Schematics on the path down
-        /// to `schematic`: an Instance reaching one of them again (a
-        /// recursive hierarchy, from a crafted file or a raw edit) is
-        /// reported and not descended into.
+        /// instantiation. `placed` holds the canonical_path of every
+        /// Placement in the layout, so a DEF name spelled with escapes
+        /// (`blk\[0\]`) counts as the instance's (`blk[0]`). `ancestors`
+        /// holds the Schematics on the path down to `schematic`: an
+        /// Instance reaching one of them again (a recursive hierarchy,
+        /// from a crafted file or a raw edit) is reported and not
+        /// descended into.
         inline void create_default_placements(Root &root, LayoutId layout_id, SchematicId schematic,
                                                 const std::string &path_prefix, PhysicalLinkResult &result,
+                                                std::unordered_set<std::string> &placed,
                                                 std::unordered_set<SchematicId> &ancestors)
         {
             ancestors.insert(schematic);
@@ -132,7 +136,7 @@ namespace le
                 const std::string segment = hierarchy::escape_segment(inst->name);
                 const std::string full_path = path_prefix.empty() ? segment : path_prefix + "/" + segment;
 
-                if (!root.get_placement_by_name(layout_id, full_path).valid())
+                if (placed.insert(full_path).second)
                 {
                     root.create_placement(PlacementData{
                         .layout = layout_id,
@@ -157,7 +161,7 @@ namespace le
                     result.messages.push_back("ERROR: " + msg);
                     continue;
                 }
-                create_default_placements(root, layout_id, child, full_path, result, ancestors);
+                create_default_placements(root, layout_id, child, full_path, result, placed, ancestors);
             }
             ancestors.erase(schematic);
         }
@@ -312,8 +316,12 @@ namespace le
                     return; // no Schematic for this Layout's own Design at all - nothing to link against
 
                 physical_link_detail::link_placements(root, layout_id, top_schematic, result);
+                std::unordered_set<std::string> placed;
+                for (const PlacementId placement_id : root.get_layout_placements(layout_id))
+                    if (const PlacementData *placement = root.get_placement(placement_id))
+                        placed.insert(hierarchy::canonical_path(placement->name));
                 std::unordered_set<SchematicId> ancestors;
-                physical_link_detail::create_default_placements(root, layout_id, top_schematic, "", result, ancestors);
+                physical_link_detail::create_default_placements(root, layout_id, top_schematic, "", result, placed, ancestors);
                 physical_link_detail::link_routes_and_physical_ports(root, layout_id, top_schematic, result);
                 physical_link_detail::fill_uses(root, layout_id, result);
             });

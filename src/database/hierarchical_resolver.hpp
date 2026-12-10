@@ -139,6 +139,22 @@ namespace le::hierarchy
         return out;
     }
 
+    /// @brief `path` spelled the way create_default_placements names a
+    /// Placement: its segments (split_path, so DEF's per-character
+    /// escaping such as `blk\[0\]` is undone) joined by "/", each
+    /// escape_segment'ed. Two spellings of one path give the same text.
+    inline std::string canonical_path(std::string_view path)
+    {
+        std::string out;
+        for (const std::string &segment : split_path(path))
+        {
+            if (!out.empty())
+                out.push_back('/');
+            out += escape_segment(segment);
+        }
+        return out;
+    }
+
     inline bool is_recursive_segment(std::string_view segment) { return segment == "**"; }
 
     inline bool is_glob_segment(std::string_view segment)
