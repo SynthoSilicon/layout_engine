@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from le import authoring, build, cli, doctor, install as installer, project as projectfile, toolchain as toolchains
+from le import agents, authoring, build, cli, doctor, install as installer, project as projectfile, toolchain as toolchains
 from codegen import extension_manifest
 from tests import helpers
 
@@ -38,7 +38,7 @@ class TestNewExtension(unittest.TestCase):
 
     def leftovers(self, written: dict) -> list:
         """Template words left in a scaffold's paths or text."""
-        pattern = re.compile("demo|blank|script_?ext|hello", re.I)
+        pattern = re.compile("demo|blank|script_?ext|hello|xyz", re.I)
         return sorted({m.group(0) for text in [*written, *written.values()] for m in pattern.finditer(text) if m.group(0) != "Hello"})
 
     def test_empty_is_the_default_and_a_bare_compiled_extension(self):
@@ -51,7 +51,8 @@ class TestNewExtension(unittest.TestCase):
         self.assertEqual(manifest.description, "acme_router: a Layout Engine extension")
         self.assertTrue(manifest.compiled)
         written = files(directory)
-        self.assertEqual(sorted(written), ["le_extension.cmake", "le_extension.toml", "src/acme_router.cpp", "tests/acme_router_test.cpp"])
+        self.assertEqual(sorted(written), ["AGENTS.md", "CLAUDE.md", "le_extension.cmake", "le_extension.toml", "src/acme_router.cpp",
+                                           "tests/acme_router_test.cpp"])
         self.assertFalse(written["le_extension.toml"].startswith("#"), "the template's header comment is dropped")
         self.assertIn("void le_ext_acme_router_register(", written["src/acme_router.cpp"])
         self.assertEqual(self.leftovers(written), [])
@@ -100,7 +101,7 @@ class TestNewExtension(unittest.TestCase):
         self.assertEqual(manifest.description, "Design checks")
         self.assertFalse(manifest.compiled)
         written = files(directory)
-        self.assertEqual(sorted(written), ["le_extension.toml", "tcl/my_checks.tcl", "tests/my_checks_test.tcl"])
+        self.assertEqual(sorted(written), ["AGENTS.md", "CLAUDE.md", "le_extension.toml", "tcl/my_checks.tcl", "tests/my_checks_test.tcl"])
         self.assertIn("proc my_checks_greet", written["tcl/my_checks.tcl"])
         self.assertIn('"Hello, $name!"', written["tcl/my_checks.tcl"], "plain words aren't identifiers")
         self.assertEqual(self.leftovers(written), [])
@@ -156,6 +157,105 @@ class TestNewExtension(unittest.TestCase):
         from codegen.schema import to_snake_case
         for name in ("Acme", "AcmeRouter", "ABC", "My2Ext"):
             self.assertEqual(authoring.to_snake_case(name), to_snake_case(name))
+
+
+class TestAgents(unittest.TestCase):
+    """AGENTS.md and CLAUDE.md: written by new-extension and `le agents`, kept current by `le install`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.version = installer.own_layout_engine_version()
+        self.guide = (REPO / "examples" / "templates" / "AGENTS.md.in").read_text()
+
+    def test_every_template_gets_the_same_complete_guide(self):
+        written = {}
+        for template in authoring.TEMPLATES:
+            directory = authoring.new_extension("acme_router", self.root / template, template, "Acme", None)
+            written[template] = ((directory / "AGENTS.md").read_text(), (directory / "CLAUDE.md").read_text())
+        self.assertEqual(len(set(written.values())), 1, "the guide doesn't depend on the template")
+        text, claude = written["empty"]
+        self.assertIn(f"<!-- le:sdk {self.version} begin -->", text)
+        self.assertEqual(agents.section_version(self.root / "empty"), self.version)
+        self.assertIn("@AGENTS.md", claude)
+        self.assertIn(f"/blob/v{self.version}/docs/EXTENSION_SDK.md", text)
+        self.assertIn("`le test acme_router`", text)
+        self.assertIn("le_ext_acme_router_register", text)
+        self.assertIn("`AcmeMarker`, `ACME_MARKER`, `acmeMarker`", text)
+        self.assertIn("starts with its snake_case form (`acme_...`)", text)
+        self.assertNotIn("@LE_VERSION@", text)
+        self.assertIsNone(re.search("xyz", text + claude, re.I))
+
+    def test_the_guide_covers_every_sdk_feature(self):
+        """Whatever an extension can register or declare, the guide names, so a new SDK feature can't be left out of it."""
+        headers = "".join(p.read_text() for p in (REPO / "src" / "extension" / "le").glob("*.hpp"))
+        registrations = set(re.findall(r"\bvoid (add_\w+)\(", headers))
+        self.assertGreaterEqual(registrations, {"add_overlay", "add_mutation_listener", "add_settings", "add_window"})
+        cmake = (REPO / "cmake" / "le_extensions.cmake").read_text()
+        options, one, many = re.search(r'cmake_parse_arguments\(PARSE_ARGV 1 ARG "([^"]*)" "([^"]*)" "([^"]*)"\)', cmake).groups()
+        keywords = {k for k in ";".join((options, one, many)).split(";") if k}
+        manifest = (REPO / "codegen" / "codegen" / "extension_manifest.py").read_text()
+        contents = set(re.findall(r'"(\w+)"', re.search(r"unknown = set\(contents\) - \{([^}]*)\}", manifest).group(1)))
+        self.assertIn("tcl_procs", contents)
+        for name in sorted(registrations | keywords | contents):
+            with self.subTest(name=name):
+                self.assertIn(name, self.guide)
+
+    def test_the_guide_has_one_marked_section(self):
+        self.assertEqual(self.guide.count("<!-- le:sdk begin -->"), 1)
+        self.assertEqual(self.guide.count("<!-- le:sdk end -->"), 1)
+        self.assertIn("@LE_VERSION@", self.guide)
+
+    def extension(self, name="acme_router", prefix="Acme") -> Path:
+        return helpers.write_script_extension(self.root / name, name, prefix)
+
+    def test_le_agents_writes_both_files_into_an_extension_without_them(self):
+        directory = self.extension()
+        code, out, err = le("agents", str(directory))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"wrote AGENTS.md and CLAUDE.md for Layout Engine {self.version}", out)
+        self.assertEqual(agents.section_version(directory), self.version)
+        self.assertIn("@AGENTS.md", (directory / "CLAUDE.md").read_text())
+
+    def test_le_agents_updates_only_the_sdk_section(self):
+        directory = self.extension()
+        self.assertEqual(le("agents", str(directory))[0], 0)
+        current = (directory / "AGENTS.md").read_text()
+        code, out, _ = le("agents", str(directory))
+        self.assertIn("is current", out)
+        self.assertEqual((directory / "AGENTS.md").read_text(), current)
+
+        own_notes = "\nRoutes here are Manhattan only.\n"
+        stale = current.replace(f"le:sdk {self.version} begin", "le:sdk 0.0.1 begin").replace("Run it after every change", "STALE")
+        (directory / "AGENTS.md").write_text("# My heading\n" + stale + own_notes)
+        (directory / "CLAUDE.md").write_text("my own CLAUDE.md\n")
+        code, out, _ = le("agents", str(directory))
+        self.assertEqual(code, 0)
+        self.assertIn(f"updated AGENTS.md's SDK guide for Layout Engine {self.version}", out)
+        self.assertEqual((directory / "AGENTS.md").read_text(), "# My heading\n" + current + own_notes)
+        self.assertEqual((directory / "CLAUDE.md").read_text(), "my own CLAUDE.md\n", "an existing CLAUDE.md is the author's")
+
+    def test_le_agents_leaves_a_file_without_an_intact_section_alone(self):
+        directory = self.extension()
+        for text in ("# Notes only\n", "<!-- le:sdk 0.1.0 begin -->\nno end\n",
+                     "<!-- le:sdk 0.1.0 begin -->\n<!-- le:sdk end -->\n<!-- le:sdk 0.1.0 begin -->\n<!-- le:sdk end -->\n"):
+            with self.subTest(text=text):
+                (directory / "AGENTS.md").write_text(text)
+                code, _, err = le("agents", str(directory))
+                self.assertEqual(code, 1)
+                self.assertIn("no intact le:sdk section", err)
+                self.assertEqual((directory / "AGENTS.md").read_text(), text)
+
+    def test_le_agents_needs_an_extension(self):
+        code, _, err = le("agents", str(self.root))
+        self.assertEqual(code, 1)
+        self.assertIn("le_extension.toml", err)
+
+    def test_renaming_keeps_name_and_prefix_apart(self):
+        rename = agents.renamer(agents.PLACEHOLDER_NAME, agents.PLACEHOLDER_PREFIX, "acme_router", "Acme")
+        self.assertEqual(rename("le_ext_xyz_ext_register xyz_marker XyzMarker XYZ_MARKER xyzMarker"),
+                         "le_ext_acme_router_register acme_marker AcmeMarker ACME_MARKER acmeMarker")
 
 
 DB_INFO = """file: /x.led

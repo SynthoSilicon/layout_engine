@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from le import build, doctor, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
+from le import agents, build, doctor, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
 
 _FROZEN = getattr(sys, "frozen", False)  # running as the PyInstaller binary
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -238,6 +238,7 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
         ],
     )
     lockfile.save(project.root, new)
+    _refresh_agents(project, fetched, ordered, bundle_dir if use_release else le_fetched.directory, version)
 
     if use_release:
         print(f"le: using the Layout Engine {version} release - nothing to compile", flush=True)
@@ -262,6 +263,25 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
         command = [str(bundle / "le_shell")]
     _write_stamp(state, project, new, command)
     return Path(command[0])
+
+
+def _refresh_agents(project: projectfile.Project, fetched: Dict[str, Fetched], manifests: List[extension_manifest.Manifest],
+                    layout_engine: Path, version: str) -> None:
+    """Keeps each path extension's AGENTS.md SDK guide at the project's Layout Engine version. A GitHub
+    extension is a fetched copy, its AGENTS.md its author's to update; a Layout Engine older than the
+    guide has none to write."""
+    sources = agents.sources_dir(layout_engine)
+    if sources is None:
+        return
+    for manifest in manifests:
+        if project.extensions[manifest.name].path is None:
+            continue
+        result = agents.refresh(fetched[manifest.name].directory, sources, manifest.name, manifest.prefix, version, create=False)
+        if result == agents.UPDATED:
+            print(f"le: {manifest.name}: updated AGENTS.md's SDK guide for Layout Engine {version}", flush=True)
+        elif result == agents.UNMARKED:
+            print(f"le: warning: {manifest.name}: AGENTS.md has no intact le:sdk section, so its SDK guide isn't updated - "
+                  "put the guide back between one `<!-- le:sdk begin -->` and `<!-- le:sdk end -->` line", file=sys.stderr, flush=True)
 
 
 def passed_over_checkouts(root: Path, path: Path) -> List[Tuple[Path, str]]:

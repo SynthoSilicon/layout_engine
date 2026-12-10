@@ -1109,6 +1109,9 @@ if(SWIG_FOUND AND TCL_FOUND)
         ${LE_GENERATED_DIR}/tcl/le_tcl_procs_generated.tcl
         DESTINATION . COMPONENT bundle)
     install(DIRECTORY ${LE_FONT_DIR}/ DESTINATION fonts COMPONENT bundle)
+    # The AI-agent guide for extensions, which `le install` keeps current in
+    # a project's path extensions when it uses this bundle.
+    install(FILES examples/templates/AGENTS.md.in examples/templates/CLAUDE.md.in DESTINATION templates COMPONENT bundle)
     if(TARGET tbb)
         install(TARGETS tbb LIBRARY DESTINATION . COMPONENT bundle) # built from source (a TSan tree)
     else()

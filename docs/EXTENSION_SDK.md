@@ -94,7 +94,12 @@ Reference for every command and file: `tools/le/README.md`.
    - `tcl`: Tcl procs only, needing no compiler.
 
    It starts at schema `0.1.0` with no history. The directory name doesn't
-   matter; the manifest's `name` does.
+   matter; the manifest's `name` does. Whatever the template, it also gets
+   `AGENTS.md`: instructions for AI coding agents covering this whole SDK,
+   so an agent can add any feature, with `CLAUDE.md` pointing Claude Code at
+   it. `le install` keeps its SDK section current with the project's Layout
+   Engine; put your own notes after it. `le agents` adds both files to an
+   older extension.
 2. Add it to the project, run its tests and try it: `le add my_ext --path
    ext/my_ext`, `le test my_ext`, `le shell`. Edit, then `le test` or
    `le shell` again: they rebuild what changed.
@@ -105,6 +110,7 @@ Reference for every command and file: `tools/le/README.md`.
 my_ext/
   le_extension.toml          manifest (required)
   le_extension.cmake         build details (compiled extensions only)
+  AGENTS.md, CLAUDE.md       instructions for AI coding agents
   include/my_ext/...         public headers
   src/...                    core C++: no Tcl or GUI dependency
   tcl/my_ext.i               SWIG declarations of the Tcl commands

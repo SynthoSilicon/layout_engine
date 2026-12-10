@@ -304,7 +304,13 @@ fails on a temp path that isn't unique to its process.
   `new-extension --template empty|full|tcl` copies one of
   `examples/templates/`, renaming every identifier derived from the
   template's name and prefix, `test`, `makemigration`, and `check`
-  (parses `db_info` from the project's `le_shell`). Reuses
+  (parses `db_info` from the project's `le_shell`). Every new extension
+  also gets `AGENTS.md`/`CLAUDE.md` (`agents.py`) from
+  `examples/templates/AGENTS.md.in`/`CLAUDE.md.in` (`.in`, so they aren't
+  this repo's agent instructions), one guide to the whole SDK for every
+  template - keep it current with the SDK; `le install` rewrites its
+  marked SDK section in path extensions for the project's Layout Engine
+  version, and `le agents` writes or refreshes it on demand. Reuses
   `codegen/codegen/extension_manifest.py`. `-DLE_BUILD_LE_BINARY=ON`
   freezes it with PyInstaller into the bundle (the release build does).
   Usage in `tools/le/README.md`; unit tests run under ctest, the

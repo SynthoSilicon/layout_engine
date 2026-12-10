@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-from le import build, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
+from le import agents, build, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
 from codegen import extension_manifest  # on sys.path via le.install
 
 
@@ -43,38 +43,16 @@ def template_dir(template: str) -> Path:
     return installer._REPO_ROOT / "examples" / "templates" / template
 
 
-def to_snake_case(name: str) -> str:
-    """PascalCase to snake_case, as codegen names a class's functions (AcmeRouter -> acme_router)."""
-    return "".join("_" + c.lower() if c.isupper() else c for c in name).lstrip("_")
+def own_agents_sources() -> Path:
+    """The AGENTS.md/CLAUDE.md sources for this `le`'s own Layout Engine version, beside its templates."""
+    return template_dir(DEFAULT_TEMPLATE).parent
+
+
+to_snake_case = agents.to_snake_case
 
 
 def default_prefix(name: str) -> str:
     return "".join(part.capitalize() for part in name.split("_"))
-
-
-def _lower_camel(prefix: str) -> str:
-    return prefix[0].lower() + prefix[1:]
-
-
-def _renamer(template: extension_manifest.Manifest, name: str, prefix: str):
-    """Rewrites the template's identifiers, all derived from its name and
-    prefix, in one pass, so a new name containing the template's words isn't
-    rewritten twice: the name (demo_ext), the prefix (Demo), its UPPER_SNAKE
-    form (DEMO), its lowerCamel form before a capital (demoMarker) and its
-    snake_case form (demo)."""
-    old_snake = to_snake_case(template.prefix)
-    snake = to_snake_case(prefix)
-    words = [
-        (template.name, name),
-        (old_snake.upper(), snake.upper()),
-        (template.prefix, prefix),
-        (_lower_camel(template.prefix), _lower_camel(prefix)),
-        (old_snake, snake),
-    ]
-    # One group per form, tried in order; the lowerCamel form only before a
-    # capital, since for a one-word prefix it's the same text as snake_case.
-    pattern = re.compile("|".join(f"(?P<w{i}>{re.escape(old)}{'(?=[A-Z])' if i == 3 else ''})" for i, (old, _) in enumerate(words)))
-    return lambda text: pattern.sub(lambda m: words[int(m.lastgroup[1:])][1], text)
 
 
 def _manifest_text(text: str, description: str, layout_engine: str) -> str:
@@ -102,7 +80,8 @@ def new_extension(name: str, directory: Path, template: str, prefix: Optional[st
         raise AuthoringError(f"the {template} template isn't at {source}")
     major, minor, _ = installer.own_layout_engine_version().split(".")
     layout_engine = f">={major}.{minor}, <{major}.{int(minor) + 1}"
-    rename = _renamer(extension_manifest.load(source), name, prefix)
+    template = extension_manifest.load(source)
+    rename = agents.renamer(template.name, template.prefix, name, prefix)
 
     for path in sorted(source.rglob("*")):
         relative = path.relative_to(source)
@@ -119,6 +98,7 @@ def new_extension(name: str, directory: Path, template: str, prefix: Optional[st
             text = re.sub(r'kSchemaVersion = ".*";', 'kSchemaVersion = "0.1.0";', text)
         target.write_text(text)
         shutil.copymode(path, target)
+    agents.refresh(directory, own_agents_sources(), name, prefix, installer.own_layout_engine_version(), create=True)
     extension_manifest.load(directory)  # what was written must be a valid extension
     return directory
 

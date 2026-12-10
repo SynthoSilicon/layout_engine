@@ -9,8 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from le import build, cli, doctor, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
+from le import agents, build, cli, doctor, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
 from tests import helpers
+
+REPO = Path(__file__).resolve().parents[3]
 
 
 class Recorder:
@@ -300,6 +302,50 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(self.le("install"), 0, self.last_error)
         self.assertIn(f"le: layout_engine 0.2.0 (schema 0.50.0) from path:{self.layout_engine.resolve()}", self.last_output)
         self.assertNotIn("warning", self.last_error)
+
+    def give_layout_engine_the_agents_guide(self) -> Path:
+        sources = self.layout_engine / "examples" / "templates"
+        sources.mkdir(parents=True)
+        for name in ("AGENTS.md.in", "CLAUDE.md.in"):
+            (sources / name).write_text((REPO / "examples" / "templates" / name).read_text())
+        return sources
+
+    def test_install_keeps_path_extensions_agents_guides_at_the_projects_version(self):
+        sources = self.give_layout_engine_the_agents_guide()
+        local = helpers.write_script_extension(self.root / "local", "local", "Local")
+        agents.refresh(local, sources, "local", "Local", "0.1.0", create=True)
+        with open(local / "AGENTS.md", "a") as f:
+            f.write("Local notes.\n")
+        bare = helpers.write_script_extension(self.root / "bare", "bare", "Bare")
+        self.trust_acme()
+        work = self.root / "work" / "base"  # published with an AGENTS.md of its own
+        work.mkdir(parents=True)
+        helpers.run("git", "init", "-q", cwd=work)
+        agents.refresh(work, sources, "base", "Base", "0.1.0", create=True)
+        self.publish_extension("base", "Base", key=self.acme_key)
+        self.assertEqual(self.le("add", "base", "--github", "acme/base", "--tag", "v1.0.0", "--publisher", "acme"), 0, self.last_error)
+        self.assertEqual(self.le("add", "bare", "--path", str(bare)), 0, self.last_error)
+        self.assertEqual(self.add("local", "--path", str(local)), 0, self.last_error)
+
+        self.assertEqual(agents.section_version(local), "0.2.0")
+        self.assertTrue((local / "AGENTS.md").read_text().endswith("Local notes.\n"))
+        self.assertIn("le: local: updated AGENTS.md's SDK guide for Layout Engine 0.2.0", self.last_output)
+        self.assertEqual(agents.section_version(self.project / ".le" / "src" / "base"), "0.1.0", "a fetched copy is its author's")
+        self.assertFalse((bare / "AGENTS.md").exists(), "install doesn't add one")
+        self.assertEqual(self.le("install"), 0, self.last_error)
+        self.assertNotIn("AGENTS.md", self.last_output, "a current guide isn't rewritten")
+
+        (local / "AGENTS.md").write_text("# Notes only\n")
+        self.assertEqual(self.le("install"), 0, self.last_error)
+        self.assertIn("local: AGENTS.md has no intact le:sdk section", self.last_error)
+        self.assertEqual((local / "AGENTS.md").read_text(), "# Notes only\n")
+
+    def test_a_layout_engine_without_the_guide_leaves_agents_md_alone(self):
+        local = helpers.write_script_extension(self.root / "local", "local", "Local")
+        agents.refresh(local, REPO / "examples" / "templates", "local", "Local", "0.1.0", create=True)
+        self.assertEqual(self.add("local", "--path", str(local)), 0, self.last_error)
+        self.assertEqual(agents.section_version(local), "0.1.0")
+        self.assertNotIn("AGENTS.md", self.last_output + self.last_error)
 
     def test_a_passed_over_checkout_in_the_project_is_warned_about(self):
         # A layout_engine/ directory in the project, but the path points at the sibling checkout.
