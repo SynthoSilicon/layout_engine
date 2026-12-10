@@ -840,6 +840,39 @@ if {[catch {select [list $scratch_row "shape:999999"]} err]} {
     exit 1
 }
 
+# A route: or physical_port: token selects every Shape it owns, so
+# get_selection names those Shapes; one with no geometry is an error.
+deselect_all
+set scratch_route [create_route -layout $scratch_layout -name SCRATCH_ROUTE]
+set scratch_route_shape1 [create_shape -route $scratch_route -layer layer:M1 -rects {{{0 0} {1 1}}}]
+set scratch_route_shape2 [create_shape -route $scratch_route -layer layer:M1 -rects {{{2 0} {3 1}} {{4 0} {5 1}}}]
+select $scratch_route
+check "select route: selects every Shape of the Route" \
+    [lsort [list $scratch_route_shape1 $scratch_route_shape2]] [lsort [get_selection]]
+deselect_all
+set scratch_physical_port [create_physical_port -layout $scratch_layout -name SCRATCH_PIN]
+set scratch_port_segment [create_physical_port_segment -physical_port $scratch_physical_port]
+set scratch_port_shape [create_shape -physical_port_segment $scratch_port_segment -layer layer:M1 -rects {{{0 0} {1 1}}}]
+select $scratch_physical_port
+check "select physical_port: selects every Shape of its segments" $scratch_port_shape [get_selection]
+deselect_all
+set scratch_empty_route [create_route -layout $scratch_layout -name SCRATCH_EMPTY_ROUTE]
+if {[catch {select $scratch_empty_route} err]} {
+    check_true "select of a Route with no geometry says so" [expr {[string first "no geometry" $err] >= 0}]
+} else {
+    puts stderr "FAIL: select accepted a Route with no geometry"
+    exit 1
+}
+if {[catch {select "route:NO_SUCH_ROUTE"} err]} {
+    check_true "select rejects an unresolvable route: token" [expr {[string first "route:NO_SUCH_ROUTE" $err] >= 0}]
+} else {
+    puts stderr "FAIL: select accepted an unresolvable route token"
+    exit 1
+}
+delete_route $scratch_route
+delete_route $scratch_empty_route
+delete_physical_port $scratch_physical_port
+
 deselect_all
 if {[catch {select "not_a_real_token"} err]} {
     check_true "select rejects an unrecognized token with a clear error" \

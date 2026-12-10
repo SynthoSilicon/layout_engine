@@ -713,6 +713,10 @@ int select_cmd(const char *token)
         object = resolve_shape_id(lk, token);
     else if (sv.starts_with("wire:"))
         object = resolve_wire_id(lk, token);
+    else if (sv.starts_with("route:"))
+        object = resolve_route_id(lk, token);
+    else if (sv.starts_with("physical_port:"))
+        object = resolve_physical_port_id(lk, token);
     else if (sv.starts_with("row:"))
         object = resolve_row_id(lk, token);
     else if (sv.starts_with("placement:"))
