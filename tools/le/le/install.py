@@ -40,6 +40,10 @@ else:
 
 LAYOUT_ENGINE_PRINCIPAL = "release@layout-engine"
 STATE_DIR = ".le"
+# How Layout Engine comes (le_project.lock's layout_engine bundle).
+RELEASE = "release"  # a release bundle: script extensions only
+SDK = "sdk"  # a release's prebuilt SDK: compiled extensions without database classes
+SOURCE = "source"  # built from source with the extensions
 
 
 class InstallError(Exception):
@@ -189,27 +193,49 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
             if dependency not in project.extensions:
                 raise InstallError(f"{manifest.name} depends on {dependency}: add it to le_project.toml (`le add {dependency} ...`)")
 
+    # How Layout Engine comes: a release bundle when nothing is compiled; a
+    # release's prebuilt SDK when no compiled extension has database classes
+    # (which would change Layout Engine's own code) and the build uses the
+    # machine's compilers (le's toolchain isn't the SDK's compiler); else
+    # built from source.
     le_source = project.layout_engine
-    use_release = (
-        not any(m.compiled for m in manifests) and le_source.github is not None and le_source.rev is None and not le_source.allow_unsigned
-    )
+    from_release = le_source.github is not None and le_source.rev is None and not le_source.allow_unsigned
+    if not any(m.compiled for m in manifests):
+        kind = RELEASE if from_release else SOURCE
+    elif from_release and not project.toolchain and not any(m.schema is not None for m in manifests):
+        kind = SDK
+    else:
+        kind = SOURCE
     le_locked_old = locked_for("layout_engine")
-    if le_locked_old is not None and old.layout_engine_bundle != ("release" if use_release else "source"):
-        le_locked_old = None  # switching between a release and a source build re-resolves
+    if le_locked_old is not None and old.layout_engine_bundle != kind:
+        le_locked_old = None  # switching between a release, an SDK and a source build re-resolves
     release_sha256 = None
-    if use_release:
+    sdk_dir = None
+    if kind != SOURCE:
         repo_dir, commit, tag, signer = _resolve_github("layout_engine", le_source, layout_engine_allowed_signers(), LAYOUT_ENGINE_PRINCIPAL,
                                                         le_locked_old)
-        bundle_dir, release_sha256 = releases.fetch(le_source.github, tag, layout_engine_allowed_signers(), LAYOUT_ENGINE_PRINCIPAL,
-                                                    old.release_sha256 if le_locked_old is not None else None)
-        version, api = releases.bundle_versions(bundle_dir)
-        le_fetched = Fetched(None, lockfile.LockedSource(source=f"github:{le_source.github}", rev=commit, tag=tag, signer=signer))
-    elif le_source.path is not None:
+        try:
+            fetched_dir, release_sha256 = releases.fetch(le_source.github, tag, layout_engine_allowed_signers(), LAYOUT_ENGINE_PRINCIPAL,
+                                                         old.release_sha256 if le_locked_old is not None else None,
+                                                         releases.SDK if kind == SDK else releases.BUNDLE)
+        except releases.MissingAsset as e:
+            if kind != SDK:
+                raise
+            print(f"le: release {tag} has no prebuilt SDK ({e}) - building Layout Engine from source", flush=True)
+            kind = SOURCE
+        else:
+            if kind == SDK:
+                sdk_dir, bundle_dir = fetched_dir, releases.sdk_bundle(fetched_dir)
+            else:
+                bundle_dir = fetched_dir
+            version, api = releases.bundle_versions(bundle_dir)
+            le_fetched = Fetched(None, lockfile.LockedSource(source=f"github:{le_source.github}", rev=commit, tag=tag, signer=signer))
+    if kind == SOURCE and le_source.path is not None:
         if not le_source.path.is_dir():
             raise InstallError(f"layout_engine: {le_source.path} isn't a directory")
         le_fetched = Fetched(le_source.path, lockfile.LockedSource(source=f"path:{le_source.path}"))
         version, api = build.layout_engine_versions(le_source.path)
-    else:
+    elif kind == SOURCE:
         repo_dir, commit, tag, signer = _resolve_github("layout_engine", le_source, layout_engine_allowed_signers(), LAYOUT_ENGINE_PRINCIPAL,
                                                         le_locked_old)
         sources.export(repo_dir, commit, state / "src" / "layout_engine")
@@ -218,7 +244,7 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
                                                    unsigned=le_source.allow_unsigned))
         version, api = build.layout_engine_versions(le_fetched.directory)
 
-    schema = None if use_release else build.schema_version(le_fetched.directory)
+    schema = None if kind != SOURCE else build.schema_version(le_fetched.directory)
     print(f"le: layout_engine {version}{f' (schema {schema})' if schema else ''} from {le_fetched.locked.describe()}", flush=True)
     if le_source.path is not None:
         for checkout, why in passed_over_checkouts(project.root, le_source.path):
@@ -237,7 +263,7 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
         layout_engine_version=version,
         extension_api=api,
         layout_engine=le_fetched.locked,
-        layout_engine_bundle="release" if use_release else "source",
+        layout_engine_bundle=kind,
         release_sha256=release_sha256,
         extensions=[
             lockfile.LockedExtension(name=m.name, version=m.version, tier="compiled" if m.compiled else "script",
@@ -246,13 +272,26 @@ def install(root: Path, update: Optional[Set[str]] = None, allow_downgrade: bool
         ],
     )
     lockfile.save(project.root, new)
-    _refresh_agents(project, fetched, ordered, bundle_dir if use_release else le_fetched.directory, version)
+    _refresh_agents(project, fetched, ordered, bundle_dir if kind != SOURCE else le_fetched.directory, version)
 
-    if use_release:
+    if kind == RELEASE:
         print(f"le: using the Layout Engine {version} release - nothing to compile", flush=True)
         le_shell = bundle_dir / "le_shell"
         index = _write_script_index(state, ordered, version, api, project.startup)
         command = [str(le_shell), "-extensions", str(index)]
+    elif kind == SDK:
+        print(f"le: building the extensions against the Layout Engine {version} SDK - Layout Engine itself is prebuilt", flush=True)
+        # .le/sdk: where AGENTS.md says the SDK's headers and docs are.
+        link = state / "sdk"
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(sdk_dir, target_is_directory=True)
+        try:
+            bundle = build.build_with_sdk(sdk_dir, releases.sdk_info(sdk_dir), [fetched[m.name].directory for m in ordered], state,
+                                          project.build_type, project.jobs, project.startup, project.cmake_args)
+        except build.BuildError as e:
+            raise InstallError(str(e)) from e
+        command = [str(bundle / "le_shell")]
     else:
         toolchain = None
         if project.toolchain:
@@ -328,8 +367,10 @@ def needs_source_build(root: Path) -> Tuple[bool, str]:
         return True, "Layout Engine is pinned to a revision or unsigned"
     lock = lockfile.load(project.root)
     if lock is not None and lock.project_hash == lockfile.project_hash(project.file):
-        if lock.layout_engine_bundle == "source":
+        if lock.layout_engine_bundle == SOURCE:
             return True, "a compiled extension (le_project.lock)"
+        if lock.layout_engine_bundle == SDK:
+            return True, "compiled extensions on the prebuilt SDK, which needs a compiler, cmake, SWIG, Tcl and readline (le_project.lock)"
         return False, "every extension is Tcl-only, on a Layout Engine release (le_project.lock)"
     for name, source in project.extensions.items():
         if source.path is None:

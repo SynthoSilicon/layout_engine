@@ -135,3 +135,47 @@ class TestSourceCache(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSdkBuild(unittest.TestCase):
+    """Building a project's extensions against a release's prebuilt SDK."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.info = {"layout_engine": "0.3.0", "compiler_id": "GNU", "compiler_major": 13}
+
+    def test_configures_the_sdk_project_and_installs_the_bundle(self):
+        commands = []
+        with mock.patch.object(build, "_run", lambda command, what, toolchain=None: commands.append(command)), \
+                mock.patch.object(build, "sdk_compiler_args", lambda info, args: []), \
+                mock.patch.object(build.shutil, "which", lambda name: None):
+            bundle = build.build_with_sdk(self.root / "sdk", self.info, [self.root / "ext_a", self.root / "ext_b"], self.root / ".le",
+                                          "Release", 2, None, ["-DFOO=1"])
+        self.assertEqual(bundle, self.root / ".le" / "bundle")
+        listing = (self.root / ".le" / "sdk_project" / "CMakeLists.txt").read_text()
+        self.assertIn("find_package(LayoutEngine 0.3.0 EXACT REQUIRED CONFIG)", listing)
+        self.assertIn("le_sdk_build()", listing)
+        configure = commands[0]
+        self.assertIn(f"-DLE_EXTENSION_DIRS={self.root / 'ext_a'};{self.root / 'ext_b'}", configure)
+        self.assertIn(f"-DLayoutEngine_DIR={self.root / 'sdk' / 'lib' / 'cmake' / 'LayoutEngine'}", configure)
+        self.assertEqual(configure[-1], "-DFOO=1")
+        self.assertEqual(commands[1][:4], ["cmake", "--build", str(self.root / ".le" / "build"), "--target"])
+        self.assertEqual(commands[2][:2], ["cmake", "--install"])
+
+    def test_picks_the_sdks_compiler_when_the_default_is_another_version(self):
+        def which(name):
+            return {"c++": "/usr/bin/c++", "g++-13": "/usr/bin/g++-13", "gcc-13": "/usr/bin/gcc-13"}.get(name)
+
+        def dumpversion(version):
+            return lambda *args, **kwargs: mock.Mock(stdout=version + "\n")
+
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(build.shutil, "which", which):
+            os.environ.pop("CXX", None)
+            with mock.patch.object(build.subprocess, "run", dumpversion("14.2.0")):
+                self.assertEqual(build.sdk_compiler_args(self.info, []),
+                                 ["-DCMAKE_CXX_COMPILER=/usr/bin/g++-13", "-DCMAKE_C_COMPILER=/usr/bin/gcc-13"])
+                self.assertEqual(build.sdk_compiler_args(self.info, ["-DCMAKE_CXX_COMPILER=/opt/g++"]), [])
+            with mock.patch.object(build.subprocess, "run", dumpversion("13.3.0")):
+                self.assertEqual(build.sdk_compiler_args(self.info, []), [])

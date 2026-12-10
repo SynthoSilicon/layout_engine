@@ -124,7 +124,7 @@ class TestNewExtension(unittest.TestCase):
             (("Bad-Name", self.root / "a", "empty", None, None), "snake_case"),
             (("good", self.root / "b", "empty", "lower", None), "PascalCase"),
             (("good", self.root, "empty", None, None), "already exists"),
-            (("good", self.root / "c", "hello", None, None), "no template 'hello' (there are empty, full, tcl)"),
+            (("good", self.root / "c", "hello", None, None), "no template 'hello' (there are empty, full, command, tcl)"),
         ):
             with self.assertRaises(authoring.AuthoringError) as e:
                 authoring.new_extension(*args)

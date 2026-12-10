@@ -7,7 +7,7 @@ import os
 import unittest
 from unittest import mock
 
-from le import build, cli, doctor, lock as lockfile, openssh, project as projectfile
+from le import build, cli, doctor, lock as lockfile, openssh, project as projectfile, toolchain as toolchains
 from tests import helpers
 from tests.test_install import Recorder
 
@@ -23,6 +23,15 @@ class TestReleases(unittest.TestCase):
         self.acme_key = helpers.make_key(keys, "acme")
         self.recorder = Recorder()
         patcher = mock.patch.object(build, "build", self.recorder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sdk_builds = []
+
+        def build_with_sdk(sdk, info, extension_dirs, state_dir, *args, **kwargs):
+            self.sdk_builds.append((sdk, info, extension_dirs))
+            return state_dir / "bundle"
+
+        patcher = mock.patch.object(build, "build_with_sdk", build_with_sdk)
         patcher.start()
         self.addCleanup(patcher.stop)
         patcher = mock.patch.object(doctor, "run", lambda *args, **kwargs: True)  # never probe this machine
@@ -50,15 +59,19 @@ class TestReleases(unittest.TestCase):
         self.last_error, self.last_output = err.getvalue(), out.getvalue()
         return code
 
-    def publish(self, name, prefix, version, compiled=False, key="acme"):
+    def publish(self, name, prefix, version, compiled=False, key="acme", schema=False):
         work = self.root / "work" / name
         if not work.exists():
             work.mkdir(parents=True)
             helpers.run("git", "init", "-q", cwd=work)
         extra = 'cmake = "le_extension.cmake"' if compiled else ""
+        if schema:
+            extra += '\nschema = "schema_ext.py"'
         helpers.write_script_extension(work, name, prefix, version=version, layout_engine=">=0.3, <0.4", extra_contents=extra)
         if compiled:
             (work / "le_extension.cmake").write_text("")
+        if schema:
+            (work / "schema_ext.py").write_text('VERSION = "0.1.0"\n\ndef extend(schema):\n    pass\n')
         helpers.git_commit_all(work, version)
         helpers.git_tag(work, f"v{version}", self.acme_key if key == "acme" else None)
         self.github.publish(work, f"acme/{name}")
@@ -106,6 +119,45 @@ class TestReleases(unittest.TestCase):
         self.publish("fast", "Fast", "1.0.0", compiled=True)
         self.assertEqual(self.add("fast", "--github", "acme/fast", "--tag", "v1.0.0", "--publisher", "acme"), 0, self.last_error)
         self.assertEqual(len(self.recorder.calls), 1)
+        self.assertEqual(lockfile.load(self.project).layout_engine_bundle, "source")
+
+    def test_a_compiled_extension_without_a_schema_builds_on_the_sdk(self):
+        helpers.fake_release(self.github, self.release_key, "0.3.0")
+        helpers.fake_sdk(self.github, self.release_key, "0.3.0")
+        self.publish("fast", "Fast", "1.0.0", compiled=True)
+        self.assertEqual(self.add("fast", "--github", "acme/fast", "--tag", "v1.0.0", "--publisher", "acme"), 0, self.last_error)
+        self.assertEqual(self.recorder.calls, [], "Layout Engine shouldn't be built")
+        self.assertEqual(len(self.sdk_builds), 1)
+        sdk, info, extension_dirs = self.sdk_builds[0]
+        self.assertTrue(str(sdk).endswith("releases/v0.3.0/sdk"))
+        self.assertEqual((self.project / ".le" / "sdk").resolve(), sdk.resolve())
+        self.assertEqual(info["compiler_major"], 13)
+        self.assertEqual([d.name for d in extension_dirs], ["fast"])
+        lock = lockfile.load(self.project)
+        self.assertEqual(lock.layout_engine_bundle, "sdk")
+        self.assertEqual(lock.layout_engine.tag, "v0.3.0")
+        self.assertEqual(len(lock.release_sha256), 64)
+        self.assertEqual(self.le("list"), 0, self.last_error)
+        self.assertIn("prebuilt SDK", self.last_output)
+
+    def test_an_extension_schema_needs_a_source_build_even_with_an_sdk(self):
+        helpers.fake_release(self.github, self.release_key, "0.3.0")
+        helpers.fake_sdk(self.github, self.release_key, "0.3.0")
+        self.publish("rich", "Rich", "1.0.0", compiled=True, schema=True)
+        self.assertEqual(self.add("rich", "--github", "acme/rich", "--tag", "v1.0.0", "--publisher", "acme"), 0, self.last_error)
+        self.assertEqual(self.sdk_builds, [])
+        self.assertEqual(len(self.recorder.calls), 1)
+        self.assertEqual(lockfile.load(self.project).layout_engine_bundle, "source")
+
+    def test_les_toolchain_builds_from_source_even_with_an_sdk(self):
+        helpers.fake_release(self.github, self.release_key, "0.3.0")
+        helpers.fake_sdk(self.github, self.release_key, "0.3.0")
+        self.publish("fast", "Fast", "1.0.0", compiled=True)
+        text = (self.project / projectfile.PROJECT_FILE).read_text()
+        (self.project / projectfile.PROJECT_FILE).write_text(text.replace("# toolchain = true", "toolchain = true"))
+        with mock.patch.object(toolchains, "ensure", lambda *args, **kwargs: None):
+            self.assertEqual(self.add("fast", "--github", "acme/fast", "--tag", "v1.0.0", "--publisher", "acme"), 0, self.last_error)
+        self.assertEqual(self.sdk_builds, [])
         self.assertEqual(lockfile.load(self.project).layout_engine_bundle, "source")
 
     def test_version_ranges_pick_the_highest_matching_signed_tag(self):

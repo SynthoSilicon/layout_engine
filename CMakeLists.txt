@@ -526,6 +526,11 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/generated)
     message(FATAL_ERROR "src/generated/ would shadow the generated code in ${PROJECT_BINARY_DIR}/generated/ - "
         "delete it (debuggers and compile_commands.json already point at the build tree's copy)")
 endif()
+# What cmake/le_extension_manifests.cmake and cmake/le_extensions.cmake
+# read; the prebuilt SDK's LayoutEngineConfig.cmake sets them to its own.
+set(LE_VERSION ${PROJECT_VERSION})
+set(LE_CODEGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/codegen)
+set(LE_GUI_TARGET gui)
 include(cmake/le_extension_manifests.cmake)
 
 # Extension schemas (an le_extension.toml with `schema = ...`) are merged into
@@ -1150,6 +1155,10 @@ if(SWIG_FOUND AND TCL_FOUND)
         set(LE_BUNDLE_TCL_LIBRARY \"${LE_TCL_SCRIPT_LIBRARY}\")" COMPONENT bundle)
     install(SCRIPT cmake/bundle_runtime.cmake COMPONENT bundle)
     install(PROGRAMS src/tcl/le_shell_launcher.sh DESTINATION . RENAME le_shell COMPONENT bundle)
+
+    # The prebuilt SDK, for building schema-less extensions without
+    # compiling Layout Engine (`le_sdk` target, `sdk` install component).
+    include(cmake/le_sdk.cmake)
 
     # `le`, the package manager, frozen by PyInstaller into one executable
     # with Layout Engine's release key and version, so a release user needs

@@ -1,0 +1,19 @@
+# The command template: Tcl commands written in C++, with no database classes
+# (no schema_ext.py), so `le install` builds it against Layout Engine's
+# prebuilt SDK instead of compiling Layout Engine. CI builds and tests it;
+# `le new-extension --template command` copies it (renamed, without this
+# comment).
+[extension]
+name = "tally_ext"
+version = "0.1.0"
+prefix = "Tally"
+description = "Template command extension: counts the current layout's placements"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[contents]
+cmake = "le_extension.cmake"
+tcl_procs = ["tcl/tally_ext.tcl"]
+tcl_tests = ["tests/tally_ext_test.tcl"]

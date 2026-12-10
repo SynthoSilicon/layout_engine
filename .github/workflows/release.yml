@@ -39,9 +39,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # Exports the `export` stage's filesystem (just the app bundle - see
-      # Dockerfile.linux-release's own final stage) directly to ./dist, no
-      # docker create/cp needed. cache-from/to type=gha keeps the
+      # Exports the `export` stage's filesystem (the app bundle and the SDK,
+      # dist/bundle and dist/sdk - see Dockerfile.linux-release's own final
+      # stage) directly to ./dist, no docker create/cp needed. cache-from/to type=gha keeps the
       # expensive toolchain/oneTBB build stages cached between runs as
       # long as their own Dockerfile layers don't change.
       - name: Build release bundle
@@ -63,8 +63,11 @@ jobs:
             version="${GITHUB_REF_NAME}-$(git rev-parse --short HEAD)"
           fi
           asset="layout_engine-linux-x86_64-${version}.tar.gz"
-          tar czf "${asset}" -C dist .
+          tar czf "${asset}" -C dist/bundle .
           echo "ASSET_PATH=${asset}" >> "$GITHUB_ENV"
+          sdk="layout_engine-sdk-linux-x86_64-${version}.tar.gz"
+          tar czf "${sdk}" -C dist/sdk .
+          echo "SDK_PATH=${sdk}" >> "$GITHUB_ENV"
 
       # `le` as a pip wheel (tools/le/build_wheel.py, pure Python), named by
       # the project version since pip needs a PEP 440 one.
@@ -75,7 +78,7 @@ jobs:
           wheel=$(python3 tools/le/build_wheel.py . "${project_version}" .)
           echo "WHEEL_PATH=$(basename "${wheel}")" >> "$GITHUB_ENV"
 
-      # A detached SSH signature of the bundle, made with the release key
+      # A detached SSH signature of each asset, made with the release key
       # (the LE_RELEASE_SIGNING_KEY secret) and checked against the public
       # key committed in assets/keys/allowed_signers before anything is
       # published - see docs/RELEASING.md. Required for a tag; a manual run
@@ -95,7 +98,7 @@ jobs:
           fi
           key_file="${RUNNER_TEMP}/release_key"
           ( umask 077 && printf '%s\n' "${SIGNING_KEY}" > "${key_file}" )
-          for file in "${ASSET_PATH}" "${WHEEL_PATH}"; do
+          for file in "${ASSET_PATH}" "${SDK_PATH}" "${WHEEL_PATH}"; do
             ssh-keygen -Y sign -f "${key_file}" -n layout_engine-release "${file}"
             ssh-keygen -Y verify -f assets/keys/allowed_signers -I release@layout-engine \
               -n layout_engine-release -s "${file}.sig" < "${file}"
@@ -103,6 +106,7 @@ jobs:
           rm -f "${key_file}"
           echo "SIGNATURE_PATH=${ASSET_PATH}.sig" >> "$GITHUB_ENV"
           echo "WHEEL_SIGNATURE_PATH=${WHEEL_PATH}.sig" >> "$GITHUB_ENV"
+          echo "SDK_SIGNATURE_PATH=${SDK_PATH}.sig" >> "$GITHUB_ENV"
 
       # Only on an actual tag push - workflow_dispatch runs (used to
       # iterate on CI-only failures without creating throwaway
@@ -115,6 +119,8 @@ jobs:
           files: |
             ${{ env.ASSET_PATH }}
             ${{ env.SIGNATURE_PATH }}
+            ${{ env.SDK_PATH }}
+            ${{ env.SDK_SIGNATURE_PATH }}
             ${{ env.WHEEL_PATH }}
             ${{ env.WHEEL_SIGNATURE_PATH }}
           body: |
@@ -123,6 +129,10 @@ jobs:
 
             `le`, the package manager, also installs with pip from the
             `.whl` asset: `pip install <its download URL>`.
+
+            The `-sdk-` tarball is the prebuilt SDK `le install` builds
+            compiled extensions without a schema against (GCC 13); see
+            docs/EXTENSION_SDK.md.
 
             Each `.sig` file is an SSH signature of its asset by the
             Layout Engine release key - see docs/RELEASING.md to verify it.
@@ -140,5 +150,7 @@ jobs:
           path: |
             ${{ env.ASSET_PATH }}
             ${{ env.SIGNATURE_PATH }}
+            ${{ env.SDK_PATH }}
+            ${{ env.SDK_SIGNATURE_PATH }}
             ${{ env.WHEEL_PATH }}
             ${{ env.WHEEL_SIGNATURE_PATH }}
