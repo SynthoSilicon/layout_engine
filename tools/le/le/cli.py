@@ -1,5 +1,5 @@
 """The `le` command line: init, add, remove, trust, install, update, list, shell, bundle, doctor, toolchain,
-and the authoring commands new-extension, test, makemigration and check."""
+and the authoring commands new-extension, agents, test, makemigration and check."""
 
 import argparse
 import os
@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from le import authoring, build, doctor, install as installer, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
+from le import agents, authoring, build, doctor, install as installer, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
 
 
 class CliError(Exception):
@@ -216,6 +216,28 @@ def cmd_new_extension(args) -> int:
     return 0
 
 
+def cmd_agents(args) -> int:
+    directory = Path(args.directory).resolve()
+    manifest = installer.extension_manifest.load(directory)
+    version = installer.own_layout_engine_version()
+    result = agents.refresh(directory, authoring.own_agents_sources(), manifest.name, manifest.prefix, version, create=True)
+    if result == agents.UNMARKED:
+        raise CliError(f"{directory / agents.AGENTS} has no intact le:sdk section to update - put the guide back between one "
+                       "`<!-- le:sdk begin -->` and `<!-- le:sdk end -->` line, or move the file aside to write a new one")
+    print({agents.CREATED: f"le: wrote {agents.AGENTS} and {agents.CLAUDE} for Layout Engine {version}",
+           agents.UPDATED: f"le: updated {agents.AGENTS}'s SDK guide for Layout Engine {version}",
+           agents.CURRENT: f"le: {agents.AGENTS}'s SDK guide is current for Layout Engine {version}"}[result])
+    try:
+        root = find_root(Path.cwd())
+    except CliError:
+        return 0
+    lock = lockfile.load(root)
+    if lock is not None and lock.layout_engine_version != version:
+        print(f"le: this project uses Layout Engine {lock.layout_engine_version}: `le install` rewrites the guide for that "
+              "version if the project adds this extension with --path")
+    return 0
+
+
 def cmd_test(args) -> int:
     root = find_root(Path.cwd())
     return authoring.run_tests(root, args.names, _installed_shell(root))
@@ -307,6 +329,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--description", help="the manifest's description")
     s.add_argument("--directory", help="where to create it (default: ./<name>)")
     s.set_defaults(func=cmd_new_extension)
+
+    s = sub.add_parser("agents", help="write or update an extension's AGENTS.md and CLAUDE.md, instructions for AI coding agents")
+    s.add_argument("directory", nargs="?", default=".", help="the extension's directory (default: here)")
+    s.set_defaults(func=cmd_agents)
 
     s = sub.add_parser("test", help="build and run extensions' tests (all if none named)")
     s.add_argument("names", nargs="*")

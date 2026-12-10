@@ -56,7 +56,8 @@ Writing extensions:
 
 | Command | What it does |
 |---|---|
-| `le new-extension <name> [--template empty\|full\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `tcl` is Tcl procs only. Needs no project. |
+| `le new-extension <name> [--template empty\|full\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `tcl` is Tcl procs only. Each also gets `AGENTS.md` and `CLAUDE.md` (below). Needs no project. |
+| `le agents [DIR]` | Writes an extension's `AGENTS.md` and `CLAUDE.md` (default: the current directory), or brings `AGENTS.md`'s SDK guide up to this `le`'s Layout Engine version. Refuses an `AGENTS.md` without one intact guide section. |
 | `le test [name...]` | Builds and runs the named extensions' tests (all if none) in the project build; on a release bundle, runs their `tcl_tests` through its `le_shell`. |
 | `le makemigration <name> --name <slug> [--non-interactive]` | Drafts a path extension's next schema migration with codegen, against the project's Layout Engine source. Bump `VERSION` in `schema_ext.py` first; it doesn't rebuild, since the new version doesn't build until its migration exists. |
 
@@ -70,6 +71,14 @@ URL is named `layout_engine`.
 A tag must match the version in its `le_extension.toml`. `install` and
 `update` refuse to move anything to a lower version than the lock has
 unless given `--allow-downgrade`.
+
+An extension's `AGENTS.md` holds instructions for AI coding agents, and its
+`CLAUDE.md` points Claude Code at it. The SDK guide in `AGENTS.md`, between
+`<!-- le:sdk X.Y.Z begin -->` and `<!-- le:sdk end -->`, is `le`'s: `install`
+and `update` rewrite it in each `path` extension that has one, for the
+project's Layout Engine version (when that Layout Engine ships the guide).
+The rest of the file is the author's and never changes. A GitHub
+extension's copy is left to its author.
 
 `add` and `remove` only edit `le_project.toml`; `le shell`, `le test`,
 `le check`, `le bundle` and `le install` build what changed first.
