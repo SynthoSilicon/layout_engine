@@ -13,7 +13,10 @@
 //   comparison := path op literal
 //   path       := '.' IDENT ('.' IDENT)*
 //   op         := '==' | '!=' | '<=' | '>=' | '<' | '>' | '=~'
-//   literal    := '"' ... '"' | "'" ... "'" | BAREWORD
+//   literal    := '"' ... '"' | "'" ... "'" | '{' ... '}' | BAREWORD
+//
+// A braced literal nests like a Tcl word (`{a{b}c}` is `a{b}c`), so `{}`
+// is the empty string, as `""` and `''` are.
 //
 // A literal's type isn't decided at parse time - it's kept as raw text
 // and compared against whatever PropertyValue::Type the matched field
@@ -123,6 +126,8 @@ namespace le
                 }
                 if (c == '"' || c == '\'')
                     return lex_quoted(c);
+                if (c == '{')
+                    return lex_braced();
                 if (c == '&' && peek(1) == '&')
                 {
                     pos_ += 2;
@@ -220,6 +225,25 @@ namespace le
                     return std::unexpected("unterminated quoted literal");
                 std::string value(text_.substr(start, pos_ - start));
                 ++pos_; // closing quote
+                return Token{Token::Kind::Literal, std::move(value)};
+            }
+
+            std::expected<Token, std::string> lex_braced()
+            {
+                ++pos_; // opening brace
+                size_t start = pos_;
+                int depth = 1;
+                for (; pos_ < text_.size(); ++pos_)
+                {
+                    if (text_[pos_] == '{')
+                        ++depth;
+                    else if (text_[pos_] == '}' && --depth == 0)
+                        break;
+                }
+                if (pos_ >= text_.size())
+                    return std::unexpected("unterminated braced literal");
+                std::string value(text_.substr(start, pos_ - start));
+                ++pos_; // closing brace
                 return Token{Token::Kind::Literal, std::move(value)};
             }
 

@@ -680,7 +680,7 @@ Returns the AntennaModel objects matching the given names and filters, as tokens
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_array_spacings
 
@@ -691,7 +691,7 @@ Returns the ArraySpacing objects matching the given names and filters, as tokens
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_enclosure_entries
 
@@ -702,7 +702,7 @@ Returns the EnclosureEntry objects matching the given names and filters, as toke
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_influence_spacing_entries
 
@@ -713,7 +713,7 @@ Returns the InfluenceSpacingEntry objects matching the given names and filters, 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_layer_density_entries
 
@@ -724,7 +724,7 @@ Returns the LayerDensityEntry objects matching the given names and filters, as t
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_layers
 
@@ -736,7 +736,7 @@ Returns the Layer objects matching the given names and filters, as tokens. Layer
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_min_steps
 
@@ -747,7 +747,7 @@ Returns the MinStep objects matching the given names and filters, as tokens. Min
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_minimum_cuts
 
@@ -758,7 +758,7 @@ Returns the MinimumCut objects matching the given names and filters, as tokens. 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_non_default_rule_layers
 
@@ -769,7 +769,7 @@ Returns the NonDefaultRuleLayer objects matching the given names and filters, as
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_non_default_rule_vias
 
@@ -780,7 +780,7 @@ Returns the NonDefaultRuleVia objects matching the given names and filters, as t
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_non_default_rules
 
@@ -792,7 +792,7 @@ Returns the NonDefaultRule objects matching the given names and filters, as toke
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_prefer_enclosure_entries
 
@@ -803,7 +803,7 @@ Returns the PreferEnclosureEntry objects matching the given names and filters, a
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_property_definitions
 
@@ -814,7 +814,7 @@ Returns the PropertyDefinition objects matching the given names and filters, as 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_sites
 
@@ -826,7 +826,7 @@ Returns the Site objects matching the given names and filters, as tokens. Site: 
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_spacing_rules
 
@@ -837,7 +837,7 @@ Returns the SpacingRule objects matching the given names and filters, as tokens.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_technologies
 
@@ -847,7 +847,7 @@ Returns the Technology objects matching the given names and filters, as tokens. 
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_two_widths_spacing_entries
 
@@ -858,7 +858,7 @@ Returns the TwoWidthsSpacingEntry objects matching the given names and filters, 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_via_layers
 
@@ -869,7 +869,7 @@ Returns the ViaLayer objects matching the given names and filters, as tokens. Vi
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_via_rule_layers
 
@@ -880,7 +880,7 @@ Returns the ViaRuleLayer objects matching the given names and filters, as tokens
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_via_rule_references
 
@@ -891,7 +891,7 @@ Returns the ViaRuleReference objects matching the given names and filters, as to
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_via_rules
 
@@ -903,7 +903,7 @@ Returns the ViaRule objects matching the given names and filters, as tokens. Via
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_vias
 
@@ -915,7 +915,7 @@ Returns the Via objects matching the given names and filters, as tokens. Via: A 
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### update_antenna_model
 
@@ -1556,7 +1556,7 @@ Returns the Abstract objects matching the given names and filters, as tokens. Ab
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_foreigns
 
@@ -1567,7 +1567,7 @@ Returns the Foreign objects matching the given names and filters, as tokens. For
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_macro_density_layers
 
@@ -1578,7 +1578,7 @@ Returns the MacroDensityLayer objects matching the given names and filters, as t
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_macro_site_placements
 
@@ -1589,7 +1589,7 @@ Returns the MacroSitePlacement objects matching the given names and filters, as 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_obstructions
 
@@ -1600,7 +1600,7 @@ Returns the Obstruction objects matching the given names and filters, as tokens.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_pin_antenna_models
 
@@ -1611,7 +1611,7 @@ Returns the PinAntennaModel objects matching the given names and filters, as tok
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_terminal_ports
 
@@ -1622,7 +1622,7 @@ Returns the TerminalPort objects matching the given names and filters, as tokens
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_terminals
 
@@ -1634,7 +1634,7 @@ Returns the Terminal objects matching the given names and filters, as tokens. Te
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### read_lef
 
@@ -2114,7 +2114,7 @@ Returns the Blockage objects matching the given names and filters, as tokens. Bl
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_g_cell_grids
 
@@ -2125,7 +2125,7 @@ Returns the GCellGrid objects matching the given names and filters, as tokens. G
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_layout_vias
 
@@ -2137,7 +2137,7 @@ Returns the LayoutVia objects matching the given names and filters, as tokens. L
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_layouts
 
@@ -2148,7 +2148,7 @@ Returns the Layout objects matching the given names and filters, as tokens. Layo
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_physical_port_segments
 
@@ -2159,7 +2159,7 @@ Returns the PhysicalPortSegment objects matching the given names and filters, as
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_physical_ports
 
@@ -2171,7 +2171,7 @@ Returns the PhysicalPort objects matching the given names and filters, as tokens
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_placements
 
@@ -2183,7 +2183,7 @@ Returns the Placement objects matching the given names and filters, as tokens. P
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_regions
 
@@ -2195,7 +2195,7 @@ Returns the Region objects matching the given names and filters, as tokens. Regi
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_routes
 
@@ -2207,7 +2207,7 @@ Returns the Route objects matching the given names and filters, as tokens. Route
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_rows
 
@@ -2219,7 +2219,7 @@ Returns the Row objects matching the given names and filters, as tokens. Row: A 
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_tracks
 
@@ -2230,7 +2230,7 @@ Returns the Track objects matching the given names and filters, as tokens. Track
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_wires
 
@@ -2241,7 +2241,7 @@ Returns the Wire objects matching the given names and filters, as tokens. Wire: 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### read_def
 
@@ -2656,7 +2656,7 @@ Returns the instances matching the given names and filters - an instance being a
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_net_buss
 
@@ -2668,7 +2668,7 @@ Returns the NetBus objects matching the given names and filters, as tokens. NetB
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_nets
 
@@ -2680,7 +2680,7 @@ Returns the nets matching the given names and filters - one net per bit of a sch
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_pins
 
@@ -2691,7 +2691,7 @@ Returns the Pin objects matching the given names and filters, as tokens. Pin: Lo
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_port_buss
 
@@ -2703,7 +2703,7 @@ Returns the PortBus objects matching the given names and filters, as tokens. Por
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_ports
 
@@ -2715,7 +2715,7 @@ Returns the ports matching the given names and filters - one port per bit of a s
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_schematics
 
@@ -2726,7 +2726,7 @@ Returns the Schematic objects matching the given names and filters, as tokens. S
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### link
 
@@ -3725,7 +3725,7 @@ Returns the Design objects matching the given names and filters, as tokens. Desi
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_libraries
 
@@ -3736,7 +3736,7 @@ Returns the Library objects matching the given names and filters, as tokens. Lib
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_properties
 
@@ -3758,7 +3758,7 @@ Returns the ReportTable objects matching the given names and filters, as tokens.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_shapes
 
@@ -3769,7 +3769,7 @@ Returns the Shape objects matching the given names and filters, as tokens. Shape
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
-| `-filter` | `expr` | no | Keep only objects matching this expression over their properties |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### history
 
