@@ -169,6 +169,7 @@ TEST(FilterExpression, ParseErrorsAreReportedNotThrown)
     EXPECT_FALSE(parse_filter_expression(".name == M1 &&").has_value());
     EXPECT_FALSE(parse_filter_expression("(.name == M1").has_value());
     EXPECT_FALSE(parse_filter_expression(".name == \"unterminated").has_value());
+    EXPECT_FALSE(parse_filter_expression(".name == {unterminated").has_value());
 }
 
 TEST(FilterExpression, QuotedLiteralsAllowValuesContainingSpaces)
@@ -180,6 +181,36 @@ TEST(FilterExpression, QuotedLiteralsAllowValuesContainingSpaces)
 
     EXPECT_TRUE(matches(".name == \"M 1\"", root, layer_id, *data));
     EXPECT_TRUE(matches(".name == 'M 1'", root, layer_id, *data));
+    EXPECT_TRUE(matches(".name == {M 1}", root, layer_id, *data));
+}
+
+TEST(FilterExpression, EmptyBracesAreTheEmptyStringLikeEmptyQuotes)
+{
+    Root root;
+    TechnologyId tech_id = root.create_technology(TechnologyData{.database_units_microns = 2000.0});
+    LayerId typed = root.create_layer(LayerData{.technology = tech_id, .name = "M1", .type = "ROUTING"});
+    LayerId untyped = root.create_layer(LayerData{.technology = tech_id, .name = "M2"});
+
+    for (std::string_view empty : {R"({})", R"("")", R"('')"})
+    {
+        const std::string eq = ".type == " + std::string(empty);
+        const std::string ne = ".type != " + std::string(empty);
+        EXPECT_FALSE(matches(eq, root, typed, *root.get_layer(typed))) << eq;
+        EXPECT_TRUE(matches(ne, root, typed, *root.get_layer(typed))) << ne;
+        EXPECT_TRUE(matches(eq, root, untyped, *root.get_layer(untyped))) << eq;
+        EXPECT_FALSE(matches(ne, root, untyped, *root.get_layer(untyped))) << ne;
+    }
+}
+
+TEST(FilterExpression, BracedLiteralsNestLikeTclWords)
+{
+    Root root;
+    TechnologyId tech_id = root.create_technology(TechnologyData{.database_units_microns = 2000.0});
+    LayerId layer_id = root.create_layer(LayerData{.technology = tech_id, .name = "a{b}c", .type = "ROUTING"});
+    const LayerData *data = root.get_layer(layer_id);
+
+    EXPECT_TRUE(matches(".name == {a{b}c} && .type == ROUTING", root, layer_id, *data));
+    EXPECT_FALSE(parse_filter_expression(".name == {a{b}").has_value());
 }
 
 TEST(FilterExpression, UnknownFieldOrHopNeverMatchesRatherThanErroring)

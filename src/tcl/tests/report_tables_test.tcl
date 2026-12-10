@@ -75,4 +75,11 @@ file delete -force $dir
 check "update takes it" "Long checks" [get_properties [update_report_table $spaced -description "Long checks"] .description]
 check "delete takes it bare" 0 [delete_report_table $spaced]
 check "deleted" report_table:opens [get_report_tables]
+
+# -filter reads {} as the empty string, as it does "" and ''.
+replace_report_table -name described -description "has one"
+foreach empty [list {{}} {""} {''}] {
+    check "description != $empty" report_table:described [get_report_tables -filter ".description != $empty"]
+    check "description == $empty" report_table:opens [get_report_tables -filter ".description == $empty"]
+}
 puts "all report table checks passed"

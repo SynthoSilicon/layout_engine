@@ -157,7 +157,7 @@ lappend get_{{plural}}_options {<name-expr> {type str required 0 description {Pa
 {%- if scope.of_params %}
 lappend get_{{plural}}_options {-of {type token... required 0 description {Search only within these objects (tokens) - the current view if omitted}}}
 {%- endif %}
-lappend get_{{plural}}_options {-filter {type expr required 0 description {Keep only objects matching this expression over their properties}}}
+lappend get_{{plural}}_options {-filter {type expr required 0 description {Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string)}}}
 lappend get_{{plural}}_options {-help {type flag required 0 description {Show this usage message and return immediately}}}
 register_command_help get_{{plural}} "{{usage_line}}" "Returns the {{klass.name}} objects matching the given names and filters, as tokens. {{klass.name}}: {{klass.tcl_description_escaped()}}" $get_{{plural}}_options{{emit.tcl_procs.tcl_help_attributes(klass)}}
 {% endfor %}
