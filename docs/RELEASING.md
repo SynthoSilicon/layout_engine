@@ -89,7 +89,8 @@ GitHub then marks tags signed with it as Verified. The tagger email (your
 3. **Watch the workflow** (`gh run watch`, or the Actions tab). It checks the
    tag against the project version, builds and smoke-tests the bundle, signs
    it, verifies the signature against `assets/keys/allowed_signers`, and only
-   then publishes `layout_engine-linux-x86_64-vX.Y.Z.tar.gz` and its `.sig`.
+   then publishes `layout_engine-linux-x86_64-vX.Y.Z.tar.gz`, `le`'s pip wheel
+   `layout_engine_le-X.Y.Z-py3-none-any.whl`, and a `.sig` for each.
 
 To rehearse without publishing anything, run the workflow from the Actions
 tab (**Run workflow** on any branch). It builds and signs the same way, but

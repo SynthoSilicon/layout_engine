@@ -66,6 +66,15 @@ jobs:
           tar czf "${asset}" -C dist .
           echo "ASSET_PATH=${asset}" >> "$GITHUB_ENV"
 
+      # `le` as a pip wheel (tools/le/build_wheel.py, pure Python), named by
+      # the project version since pip needs a PEP 440 one.
+      - name: Build le wheel
+        run: |
+          set -euo pipefail
+          project_version=$(sed -nE 's/^project\(layout_engine_backend VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          wheel=$(python3 tools/le/build_wheel.py . "${project_version}" .)
+          echo "WHEEL_PATH=$(basename "${wheel}")" >> "$GITHUB_ENV"
+
       # A detached SSH signature of the bundle, made with the release key
       # (the LE_RELEASE_SIGNING_KEY secret) and checked against the public
       # key committed in assets/keys/allowed_signers before anything is
@@ -86,11 +95,14 @@ jobs:
           fi
           key_file="${RUNNER_TEMP}/release_key"
           ( umask 077 && printf '%s\n' "${SIGNING_KEY}" > "${key_file}" )
-          ssh-keygen -Y sign -f "${key_file}" -n layout_engine-release "${ASSET_PATH}"
+          for file in "${ASSET_PATH}" "${WHEEL_PATH}"; do
+            ssh-keygen -Y sign -f "${key_file}" -n layout_engine-release "${file}"
+            ssh-keygen -Y verify -f assets/keys/allowed_signers -I release@layout-engine \
+              -n layout_engine-release -s "${file}.sig" < "${file}"
+          done
           rm -f "${key_file}"
-          ssh-keygen -Y verify -f assets/keys/allowed_signers -I release@layout-engine \
-            -n layout_engine-release -s "${ASSET_PATH}.sig" < "${ASSET_PATH}"
           echo "SIGNATURE_PATH=${ASSET_PATH}.sig" >> "$GITHUB_ENV"
+          echo "WHEEL_SIGNATURE_PATH=${WHEEL_PATH}.sig" >> "$GITHUB_ENV"
 
       # Only on an actual tag push - workflow_dispatch runs (used to
       # iterate on CI-only failures without creating throwaway
@@ -103,11 +115,16 @@ jobs:
           files: |
             ${{ env.ASSET_PATH }}
             ${{ env.SIGNATURE_PATH }}
+            ${{ env.WHEEL_PATH }}
+            ${{ env.WHEEL_SIGNATURE_PATH }}
           body: |
             Portable Linux x86_64 build (glibc 2.28+, built against Rocky Linux 8).
             Includes le_shell, le_tcl.so, le_tcl_procs.tcl, and bundled fonts.
 
-            The `.sig` file is an SSH signature of the tarball by the
+            `le`, the package manager, also installs with pip from the
+            `.whl` asset: `pip install <its download URL>`.
+
+            Each `.sig` file is an SSH signature of its asset by the
             Layout Engine release key - see docs/RELEASING.md to verify it.
 
             **Runtime requirements**: a desktop Linux system with X11, Mesa
@@ -123,3 +140,5 @@ jobs:
           path: |
             ${{ env.ASSET_PATH }}
             ${{ env.SIGNATURE_PATH }}
+            ${{ env.WHEEL_PATH }}
+            ${{ env.WHEEL_SIGNATURE_PATH }}

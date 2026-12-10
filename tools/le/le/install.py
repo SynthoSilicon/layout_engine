@@ -27,10 +27,16 @@ from typing import Dict, List, Optional, Set, Tuple
 from le import agents, build, doctor, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
 
 _FROZEN = getattr(sys, "frozen", False)  # running as the PyInstaller binary
+# Installed from the pip wheel, which carries its data in le/_data.
+_PACKAGED = not _FROZEN and (Path(__file__).resolve().parent / "_data").is_dir()
+_BUNDLED = _FROZEN or _PACKAGED  # data comes with `le`, not from a source tree
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-if not _FROZEN:
-    sys.path.insert(0, str(_REPO_ROOT / "codegen"))
-from codegen import extension_manifest  # noqa: E402
+if _PACKAGED:
+    from le._codegen import extension_manifest  # noqa: E402
+else:
+    if not _FROZEN:
+        sys.path.insert(0, str(_REPO_ROOT / "codegen"))
+    from codegen import extension_manifest  # noqa: E402
 
 LAYOUT_ENGINE_PRINCIPAL = "release@layout-engine"
 STATE_DIR = ".le"
@@ -41,7 +47,9 @@ class InstallError(Exception):
 
 
 def _data_dir() -> Path:
-    """Where the PyInstaller binary keeps its bundled data files."""
+    """Where the PyInstaller binary or the pip wheel keeps its bundled data files."""
+    if _PACKAGED:
+        return Path(__file__).resolve().parent / "_data"
     return Path(getattr(sys, "_MEIPASS", "."))
 
 
@@ -50,7 +58,7 @@ def layout_engine_allowed_signers() -> Path:
     (LE_RELEASE_ALLOWED_SIGNERS overrides it, for tests)."""
     if os.environ.get("LE_RELEASE_ALLOWED_SIGNERS"):
         return Path(os.environ["LE_RELEASE_ALLOWED_SIGNERS"])
-    path = _data_dir() / "keys" / "allowed_signers" if _FROZEN else _REPO_ROOT / "assets" / "keys" / "allowed_signers"
+    path = _data_dir() / "keys" / "allowed_signers" if _BUNDLED else _REPO_ROOT / "assets" / "keys" / "allowed_signers"
     if not path.is_file():
         raise InstallError(f"Layout Engine's release key isn't at {path}")
     return path
@@ -58,7 +66,7 @@ def layout_engine_allowed_signers() -> Path:
 
 def own_layout_engine_version() -> str:
     """The Layout Engine version this `le` came with."""
-    if _FROZEN:
+    if _BUNDLED:
         return (_data_dir() / "le_version.txt").read_text().strip()
     return build.layout_engine_versions(_REPO_ROOT)[0]
 

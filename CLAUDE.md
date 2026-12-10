@@ -312,7 +312,9 @@ fails on a temp path that isn't unique to its process.
   marked SDK section in path extensions for the project's Layout Engine
   version, and `le agents` writes or refreshes it on demand. Reuses
   `codegen/codegen/extension_manifest.py`. `-DLE_BUILD_LE_BINARY=ON`
-  freezes it with PyInstaller into the bundle (the release build does).
+  freezes it with PyInstaller into the bundle (the release build does);
+  `tools/le/build_wheel.py` makes its pip wheel, a release asset, carrying
+  that data in `le/_data` (`install.py`'s `_PACKAGED`).
   Usage in `tools/le/README.md`; unit tests run under ctest, the
   end-to-end build with `-DLE_TEST_PACKAGE_MANAGER=ON`.
 - `src/lefdef/` — vendored Si2 LEF/DEF 6.0.62-p004 parser source, built by
