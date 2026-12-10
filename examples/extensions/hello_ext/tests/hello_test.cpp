@@ -689,6 +689,68 @@ TEST(HelloExt, MarkersAreSelectedWhole)
     EXPECT_FALSE(session.read().shape_bbox({le::GeometryId(first)})) << "its shapes went with it";
 }
 
+// In Edit mode, Move moves every shape of a selected marker by the same
+// offset and Delete deletes the marker, shapes and all, each one undo step.
+TEST(HelloExt, EditModeMovesAndDeletesMarkersWhole)
+{
+    le::ext::register_all();
+    le::Session session;
+    le::HelloMarkerId marker;
+    le::ShapeId near;
+    le::ShapeId far;
+    {
+        le::WriteView view = session.write();
+        const OpenLayout top = open_new_layout(view);
+        add_die_area(view, top.layout);
+        marker = view.create_hello_marker({.layout = top.layout, .name = "clock_root"}).value();
+        near = view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(20, 20, 40, 40).create().value();
+        far = view.build_shape(le::ShapeOwner::hello_marker(marker)).rect(70, 70, 80, 80).create().value();
+        ASSERT_TRUE(view.open_layout(top.design));
+        view.set_viewport_size(400, 400);
+        view.fit_view(0); // 4 px per um: (x, y) um is pixel (4x, 400 - 4y)
+        view.set_mode(le::InteractionMode::EDIT);
+        ASSERT_TRUE(view.select(*le::rendered_object(marker)));
+    }
+    const auto rect_of = [&](le::ShapeId shape) { return session.read().root().get_shape(shape)->rects[0]; };
+    const le::Rect near_before = rect_of(near);
+    const le::Rect far_before = rect_of(far);
+
+    session.write().arm_move();
+    ASSERT_TRUE(session.read().move_armed());
+    session.write().set_mouse_position(120, 280);
+    click(session, 120, 280); // the start point
+    session.write().set_mouse_position(160, 280); // 10 um right
+    click(session, 160, 280);
+
+    const le::Rect near_after = rect_of(near);
+    const le::Rect far_after = rect_of(far);
+    const int64_t dx = near_after.ll.x - near_before.ll.x;
+    EXPECT_GT(dx, 0);
+    EXPECT_EQ(near_after.ll.y, near_before.ll.y);
+    EXPECT_EQ(far_after.ll.x - far_before.ll.x, dx) << "every shape moves by the same offset";
+    EXPECT_EQ(far_after.ur.x - far_before.ur.x, dx);
+    EXPECT_EQ(far_after.ll.y, far_before.ll.y);
+
+    ASSERT_EQ(session.write().undo(), true);
+    EXPECT_EQ(rect_of(near), near_before) << "one undo step restores every shape";
+    EXPECT_EQ(rect_of(far), far_before);
+    ASSERT_EQ(session.write().redo(), true);
+    EXPECT_EQ(rect_of(far), far_after);
+    session.write().cancel_move();
+
+    EXPECT_EQ(session.write().delete_selected_pieces(), 1u);
+    EXPECT_EQ(session.read().root().get_hello_marker(marker), nullptr);
+    EXPECT_EQ(session.read().root().get_shape(near), nullptr) << "its shapes go with it";
+    EXPECT_TRUE(session.read().selection().empty());
+
+    ASSERT_EQ(session.write().undo(), true);
+    ASSERT_NE(session.read().root().get_hello_marker(marker), nullptr);
+    EXPECT_EQ(session.read().root().get_hello_marker_shapes(marker).size(), 2u);
+    EXPECT_EQ(rect_of(far), far_after);
+    ASSERT_EQ(session.write().redo(), true);
+    EXPECT_EQ(session.read().root().get_hello_marker(marker), nullptr);
+}
+
 // HelloMarker is labelled with its name (render=Render(..., label_field="name")):
 // a named marker draws text over its fill that an unnamed one doesn't, and
 // the label hides with the marker's row.

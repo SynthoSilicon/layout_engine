@@ -159,6 +159,33 @@ TEST(Geometry, TransformTranslatesEveryRectPolygonAndPathInAShapeAndLeavesOtherF
     expect_point_eq(moved.paths[0].polygon.points[0], Point{5, -5});
 }
 
+TEST(Geometry, TranslateMovesEveryKindOfGeometryInAShape)
+{
+    ShapeData shape;
+    shape.rects.push_back(Rect{.ll = {0, 0}, .ur = {10, 10}});
+    shape.polygons.push_back(Polygon{.points = {{0, 0}, {10, 0}, {10, 10}}});
+    shape.paths.push_back(Path{.width = 4, .polygon = Polygon{.points = {{0, 0}, {10, 0}}}});
+    shape.vias.push_back(ShapeVia{.origin = {1, 2}});
+    shape.via_iterates.push_back(ShapeViaIterate{.origin = {3, 4}});
+    shape.rect_iterates.push_back(RectIterate{.rect = Rect{.ll = {0, 0}, .ur = {1, 1}}, .num_x = 2, .num_y = 2, .space_x = 5, .space_y = 5});
+    shape.polygon_iterates.push_back(PolygonIterate{.polygon = Polygon{.points = {{0, 0}, {1, 0}, {1, 1}}}});
+    shape.path_iterates.push_back(PathIterate{.path = Path{.width = 2, .polygon = Polygon{.points = {{0, 0}, {1, 0}}}}});
+    shape.texts.push_back(Text{.label = "a", .location = {2, 2}, .size = 1.0});
+
+    const ShapeData moved = Geometry::translate(shape, Point{5, -5});
+
+    expect_point_eq(moved.rects[0].ll, Point{5, -5});
+    expect_point_eq(moved.polygons[0].points[0], Point{5, -5});
+    expect_point_eq(moved.paths[0].polygon.points[0], Point{5, -5});
+    expect_point_eq(moved.vias[0].origin, Point{6, -3});
+    expect_point_eq(moved.via_iterates[0].origin, Point{8, -1});
+    expect_point_eq(moved.rect_iterates[0].rect.ll, Point{5, -5});
+    EXPECT_EQ(moved.rect_iterates[0].space_x, 5) << "the step is unchanged";
+    expect_point_eq(moved.polygon_iterates[0].polygon.points[0], Point{5, -5});
+    expect_point_eq(moved.path_iterates[0].path.polygon.points[0], Point{5, -5});
+    expect_point_eq(moved.texts[0].location, Point{7, -3});
+}
+
 TEST(Geometry, EnsureClosedReturnsInputUnchangedWhenFewerThanTwoPoints)
 {
     EXPECT_TRUE(Geometry::ensure_closed({}).empty());

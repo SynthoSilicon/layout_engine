@@ -1,6 +1,7 @@
 #include "api_internal.hpp"
 #include "interaction_types.hpp"
 #include "edit_ops.hpp"
+#include "views.hpp"
 #include "../geometry/geometry.hpp"
 #include "generated/api/snapshot_appliers.hpp"
 #include <spdlog/spdlog.h>
@@ -19,11 +20,11 @@ using namespace le::api_detail;
 
 namespace
 {
-    // apply_shape_snapshot, plus Shape.vias/via_iterates and the DEF masks
-    // (rect_/polygon_/path_masks, index-parallel to their pieces) - the
-    // generated update_shape (and so the generated snapshot applier)
-    // carries none of them, and Move/Delete change them. Used for every
-    // Shape edit this file records.
+    // apply_shape_snapshot, plus Shape.vias/via_iterates, the iterates and
+    // texts, and the DEF masks (rect_/polygon_/path_masks, index-parallel
+    // to their pieces) - the generated update_shape (and so the generated
+    // snapshot applier) carries none of them, and Move/Delete change them.
+    // Used for every Shape edit this file records.
     bool apply_shape_snapshot_with_vias(le::Root &root, le::ShapeId id, const le::ShapeData &data)
     {
         if (!le::apply_shape_snapshot(root, id, data))
@@ -32,6 +33,10 @@ namespace
         {
             shape->vias = data.vias;
             shape->via_iterates = data.via_iterates;
+            shape->rect_iterates = data.rect_iterates;
+            shape->polygon_iterates = data.polygon_iterates;
+            shape->path_iterates = data.path_iterates;
+            shape->texts = data.texts;
             shape->rect_masks = data.rect_masks; // Delete removes a piece's mask with it
             shape->polygon_masks = data.polygon_masks;
             shape->path_masks = data.path_masks;
@@ -469,13 +474,15 @@ namespace
     // refresh_armed_move_geometry_unlocked. An empty one-piece Shape
     // (drawing nothing) if the shape itself or the piece index has gone
     // stale since it was selected, rather than crashing or substituting
-    // the wrong piece. Also empty for the Row/Placement/Region
-    // alternatives: Rows/Regions aren't movable, and a Placement's ghost
-    // is planned per frame instead (plan_moving_placements_unlocked -
-    // its snapped position depends on the live mouse, not one shared
-    // offset).
+    // the wrong piece. A rendered object's is all of its Shapes, which
+    // move together. Empty for the Row/Placement/Region alternatives:
+    // Rows/Regions aren't movable, and a Placement's ghost is planned per
+    // frame instead (plan_moving_placements_unlocked - its snapped
+    // position depends on the live mouse, not one shared offset).
     le::ShapeData move_ghost_piece_unlocked(LeHandle *handle, const LeHandle::SelectedObject &selected)
     {
+        if (const le::RenderedObject *object = std::get_if<le::RenderedObject>(&selected))
+            return rendered_object_geometry(handle->root, *object, handle->current_layout());
         const LeHandle::ShapePiece *piece = std::get_if<LeHandle::ShapePiece>(&selected);
         if (!piece)
             return le::ShapeData{};
@@ -624,7 +631,19 @@ namespace
         for (size_t moving_index = 0; moving_index < moving_pieces.size() && moving_index < deltas->size(); ++moving_index)
         {
             const LeHandle::SelectedObject &selected = moving_pieces[moving_index];
-            // Only ShapePieces here - Placements commit from
+            // A rendered object moves every one of its Shapes whole.
+            if (const le::RenderedObject *object = std::get_if<le::RenderedObject>(&selected))
+            {
+                for (const le::ShapeId shape_id : rendered_object_shapes(handle->root, *object))
+                    if (const le::ShapeData *shape = handle->root.get_shape(shape_id))
+                    {
+                        const le::ShapeData before = *shape;
+                        store_owner_geometry(handle, le::GeometryId(shape_id), before, le::Geometry::translate(before, (*deltas)[moving_index]));
+                    }
+                handle->root.bump_mutation_version();
+                continue;
+            }
+            // Otherwise only ShapePieces here - Placements commit from
             // placement_targets below, Rows/Regions aren't movable.
             const LeHandle::ShapePiece *piece = std::get_if<LeHandle::ShapePiece>(&selected);
             if (!piece)
@@ -713,14 +732,21 @@ namespace
     // Shape or Wire are removed highest index
     // first per kind, so earlier deletions don't shift later ones. A Shape
     // or Wire left with no geometry is deleted too (its owner stays); undo
-    // recreates it whole from its pre-delete snapshot.
+    // recreates it whole from its pre-delete snapshot. A selected rendered
+    // object is deleted whole (its delete_<type>, Shapes and all), counting
+    // as one.
     int32_t delete_selected_pieces_unlocked(LeHandle *handle)
     {
         std::map<le::GeometryId, std::vector<const LeHandle::ShapePiece *>> by_shape;
+        std::vector<le::RenderedObject> objects;
         for (const LeHandle::SelectedObject &selected : handle->selection())
+        {
             if (const LeHandle::ShapePiece *piece = std::get_if<LeHandle::ShapePiece>(&selected))
                 by_shape[piece->owner()].push_back(piece);
-        if (by_shape.empty())
+            else if (const le::RenderedObject *object = std::get_if<le::RenderedObject>(&selected))
+                objects.push_back(*object);
+        }
+        if (by_shape.empty() && objects.empty())
             return 0;
 
         handle->end_move();
@@ -754,11 +780,31 @@ namespace
             store_owner_geometry(handle, owner, before, after);
         }
         delete_owners(handle, emptied);
+        std::vector<le::RenderedObject> deleted_objects;
+        for (const le::RenderedObject &object : objects)
+        {
+            // A piece of one of its Shapes may have emptied and deleted it
+            // above; the object itself is still there.
+            if (!rendered_object_exists(handle->root, object))
+                continue;
+            const std::expected<void, std::string> result = std::visit([&](auto id) -> std::expected<void, std::string>
+                                                                       { return le::edit::delete_object(*handle, id); },
+                                                                       le::object_id(object));
+            if (!result)
+            {
+                spdlog::error("Delete: {}", result.error());
+                continue;
+            }
+            deleted_objects.push_back(object);
+            ++deleted;
+        }
         if (deleted == 0)
             step->fail();
         step.reset();
         for (const LeHandle::ShapePiece &piece : removed)
             handle->deselect(piece);
+        for (const le::RenderedObject &object : deleted_objects)
+            handle->deselect(object);
         if (deleted > 0)
             handle->root.bump_mutation_version();
         return deleted;

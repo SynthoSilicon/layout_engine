@@ -1459,7 +1459,7 @@ proc delete_selected_pieces {args} {
 }
 register_command_help delete_selected_pieces \
     "delete_selected_pieces \[-help\]" \
-    "Deletes each selected shape piece - a rect, polygon, path, via or via array - from its shape, as the Edit-mode Delete button and the Del key do in the GUI. A shape left with no geometry is deleted too; owners (a route, a terminal port, ...) and any other selected objects stay. Undoable. Returns how many pieces were deleted." \
+    "Deletes each selected shape piece - a rect, polygon, path, via or via array - from its shape, as the Edit-mode Delete button and the Del key do in the GUI. A shape left with no geometry is deleted too; owners (a route, a terminal port, ...) stay. A selected extension object drawn in the layout (such as hello_marker:) is deleted whole, shapes and all; any other selected objects stay. Undoable, as one step. Returns how many pieces and objects were deleted." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }

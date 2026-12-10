@@ -545,7 +545,10 @@ def extend(schema):
   one, selects the object itself (a `le::RenderedObject`), which the
   Properties panel shows; `get_selection` gives its token
   (`my_ext_marker:...`) and `select` takes one, so a Tcl command can act on
-  what the user picked: `my_ext_assign -markers [get_selection]`. Without
+  what the user picked: `my_ext_assign -markers [get_selection]`. In Edit
+  mode, Move moves every shape of each selected object and Delete deletes
+  the object (its `delete_<type>`), each one undo step; Resize works on
+  shape pieces only. Without
   `has_selectable_objects=True` nothing on the purpose can be selected,
   and it has no selection toggle. The purpose's name and
   label start with your prefix. `render=` isn't stored data, so adding it
@@ -963,7 +966,9 @@ The first version.
 - Selecting rendered objects whole (added in 0.3, without a version bump):
   `le::RenderedObject` in `SelectedObject` and `SelectableObject`,
   `le::object_id` and `le::rendered_object`; a click on such an object's
-  shape selects the object, no longer one of its shape's pieces.
+  shape selects the object, no longer one of its shape's pieces. Edit
+  mode's Move moves every shape of a selected object, and Delete
+  (`delete_selected_pieces`) deletes the object.
 - Database classes: `schema_ext.py` (`VERSION`, `extend(schema)`), its
   `schema_history/` and `migrations/` (`Migration(extension=...,
   depends_on_core=...)`, `--migrate-extension`), and the `"extensions"`

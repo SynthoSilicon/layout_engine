@@ -126,10 +126,11 @@ namespace le::gui
                              provider.state().placement_move.selected_count > 0 ? "Not available while a placement is selected" : nullptr);
 
             // Delete: removes the selected shape pieces (and any shape left
-            // empty), never their owners.
+            // empty), never their owners, and selected rendered objects
+            // whole.
             ImGui::SameLine();
             if (draw_button(Icon::Delete, "Delete", "Del",
-                            provider.state().selected_shape_piece_count == 0 ? "Select shape parts to delete first" : nullptr))
+                            provider.state().deletable_count == 0 ? "Select shapes to delete first" : nullptr))
                 provider.delete_selected_pieces();
 
             // Lock: fixes the selected placements in place; once every one

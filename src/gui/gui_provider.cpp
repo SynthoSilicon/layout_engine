@@ -82,7 +82,7 @@ namespace le::gui
 
         const bool edit_mode = state_.mode == InteractionMode::EDIT;
         state_.placement_move.selected_count = edit_mode ? count_selected<PlacementId>(selection) : 0;
-        state_.selected_shape_piece_count = edit_mode ? count_selected<ShapePiece>(selection) : 0;
+        state_.deletable_count = edit_mode ? count_selected<ShapePiece>(selection) + count_selected<RenderedObject>(selection) : 0;
         if (state_.placement_move.selected_count > 0)
         {
             state_.placement_move.snap_mode = view.placement_snap_mode();
