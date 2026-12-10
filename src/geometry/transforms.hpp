@@ -48,6 +48,32 @@ namespace le
             return out;
         }
 
+        /// @brief `data` with all of its geometry translated by `offset`:
+        /// rects, polygons, paths, via and via array origins, the rect/
+        /// polygon/path iterates' first element, and text locations.
+        static ShapeData translate(const ShapeData &data, const Point &offset)
+        {
+            ShapeData out = translate_rects_polygons_paths(data, offset);
+            const auto move = [&](Point &p)
+            {
+                p.x += offset.x;
+                p.y += offset.y;
+            };
+            for (auto &via : out.vias)
+                move(via.origin);
+            for (auto &via : out.via_iterates)
+                move(via.origin);
+            for (auto &iterate : out.rect_iterates)
+                iterate.rect = transform(iterate.rect, offset);
+            for (auto &iterate : out.polygon_iterates)
+                iterate.polygon = transform(iterate.polygon, offset);
+            for (auto &iterate : out.path_iterates)
+                iterate.path = transform(iterate.path, offset);
+            for (auto &text : out.texts)
+                move(text.location);
+            return out;
+        }
+
         /// @brief The linear (rotate/mirror-only, about local (0,0)) part
         /// of one of the 8 standard LEF/DEF placement orientations:
         /// x' = a*x + b*y ; y' = c*x + d*y. Coefficients are always in

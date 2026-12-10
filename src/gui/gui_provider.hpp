@@ -73,8 +73,9 @@ namespace le::gui
             bool is_command_running = false; // a Tcl command holds renders
             bool is_move_armed = false;
             bool is_resize_armed = false;
-            // The Edit-mode Delete button's targets; refreshed in Edit mode only.
-            size_t selected_shape_piece_count = 0;
+            // The Edit-mode Delete button's targets (shape pieces and rendered
+            // objects); refreshed in Edit mode only.
+            size_t deletable_count = 0;
 
             struct StatusBar
             {

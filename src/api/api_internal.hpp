@@ -86,6 +86,8 @@ namespace le::api_detail
     bool rendered_object_exists(const le::Root &root, const le::RenderedObject &object);
     /// @brief Every Shape of a rendered object, merged (vias expanded).
     le::ShapeData rendered_object_geometry(const le::Root &root, const le::RenderedObject &object, le::LayoutId layout_id);
+    /// @brief A rendered object's Shapes; empty if it's gone.
+    std::vector<le::ShapeId> rendered_object_shapes(const le::Root &root, const le::RenderedObject &object);
 
     /// @brief One selected object's outline geometry in dbu, for the
     /// selection overlay.

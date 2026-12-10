@@ -412,8 +412,9 @@ namespace le
         void arm_move();
         void cancel_move();
         void set_placement_snap_mode(PlacementSnapMode mode);
-        /// @brief Deletes the selected shape pieces; a Shape or Wire left
-        /// with no geometry is deleted too. How many pieces it deleted.
+        /// @brief Deletes the selected shape pieces, a Shape or Wire left
+        /// with no geometry too, and each selected rendered object whole,
+        /// as one undo step. How many pieces and objects it deleted.
         size_t delete_selected_pieces();
         /// @brief Rotates or flips every selected placement in place.
         std::expected<void, OrientationOpError> apply_placement_orientation_op(OrientationOp op);

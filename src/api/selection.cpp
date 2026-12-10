@@ -96,29 +96,37 @@ namespace le::api_detail
         return exists;
     }
 
+    std::vector<le::ShapeId> rendered_object_shapes(const le::Root &root, const le::RenderedObject &object)
+    {
+        std::vector<le::ShapeId> shapes;
+        if (!rendered_object_exists(root, object))
+            return shapes;
+        with_renderable(object.klass, [&]<class R>(R)
+                        {
+            const auto &owned = R::shapes(root, typename R::Id{object.index, object.generation});
+            shapes.assign(owned.begin(), owned.end()); });
+        return shapes;
+    }
+
     le::ShapeData rendered_object_geometry(const le::Root &root, const le::RenderedObject &object, le::LayoutId layout_id)
     {
         le::ShapeData out;
-        if (!rendered_object_exists(root, object))
-            return out;
-        with_renderable(object.klass, [&]<class R>(R)
-                        {
-            for (const le::ShapeId shape_id : R::shapes(root, typename R::Id{object.index, object.generation}))
+        for (const le::ShapeId shape_id : rendered_object_shapes(root, object))
+        {
+            const le::ShapeData *shape = root.get_shape(shape_id);
+            if (!shape)
+                continue;
+            out.rects.insert(out.rects.end(), shape->rects.begin(), shape->rects.end());
+            out.polygons.insert(out.polygons.end(), shape->polygons.begin(), shape->polygons.end());
+            out.paths.insert(out.paths.end(), shape->paths.begin(), shape->paths.end());
+            if (!shape->vias.empty() || !shape->via_iterates.empty())
             {
-                const le::ShapeData *shape = root.get_shape(shape_id);
-                if (!shape)
-                    continue;
-                out.rects.insert(out.rects.end(), shape->rects.begin(), shape->rects.end());
-                out.polygons.insert(out.polygons.end(), shape->polygons.begin(), shape->polygons.end());
-                out.paths.insert(out.paths.end(), shape->paths.begin(), shape->paths.end());
-                if (!shape->vias.empty() || !shape->via_iterates.empty())
-                {
-                    const le::ShapeData vias = expanded_via_geometry(root, le::ShapeData{.vias = shape->vias, .via_iterates = shape->via_iterates}, layout_id);
-                    out.rects.insert(out.rects.end(), vias.rects.begin(), vias.rects.end());
-                    out.polygons.insert(out.polygons.end(), vias.polygons.begin(), vias.polygons.end());
-                    out.paths.insert(out.paths.end(), vias.paths.begin(), vias.paths.end());
-                }
-            } });
+                const le::ShapeData vias = expanded_via_geometry(root, le::ShapeData{.vias = shape->vias, .via_iterates = shape->via_iterates}, layout_id);
+                out.rects.insert(out.rects.end(), vias.rects.begin(), vias.rects.end());
+                out.polygons.insert(out.polygons.end(), vias.polygons.begin(), vias.polygons.end());
+                out.paths.insert(out.paths.end(), vias.paths.begin(), vias.paths.end());
+            }
+        }
         return out;
     }
 
