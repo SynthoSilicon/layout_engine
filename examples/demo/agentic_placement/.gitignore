@@ -1,0 +1,4 @@
+# The demo container's working directory and the rehearsal's reference
+# extension: local only.
+work/
+reference/
