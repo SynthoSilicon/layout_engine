@@ -1,4 +1,5 @@
-# The demo container's working directory and the rehearsal's reference
-# extension: local only.
+# The demo container's working directory, run.sh's default design directory
+# and the rehearsal's reference extension: local only.
 work/
+data/
 reference/
