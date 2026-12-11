@@ -95,7 +95,8 @@ It should work in Docker on WSL2 and on Linux. The recording script is in
 ## Rehearsal results
 
 The rehearsal ran natively on this WSL2 Ubuntu 24.04 (GCC 13.3, 32 threads),
-not in the container (see Open items).
+before Docker was available here; the container was checked after the
+release (below).
 - **SDK.** Built locally from a Release tree with no extensions, using the SDK
   branch plus both fixes.
 - **Release.** Published as a signed fake v0.3.0 through le's test overrides
@@ -160,11 +161,13 @@ Follow-ups, not done:
   mode would look better on camera.
 - `le doctor` doesn't know the SDK route.
 
-## Open items for you
+## Release and container
 
-- Sign and push the `v0.3.0` tag once the PRs are merged (docs/RELEASING.md).
-  The release workflow then publishes the bundle, the SDK and the wheel.
-- Turn on Docker Desktop's WSL integration for this distro (or install
-  Docker Engine in it). Docker wasn't available here, so the container itself
-  wasn't run. The same steps were rehearsed natively on this Ubuntu 24.04
-  (same GCC 13).
+- **v0.3.0** was released from `ee5eef3` (signed tag). The release workflow
+  published the bundle, the SDK and the wheel, each with a good signature.
+- **The README's steps against the published assets** worked in a fresh
+  venv: `pip install` of the wheel, `le init`, `le new-extension proto
+  --template command`, `le add`. `le install` took the SDK route in 80 s,
+  and `le test proto` passed. With the reference `proto` copied in (the "If
+  a take goes wrong" steps) it built in 75 s and its 4 tests passed.
+- **The container:** `run.sh` under Docker ran the whole flow correctly.
