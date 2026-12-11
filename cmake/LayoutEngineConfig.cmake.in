@@ -51,9 +51,12 @@ set(le_sdk_include "${LE_SDK_PREFIX}/include")
 set(le_sdk_bundle "${LE_SDK_PREFIX}/bundle")
 find_package(Threads REQUIRED)
 find_package(OpenGL REQUIRED)
-file(GLOB le_sdk_tbb "${le_sdk_bundle}/libtbb.so.*")
-list(SORT le_sdk_tbb)
-list(GET le_sdk_tbb 0 le_sdk_tbb)
+# libtbb.so.<major> is a symlink to libtbb.so.<major>.<minor>: link the
+# shortest name, the soname, but copy and install them all, or the bundle's
+# link dangles and the loader falls through to the host's TBB (or none).
+file(GLOB le_sdk_tbb_files "${le_sdk_bundle}/libtbb.so.*")
+list(SORT le_sdk_tbb_files)
+list(GET le_sdk_tbb_files 0 le_sdk_tbb)
 
 if(NOT TARGET le_sdk_engine)
     add_library(le_sdk_tbb SHARED IMPORTED GLOBAL)
@@ -153,7 +156,7 @@ macro(le_sdk_build)
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN")
-    set(le_sdk_runtime_files "${le_sdk_bundle}/le_tcl_procs.tcl" "${le_sdk_bundle}/le_tcl_procs_generated.tcl" ${le_sdk_tbb})
+    set(le_sdk_runtime_files "${le_sdk_bundle}/le_tcl_procs.tcl" "${le_sdk_bundle}/le_tcl_procs_generated.tcl" ${le_sdk_tbb_files})
     file(COPY ${le_sdk_runtime_files} "${le_sdk_bundle}/fonts" DESTINATION "${PROJECT_BINARY_DIR}")
 
     install(TARGETS le_shell RUNTIME DESTINATION . COMPONENT bundle)
