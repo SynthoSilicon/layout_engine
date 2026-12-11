@@ -42,14 +42,14 @@ editing.
 
 ```
 ./run.sh /path/to/design
-pip install https://github.com/SynthoSilicon/layout_engine/releases/download/v0.3.0/layout_engine_le-0.3.0-py3-none-any.whl
+pip install https://github.com/SynthoSilicon/layout_engine/releases/download/v0.3.1/layout_engine_le-0.3.1-py3-none-any.whl
 le init chip && cd chip
 le new-extension proto --template command
 le add proto --path proto
 le install                    # ✂ downloads and verifies the SDK, builds the template (about 80 s)
 ```
 
-`le install` prints `building the extensions against the Layout Engine 0.3.0
+`le install` prints `building the extensions against the Layout Engine 0.3.1
 SDK - Layout Engine itself is prebuilt`: only the extension compiles. The SDK
 is cached in a volume, so later takes skip the 44 MB download.
 

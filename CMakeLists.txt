@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(layout_engine_backend VERSION 0.3.0 LANGUAGES C CXX)
+project(layout_engine_backend VERSION 0.3.1 LANGUAGES C CXX)
 
 # The extension SDK's version (src/extension/le/extension.hpp): bumped on any
 # breaking change to it, and checked against each extension's manifest.
