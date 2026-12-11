@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake swig tcl-dev libreadline-dev libgl-dev ccache \
     python3 python3-venv git openssh-client ca-certificates curl less nano \
-    libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxext6 libgl1 libglx-mesa0 libgl1-mesa-dri \
+    libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxext6 libgl1 libopengl0 libglx-mesa0 libgl1-mesa-dri \
  && rm -rf /var/lib/apt/lists/*
 
 # A user with the host user's id, so files in the bind-mounted work
