@@ -1,6 +1,8 @@
 #include "../../database/library_helpers.hpp"
 #include "../sv_reader.hpp"
+#include "../../test_support/scratch_dir.hpp"
 #include <gtest/gtest.h>
+#include <fstream>
 #include <string>
 
 #include "slang/ast/ASTVisitor.h"
@@ -618,4 +620,33 @@ TEST(SVReader, RtlSupplyNetsArePowerAndGroundAndTheirPortsFollow)
     for (const InstanceId id : root.get_schematic_instances(top))
         if (const std::optional<std::string> &text = root.get_instance(id)->rtl_text)
             EXPECT_EQ(text->find("supply"), std::string::npos) << *text;
+}
+
+TEST(SVReader, ReportsTheFirstFewDiagnosticsOfAKindAndCountsTheRest)
+{
+    // Every instance leaves both supply pins unconnected: 60 warnings of
+    // one kind.
+    const std::string path = le::test::scratch_path("repeated_diagnostics.v");
+    {
+        std::ofstream out(path);
+        out << "module CELL (input A, inout VDD, inout VSS);\nendmodule\n";
+        out << "module top (input a);\n";
+        for (int i = 0; i < 30; ++i)
+            out << "  CELL u" << i << " (.A(a));\n";
+        out << "endmodule\n";
+    }
+    Root root;
+    SVReader reader;
+    ASSERT_EQ(reader.read_netlist({path}, root, "test_lib"), 0);
+    size_t shown = 0, summaries = 0;
+    for (const std::string &line : reader.messages())
+    {
+        if (line.find("warning:") != std::string::npos && line.find("unconnected-inout-port") != std::string::npos)
+            ++shown;
+        if (line.find("50 more") != std::string::npos)
+            ++summaries;
+    }
+    EXPECT_EQ(shown, 10u);
+    EXPECT_EQ(summaries, 1u);
+    EXPECT_EQ(root.get_schematic_instances(root.get_design_schematic(find_design_by_name(root, "top"))).size(), 30u);
 }

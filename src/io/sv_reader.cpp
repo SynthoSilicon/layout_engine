@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -49,6 +50,52 @@ namespace le
                 spdlog::warn("{}", line);
             else
                 spdlog::info("{}", line);
+        }
+
+        // How many diagnostics of one kind (slang's DiagCode) are reported in
+        // full: a flat netlist can repeat one per instance (an unconnected
+        // supply pin on every cell), and formatting millions of them would
+        // dominate the read.
+        constexpr size_t kDiagnosticsPerKind = 10;
+
+        // Logs `diagnostics` and keeps each line in `messages`: the first
+        // kDiagnosticsPerKind of each kind in full, then one line per kind
+        // saying how many more there were.
+        void report_diagnostics(const slang::SourceManager &source_manager, const slang::Diagnostics &diagnostics,
+                                std::vector<std::string> &messages)
+        {
+            std::map<slang::DiagCode, size_t> counts;
+            slang::Diagnostics shown;
+            for (const slang::Diagnostic &diagnostic : diagnostics)
+            {
+                if (++counts[diagnostic.code] <= kDiagnosticsPerKind)
+                    shown.push_back(diagnostic);
+            }
+            const std::string report = slang::DiagnosticEngine::reportAll(source_manager, shown);
+            size_t line_start = 0;
+            while (line_start <= report.size())
+            {
+                const size_t line_end = report.find('\n', line_start);
+                const std::string line =
+                    report.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
+                if (!line.empty())
+                {
+                    log_diagnostic_line(line);
+                    messages.push_back(line);
+                }
+                if (line_end == std::string::npos)
+                    break;
+                line_start = line_end + 1;
+            }
+            for (const auto &[code, count] : counts)
+            {
+                if (count <= kDiagnosticsPerKind)
+                    continue;
+                const std::string line = fmt::format("read_verilog: {} more {} diagnostics not shown", count - kDiagnosticsPerKind,
+                                                     slang::toString(code));
+                spdlog::warn("{}", line);
+                messages.push_back(line);
+            }
         }
 
         // Each view can only be read once per design: every module
@@ -1057,21 +1104,7 @@ namespace le
         for (const auto *top_instance : design_root.topInstances)
             visit_instance(*top_instance, std::string(top_instance->name), SchematicId{});
 
-        const std::string report = slang::DiagnosticEngine::reportAll(source_manager, compilation.getAllDiagnostics());
-        size_t line_start = 0;
-        while (line_start <= report.size())
-        {
-            const size_t line_end = report.find('\n', line_start);
-            const std::string line = report.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
-            if (!line.empty())
-            {
-                log_diagnostic_line(line);
-                messages_.push_back(line);
-            }
-            if (line_end == std::string::npos)
-                break;
-            line_start = line_end + 1;
-        }
+        report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_);
 
         link_unresolved_instances(root);
 
@@ -1382,22 +1415,7 @@ namespace le
 
         for (const auto &tree : trees)
         {
-            const std::string report = slang::DiagnosticEngine::reportAll(source_manager, tree->diagnostics());
-            size_t line_start = 0;
-            while (line_start <= report.size())
-            {
-                const size_t line_end = report.find('\n', line_start);
-                const std::string line =
-                    report.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
-                if (!line.empty())
-                {
-                    log_diagnostic_line(line);
-                    messages_.push_back(line);
-                }
-                if (line_end == std::string::npos)
-                    break;
-                line_start = line_end + 1;
-            }
+            report_diagnostics(source_manager, tree->diagnostics(), messages_);
         }
 
         link_unresolved_instances(root);
