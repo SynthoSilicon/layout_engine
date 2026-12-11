@@ -48,6 +48,20 @@ namespace le::ext
         std::string directory;
     };
 
+    /// @brief A design-view mode an extension adds beside Select, Edit and
+    /// Ruler (Registry::add_mode). The core names it - `set_mode <name>`
+    /// switches to it, `get_mode` returns it - and shows its description in
+    /// the Info panel; the extension's GUI gives it a button and handles
+    /// its clicks and drags (le::ext::GuiRegistry::add_mode).
+    struct ModeInfo
+    {
+        /// @brief Its `set_mode` keyword: lowercase letters, digits and
+        /// underscores, starting with a letter, and not a core mode's name.
+        std::string name;
+        /// @brief How to use it, shown while it's the current mode.
+        std::string description;
+    };
+
     /// @brief An extension's section of settings.json:
     /// `"extensions": {"<name>": {"version": N, ...}}`, saved and loaded with
     /// the core settings (nlohmann::json, which the SDK provides). Both
@@ -123,6 +137,15 @@ namespace le::ext
             return mutation_listeners_;
         }
 
+        /// @brief Adds a design-view mode for the extension being registered.
+        /// Refused, with a warning, if the name isn't a valid keyword or
+        /// another mode has it.
+        void add_mode(ModeInfo mode);
+        /// @brief Every extension mode: (extension name, mode), in registration order.
+        const std::vector<std::pair<std::string, ModeInfo>> &modes() const { return modes_; }
+        /// @brief The mode named `name`, or nullptr.
+        const ModeInfo *find_mode(std::string_view name) const;
+
         /// @brief Records where an extension's files are (le_shell does,
         /// from extensions.json).
         void set_directory(const std::string &extension, std::string directory);
@@ -135,6 +158,7 @@ namespace le::ext
         std::map<std::string, SettingsSection> settings_;
         std::vector<std::pair<std::string, void (*)(OverlayContext &)>> overlays_;
         std::vector<std::pair<std::string, void (*)(ExtensionContext &, const MutationEvent &)>> mutation_listeners_;
+        std::vector<std::pair<std::string, ModeInfo>> modes_;
     };
 
     /// @brief This process's registry. Filled once by register_all() at

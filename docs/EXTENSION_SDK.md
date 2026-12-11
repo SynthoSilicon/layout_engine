@@ -214,6 +214,7 @@ le_add_extension(my_ext
     TCL_SOURCES   tcl/my_ext_tcl.cpp      # their C++ (needs Tcl; le_tcl only)
     TCL_INIT                              # TCL_SOURCES define le_ext_my_ext_init_tcl
     GUI_SOURCES   gui/my_ext_gui.cpp      # windows and menus; define le_ext_my_ext_register_gui
+    GUI_ICONS     gui/icons.svg           # your own icons, as my_ext/icons.hpp (GUI_SOURCES only)
     LINK          Boost::graph            # your own third-party dependencies
 )
 ```
@@ -724,17 +725,24 @@ void le_ext_my_ext_register_gui(le::ext::GuiRegistry &registry)
   (Extensions → my_ext → Do it).
 - **Toolbar buttons** (`add_toolbar_button`) follow the core ones in the
   design view's toolbar, in the modes you choose (`TOOLBAR_SELECT`,
-  `TOOLBAR_EDIT`, `TOOLBAR_RULER`; all by default).
+  `TOOLBAR_EDIT`, `TOOLBAR_RULER`, `TOOLBAR_EXTENSION_MODES`; all by
+  default). Give `mode` an extension mode's name to show one in that mode
+  only.
 - **Shortcuts** (`add_key_binding`: an `ImGuiKey` plus Ctrl/Shift/Alt)
   work while the mouse is over the design view and no text field has
   focus. Keys Layout Engine uses (Z F D S E R M, 0-9, the arrows, Escape,
   Delete, with any modifiers) are refused, and so is a combination another
-  extension took first; each refusal is logged.
+  extension took first; each refusal is logged. Give `mode` an extension
+  mode's name to make one live in that mode only; two such bindings in
+  different modes may share a key.
+- **Modes** (below) add a button to the mode column beside Select, Edit and
+  Ruler, and take over the design view's clicks and drags while current.
 - **Icons:** `le::Icon` is the built-in icon set, used for every core
-  button: a toolbar button's `icon`, or `le::ext::icon(le::Icon::Move)` in
-  your windows (an ImGui item, the font size unless you pass one; follow it
-  with `ImGui::SameLine()` for a label). They're vector paths, sharp at any
-  size, in the text color.
+  button: a toolbar button's or mode's `icon`, or
+  `le::ext::icon(le::Icon::Move)` in your windows (an ImGui item, the font
+  size unless you pass one; follow it with `ImGui::SameLine()` for a
+  label). They're vector paths, sharp at any size, in the text color.
+  For your own, draw an SVG sheet and pass it as `GUI_ICONS` (below).
 - **Fonts:** `add_font(name, file, size)` adds a font for your
   windows, fetched with `ctx.font(name)`. Files are relative to your
   extension directory: list them under `resources` so the bundle installs
@@ -761,6 +769,61 @@ void le_ext_my_ext_register_gui(le::ext::GuiRegistry &registry)
     lock, so use `with_data<T>()` for anything they share.
   - `is_busy()`, `selection_count()` and `selected_object(i)` (an
     `le::ObjectId`: a selected piece is its Shape or Wire) cover the rest.
+
+### Modes
+
+A mode has two halves. The core one, `Registry::add_mode` in
+`le_ext_my_ext_register`, names it: Tcl's `set_mode my_ext_region` and
+`get_mode` use the name (lowercase letters, digits and `_`, starting with a
+letter, never `select`/`edit`/`ruler`; prefix it with your extension's),
+its `description` is the design view's hint while it's current, and it
+works without a GUI (`le_tcl`). The GUI half, `GuiRegistry::add_mode` with
+the same name, adds the button and the mouse handling:
+
+```cpp
+// le_ext_my_ext_register:
+registry.add_mode({.name = "my_ext_region", .description = "Drag a region to place into"});
+
+// le_ext_my_ext_register_gui:
+registry.add_mode({.name = "my_ext_region",
+                   .label = "Region",
+                   .icon = my_ext::icons::icon(my_ext::icons::Icon::Region),
+                   .tooltip = "Drag a placement region",
+                   .on_drag = show_preview,   // keep the rectangle in with_data<T>(); an overlay draws it
+                   .on_release = add_region,  // run_tcl_command(...): in history, one undo step
+                   .on_cancel = clear_preview});
+```
+
+While it's current the core leaves the left button in the design view to
+you; pan, zoom, rectangle zoom (right drag) and the console keep working.
+Each handler gets a `ModeEvent`: the point under the mouse and where the
+press started, in dbu and (once a Technology is read) microns, whether a
+release is a click (moved under 4 px), and Ctrl/Shift/Alt. `on_press`,
+`on_drag` (when the mouse moves during a press) and `on_release` follow
+one press; `on_cancel` ends one instead when Escape is pressed or the mode
+changes. `on_hover` fires when the mouse moves without a press, and
+`on_enter`/`on_exit` when the mode is chosen and left. Escape doesn't
+leave the mode: the mode buttons, S/E/R and `set_mode` do. Change the
+design with `run_tcl_command`, never `write()`, as everywhere in the GUI.
+Nothing snaps for you: `ModeEvent` holds the raw point.
+
+A mode's GUI half is refused (and logged) unless the same extension
+registered its core half.
+
+### Your own icons: `GUI_ICONS`
+
+`GUI_ICONS gui/icons.svg` generates `my_ext/icons.hpp` for your
+`GUI_SOURCES` from an SVG sheet in the same form as Layout Engine's own
+(`assets/icons/cad-icons-hairline.svg`): one `<symbol id="cad-NAME">` per
+icon on a square `viewBox`, drawn with `<path>`s (`M L H V A C S Z`, plus
+their relative forms) styled `stroke:currentColor;fill:none` or
+`stroke:none;fill:currentColor` (convex fills only), optionally with
+`opacity`; `stroke-width` on a `<g>` sets the line weight. `cad-place-region`
+becomes `my_ext::icons::Icon::PlaceRegion`, and
+`my_ext::icons::icon(Icon::PlaceRegion)` the `le::ext::IconRef` that a
+mode's or toolbar button's `icon` and `le::ext::icon()` take, beside the
+built-in `le::Icon`s. A sheet the generator can't read fails the build
+with the reason.
 
 ## Tcl commands
 
@@ -918,8 +981,9 @@ none named).
 
 Only these are the SDK. Anything else in Layout Engine may change in any
 release without notice.
-- `<le/extension.hpp>`, `<le/extension_tcl.hpp>`, `<le/extension_gui.hpp>`
-  and `<le/extension_overlay.hpp>` (with Blend2D, which overlays draw with)
+- `<le/extension.hpp>`, `<le/extension_tcl.hpp>`, `<le/extension_gui.hpp>`,
+  `<le/extension_icon.hpp>` and `<le/extension_overlay.hpp>` (with Blend2D,
+  which overlays draw with), and the headers `GUI_ICONS` generates
 - `le_add_extension()` and the `le_extension.toml` format
 - `schema_ext.py`'s `VERSION`/`extend()` contract and the `codegen.schema`
   `Klass`/`Field` it uses
@@ -1093,6 +1157,15 @@ The first version.
   reference as the token `get_<type>s` returns for that object (numeric
   for a class without a unique name, a Net by its path from the current
   Schematic, `design:LIB/NAME` for an ambiguous Design), so it resolves.
+- Extension modes and icons (added in 0.3, without a version bump: it
+  can't break an extension): `Registry::add_mode` (`ModeInfo`),
+  `GuiRegistry::add_mode` (`GuiMode`, `ModeEvent`), `InteractionMode::EXTENSION`
+  with `extension_mode()` and `WriteView::set_extension_mode` on the views,
+  `GuiToolbarButton::mode`, `GuiKeyBinding::mode`,
+  `TOOLBAR_EXTENSION_MODES` (in `TOOLBAR_ALL_MODES`), `ReadView::pixel_to_dbu`,
+  `le_add_extension(GUI_ICONS)` and `<le/extension_icon.hpp>`'s `IconSet`
+  and `IconRef`, which `GuiToolbarButton::icon` and `le::ext::icon` now
+  take (a `le::Icon` converts to one).
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core

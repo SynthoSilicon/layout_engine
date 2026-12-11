@@ -62,7 +62,7 @@ started from. Add what the task needs.
   writes an extension with one of everything, each part explained in
   comments: a database class drawn in the layout, undoable edits, Tcl
   commands, a GUI window, menu item, toolbar button, shortcut, settings,
-  an overlay, a mutation listener, a resource, and C++ and Tcl tests. Copy
+  a mode with its own icon, an overlay, a mutation listener, a resource, and C++ and Tcl tests. Copy
   its patterns, renamed to `xyz_ext`/`Xyz`; never add the scratch copy
   to the project.
 - **Tcl commands:** `help` and `man <command>` in `le_shell`, and
@@ -202,6 +202,20 @@ xyz_ext), `add_toolbar_button` (per interaction mode, with a `le::Icon`),
 never waits (an invalid view while an edit runs, so draw from
 `data<T>()`), and changes go through `ctx.run_tcl_command("xyz_...")`, so
 they're in the console history and one undo step.
+
+**Modes.** An interactive tool (drag a region, click to place) is a mode:
+`Registry::add_mode({.name = "xyz_...", .description})` in the core sources
+names it for `set_mode`/`get_mode`, and `GuiRegistry::add_mode` with the
+same name adds its button in the mode column and `on_press`/`on_drag`/
+`on_release`/`on_cancel`/`on_hover` handlers, each given a `ModeEvent`
+(dbu and micron points, the press's start, `is_click`, modifiers). While
+it's current the core leaves the view's left button to you; edit through
+`run_tcl_command`, preview through an overlay over `with_data<T>()`.
+Toolbar buttons and key bindings take `.mode = "xyz_..."` to appear only
+in it. Your own icons: `GUI_ICONS gui/icons.svg` in `le_extension.cmake`
+(`<symbol id="cad-name">` paths, like the core sheet) generates
+`xyz_ext/icons.hpp`; `xyz_ext::icons::icon(Icon::Name)` goes wherever an
+icon is taken.
 
 **Overlays.** `registry.add_overlay(draw)` from the core sources, with
 `<le/extension_overlay.hpp>`: Blend2D drawing on the design view through

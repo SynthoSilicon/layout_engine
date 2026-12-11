@@ -766,9 +766,25 @@ struct LeHandle
                 end_resize(); // ...and likewise Resize
             }
             interaction_.mode = mode;
+            if (mode != Mode::EXTENSION)
+                interaction_.extension_mode.clear();
             ++interaction_.mouse_version;
         }
         Mode mode() const { return interaction_.mode; }
+
+        // An extension's mode (Mode::EXTENSION), by its registered name;
+        // leaving a core mode for it finishes, cancels or disarms as
+        // set_mode does. The caller checks that `name` is registered.
+        void set_extension_mode(std::string name)
+        {
+            if (interaction_.mode == Mode::EXTENSION && interaction_.extension_mode == name)
+                return;
+            set_mode(Mode::EXTENSION);
+            interaction_.extension_mode = std::move(name);
+            ++interaction_.mouse_version;
+        }
+        // The current extension mode's name; empty in a core mode.
+        const std::string &extension_mode() const { return interaction_.extension_mode; }
 
         // --- Rulers ---
         // A ruler is a polyline of already-committed (grid-snapped)
@@ -1664,6 +1680,7 @@ struct LeHandle
             int32_t drag_start_y_px = 0;
             std::unordered_set<int32_t> held_keys;
             Mode mode = Mode::SELECT;
+            std::string extension_mode; // set only in Mode::EXTENSION
             std::vector<Ruler> rulers;
             uint64_t ruler_version = 0;
             bool ruler_free_form = false;

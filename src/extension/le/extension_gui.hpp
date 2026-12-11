@@ -5,8 +5,8 @@
 // design by running a Tcl command, so the change lands in the console's
 // history and in undo like every core GUI action.
 
-#include "generated/gui/icons.hpp"
 #include "le/extension.hpp"
+#include "le/extension_icon.hpp"
 
 #include <imgui.h>
 
@@ -112,16 +112,21 @@ namespace le::ext
         TOOLBAR_SELECT = 1u << 0,
         TOOLBAR_EDIT = 1u << 1,
         TOOLBAR_RULER = 1u << 2,
-        TOOLBAR_ALL_MODES = TOOLBAR_SELECT | TOOLBAR_EDIT | TOOLBAR_RULER,
+        /// @brief Any extension's mode (GuiMode).
+        TOOLBAR_EXTENSION_MODES = 1u << 3,
+        TOOLBAR_ALL_MODES = TOOLBAR_SELECT | TOOLBAR_EDIT | TOOLBAR_RULER | TOOLBAR_EXTENSION_MODES,
     };
 
     /// @brief A button in the design view's toolbar, after the core ones.
     struct GuiToolbarButton
     {
-        Icon icon{};         // from the built-in set (le::Icon)
+        IconRef icon{};      // a built-in le::Icon, or one of the extension's GUI_ICONS
         std::string label;   // under the icon
         std::string tooltip; // on hover (empty: none)
         uint32_t modes = TOOLBAR_ALL_MODES;
+        /// @brief An extension mode's name: shown in that mode only, and
+        /// `modes` is ignored. Empty: `modes` decides.
+        std::string mode;
         void (*action)(ExtGuiContext &) = nullptr;
     };
 
@@ -134,7 +139,65 @@ namespace le::ext
         bool ctrl = false;
         bool shift = false;
         bool alt = false;
+        /// @brief An extension mode's name: live in that mode only, so
+        /// modes may reuse each other's keys. Empty: in every mode.
+        std::string mode;
         void (*action)(ExtGuiContext &) = nullptr;
+    };
+
+    /// @brief A click, drag or hover in the design view, for a GuiMode.
+    struct ModeEvent
+    {
+        /// @brief Where the mouse is, in database units.
+        Point dbu;
+        /// @brief The same in microns; nullopt until a Technology is read.
+        std::optional<PointUm> um;
+        /// @brief Where the left button went down (on_drag, on_release);
+        /// `dbu`/`um` themselves for on_press and on_hover.
+        Point start_dbu;
+        std::optional<PointUm> start_um;
+        /// @brief on_release: the mouse barely moved since the press - a
+        /// click rather than a drag.
+        bool is_click = false;
+        bool ctrl = false;
+        bool shift = false;
+        bool alt = false;
+    };
+
+    /// @brief The GUI side of a mode the extension added with
+    /// Registry::add_mode: its button below Select, Edit and Ruler, and
+    /// what the left mouse button does in the design view while it's the
+    /// current mode. Panning, zooming (wheel, right-drag) and the core's
+    /// keys work as in any mode. Every handler is optional; like any GUI
+    /// callback, change the design by run_tcl_command, so each action is in
+    /// the console's history and undoes as one step, and draw previews
+    /// with an overlay (Registry::add_overlay) from state in data<T>()
+    /// (with_data<T>(): the overlay draws on the render thread).
+    struct GuiMode
+    {
+        /// @brief The Registry::add_mode name this is the GUI of.
+        std::string name;
+        /// @brief Under its icon; the mode column fits about eight characters.
+        std::string label;
+        IconRef icon{};
+        /// @brief On hover; empty shows the mode's name.
+        std::string tooltip;
+        /// @brief It became the current mode (its button, `set_mode`, ...),
+        /// or stopped being it.
+        void (*on_enter)(ExtGuiContext &) = nullptr;
+        void (*on_exit)(ExtGuiContext &) = nullptr;
+        /// @brief The left button went down over the design view.
+        void (*on_press)(ExtGuiContext &, const ModeEvent &) = nullptr;
+        /// @brief The mouse moved with the left button held.
+        void (*on_drag)(ExtGuiContext &, const ModeEvent &) = nullptr;
+        /// @brief The left button came up (ModeEvent::is_click tells a
+        /// click from a drag).
+        void (*on_release)(ExtGuiContext &, const ModeEvent &) = nullptr;
+        /// @brief A press ended without a release: Escape, or the release
+        /// went to another window.
+        void (*on_cancel)(ExtGuiContext &) = nullptr;
+        /// @brief The mouse moved over the design view with no button held.
+        void (*on_hover)(ExtGuiContext &, const ModeEvent &) = nullptr;
     };
 
     /// @brief One extension's GUI registrations, passed to its
@@ -148,6 +211,10 @@ namespace le::ext
         void add_menu_item(GuiMenuItem item);
         void add_toolbar_button(GuiToolbarButton button);
         void add_key_binding(GuiKeyBinding binding);
+        /// @brief The GUI of a mode this extension added with
+        /// Registry::add_mode; ignored, with a warning, if it added no mode
+        /// of that name or already gave it a GUI.
+        void add_mode(GuiMode mode);
         /// @brief A collapsible section of the Settings panel - for this
         /// extension's settings (Registry::add_settings saves them).
         void add_settings_panel(void (*draw)(ExtGuiContext &));
@@ -160,9 +227,10 @@ namespace le::ext
         std::string extension_name_;
     };
 
-    /// @brief Draws `icon` as an ImGui item `size` px square (0: the current
-    /// font size) in the text color - beside a label, `ImGui::SameLine()`.
-    void icon(Icon icon, float size = 0.0f);
+    /// @brief Draws `icon` (built-in or one of the extension's GUI_ICONS)
+    /// as an ImGui item `size` px square (0: the current font size) in the
+    /// text color - beside a label, `ImGui::SameLine()`.
+    void icon(IconRef icon, float size = 0.0f);
 
     /// @brief Calls each extension's `le_ext_<name>_register_gui` (those
     /// with GUI_SOURCES), in dependency order - generated; le_shell calls it

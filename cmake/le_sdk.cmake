@@ -17,8 +17,9 @@
 #   third-party headers extension code may include (nlohmann json, Blend2D,
 #   Dear ImGui, GoogleTest), with the include directories a build tree uses.
 # - share/layout_engine/: cmake/le_extension_manifests.cmake,
-#   cmake/le_extensions.cmake and codegen's extension_manifest.py, which
-#   LayoutEngineConfig.cmake reuses.
+#   cmake/le_extensions.cmake, codegen's extension_manifest.py and
+#   scripts/generate_icons.py (GUI_ICONS), which LayoutEngineConfig.cmake
+#   reuses.
 # - sdk.json: its version and the compiler it needs, for `le`; docs/: the
 #   SDK reference and the Tcl command reference.
 # - lib/cmake/LayoutEngine/: LayoutEngineConfig.cmake (cmake/LayoutEngineConfig.cmake.in),
@@ -200,6 +201,7 @@ install(FILES cmake/le_extension_manifests.cmake cmake/le_extensions.cmake
     DESTINATION share/layout_engine/cmake COMPONENT sdk)
 install(FILES codegen/codegen/__init__.py codegen/codegen/extension_manifest.py
     DESTINATION share/layout_engine/codegen/codegen COMPONENT sdk)
+install(FILES scripts/generate_icons.py DESTINATION share/layout_engine/scripts COMPONENT sdk)
 install(FILES ${le_sdk_dir}/LayoutEngineConfig.cmake ${le_sdk_dir}/LayoutEngineConfigVersion.cmake
     DESTINATION lib/cmake/LayoutEngine COMPONENT sdk)
 install(FILES ${le_sdk_dir}/sdk.json DESTINATION . COMPONENT sdk)

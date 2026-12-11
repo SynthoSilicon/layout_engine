@@ -37,6 +37,42 @@ namespace le::ext
             mutation_listeners_.emplace_back(extensions_.back().name, on_mutation);
     }
 
+    void Registry::add_mode(ModeInfo mode)
+    {
+        if (extensions_.empty())
+            return;
+        const std::string &extension = extensions_.back().name;
+        const std::string &name = mode.name;
+        const bool keyword = !name.empty() && name[0] >= 'a' && name[0] <= 'z' &&
+                             std::ranges::all_of(name, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (!keyword)
+        {
+            spdlog::warn("extension {}: mode \"{}\" is ignored - a mode's name is lowercase letters, digits and underscores, starting with a letter",
+                         extension, name);
+            return;
+        }
+        if (name == "select" || name == "edit" || name == "ruler")
+        {
+            spdlog::warn("extension {}: mode \"{}\" is ignored - Layout Engine has a mode of that name", extension, name);
+            return;
+        }
+        for (const auto &[owner, other] : modes_)
+            if (other.name == name)
+            {
+                spdlog::warn("extension {}: mode \"{}\" is ignored - extension {} already has a mode of that name", extension, name, owner);
+                return;
+            }
+        modes_.emplace_back(extension, std::move(mode));
+    }
+
+    const ModeInfo *Registry::find_mode(std::string_view name) const
+    {
+        for (const auto &[extension, mode] : modes_)
+            if (mode.name == name)
+                return &mode;
+        return nullptr;
+    }
+
     void ExtensionContext::request_redraw()
     {
         handle_->extension_overlay_version.fetch_add(1, std::memory_order_relaxed);

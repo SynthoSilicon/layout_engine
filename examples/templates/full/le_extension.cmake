@@ -15,5 +15,8 @@ le_add_extension(demo_ext
     # Windows, menus, toolbar buttons and shortcuts (linked into le_shell
     # only). Define le_ext_demo_ext_register_gui.
     GUI_SOURCES   gui/demo_gui.cpp
+    # Your own icons for GUI_SOURCES, from an SVG sheet: include
+    # "demo_ext/icons.hpp" and use demo_ext::icons::icon(Icon::Name).
+    GUI_ICONS     gui/icons.svg
     # Your own third-party libraries, e.g. LINK Boost::graph
 )

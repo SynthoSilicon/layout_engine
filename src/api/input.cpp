@@ -3,10 +3,12 @@
 #include "edit_ops.hpp"
 #include "views.hpp"
 #include "../geometry/geometry.hpp"
+#include "le/extension.hpp"
 #include "generated/api/snapshot_appliers.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <map>
 #include <optional>
 #include <span>
@@ -941,9 +943,19 @@ namespace le::edit
     {
         if (mode == InteractionMode::RULER)
             handle.reset_ruler_mode();
-        else
+        else if (mode != InteractionMode::EXTENSION)
             handle.set_mode(mode);
     }
+
+    std::expected<void, std::string> set_extension_mode(LeHandle &handle, std::string_view name)
+    {
+        if (!ext::registry().find_mode(name))
+            return std::unexpected(std::format("no mode named \"{}\"", name));
+        handle.set_extension_mode(std::string(name));
+        return {};
+    }
+
+    const std::string &extension_mode(const LeHandle &handle) { return handle.extension_mode(); }
 
     std::string_view tooltip(const LeHandle &handle)
     {
@@ -953,6 +965,10 @@ namespace le::edit
             return kEditModeTooltip;
         case InteractionMode::RULER:
             return kRulerModeTooltip;
+        case InteractionMode::EXTENSION:
+            if (const ext::ModeInfo *info = ext::registry().find_mode(handle.extension_mode()))
+                return info->description;
+            return {};
         case InteractionMode::SELECT:
             break;
         }
@@ -1320,6 +1336,9 @@ namespace le::edit
             // Move (if armed); a drag does nothing.
             if (is_click && !resize_click_unlocked(h, x, y))
                 move_click_unlocked(h);
+            break;
+        case InteractionMode::EXTENSION:
+            // The extension's GUI handles its own clicks and drags.
             break;
         }
         handle.end_drag();

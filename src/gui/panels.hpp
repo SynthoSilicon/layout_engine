@@ -6,9 +6,12 @@
 
 #include "le/extension_gui.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace le::gui
@@ -106,9 +109,80 @@ namespace le::gui
         std::string extension;
         void (*draw)(ext::ExtGuiContext &);
     };
+    struct ExtensionMode
+    {
+        std::string extension;
+        ext::GuiMode mode;
+    };
     const std::vector<ExtensionToolbarButton> &extension_toolbar_buttons();
     const std::vector<ExtensionKeyBinding> &extension_key_bindings();
     const std::vector<ExtensionSettingsPanel> &extension_settings_panels();
+    /// @brief Every extension mode with a GUI (GuiRegistry::add_mode), in registration order.
+    const std::vector<ExtensionMode> &extension_modes();
+    /// @brief The GUI of the extension mode `name`, or nullptr.
+    const ExtensionMode *find_extension_mode(std::string_view name);
+
+    /// @brief Whether `button` shows in the toolbar in `mode` (and, for
+    /// InteractionMode::EXTENSION, the extension mode `extension_mode`).
+    bool toolbar_button_shown(const ext::GuiToolbarButton &button, InteractionMode mode, std::string_view extension_mode);
+    /// @brief Whether `binding` is live in the current extension mode
+    /// `extension_mode` (empty in a core mode).
+    bool key_binding_live(const ext::GuiKeyBinding &binding, std::string_view extension_mode);
+
+    /// @brief One frame of the design view's mouse, as ExtensionModeInput reads it.
+    struct DesignViewInput
+    {
+        bool hovered = false;
+        /// @brief The mouse, in the design view's pixels (top-left origin).
+        int32_t x_px = 0;
+        int32_t y_px = 0;
+        bool left_pressed = false;  // went down this frame
+        bool left_down = false;     // is held
+        bool left_released = false; // came up this frame
+        bool escape_pressed = false;
+        bool ctrl = false;
+        bool shift = false;
+        bool alt = false;
+    };
+
+    /// @brief A design-view pixel in the design's coordinates.
+    struct DesignPoint
+    {
+        Point dbu;
+        std::optional<PointUm> um; // nullopt until a Technology is read
+    };
+
+    /// @brief Calls the current extension mode's GuiMode handlers from the
+    /// design view's mouse, one frame at a time; kept per window.
+    class ExtensionModeInput
+    {
+    public:
+        /// @brief This frame's handlers for `extension_mode` (the current
+        /// extension mode, empty in a core mode): its on_exit and the new
+        /// one's on_enter when it changed since the last frame, then
+        /// press, drag, release, cancel or hover. `to_design` converts a
+        /// pixel.
+        struct Result
+        {
+            /// @brief An extension mode is current: the core gets no
+            /// left-button gesture.
+            bool takes_left_button = false;
+            /// @brief Escape cancelled a press; the core shouldn't act on it too.
+            bool escape_consumed = false;
+        };
+        Result frame(GuiProvider &provider, LeHandle *handle, const std::string &extension_mode, const DesignViewInput &input,
+                     const std::function<DesignPoint(int32_t, int32_t)> &to_design);
+
+    private:
+        std::string current_;
+        bool pressing_ = false;
+        int32_t start_x_px_ = 0;
+        int32_t start_y_px_ = 0;
+        DesignPoint start_;
+        int32_t last_x_px_ = 0;
+        int32_t last_y_px_ = 0;
+        bool has_last_ = false;
+    };
 
     /// @brief Whether the core's own shortcuts use `key` (with any modifiers).
     bool is_core_key(ImGuiKey key);

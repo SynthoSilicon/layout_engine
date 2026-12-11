@@ -1,17 +1,20 @@
 // demo_ext's GUI (GUI_SOURCES, linked into le_shell only): a window, an
-// Extensions menu item, a toolbar button, a shortcut and a Settings panel
-// section, drawn with Dear ImGui. Everything here runs on the GUI thread.
+// Extensions menu item, a toolbar button, a shortcut, a Settings panel
+// section and a mode, drawn with Dear ImGui. Everything here runs on the
+// GUI thread.
 //
 // The GUI changes the design through Tcl commands (run_tcl_command), so
 // each change shows in the console's history and is one undo step, just as
 // if it were typed.
 
 #include "demo_ext/demo.hpp"
+#include "demo_ext/icons.hpp" // generated from gui/icons.svg (GUI_ICONS)
 
 #include <le/extension_gui.hpp>
 
 #include <imgui.h>
 
+#include <format>
 #include <string>
 
 namespace
@@ -54,6 +57,17 @@ namespace
             ctx.run_tcl_command("demo_clear_markers");
     }
 
+    // The demo_place mode: a click adds a marker centred on it. Edits go
+    // through Tcl, like every GUI edit; a drag would come with on_drag.
+    void place_marker(le::ext::ExtGuiContext &ctx, const le::ext::ModeEvent &event)
+    {
+        if (!event.is_click || !event.um)
+            return; // a drag, or no Technology (so no microns) yet
+        WindowState &window = ctx.data<WindowState>();
+        const double size = ctx.with_data<demo::State>([](const demo::State &state) { return state.marker_size_um; });
+        ctx.run_tcl_command(std::format("demo_add_marker gui{} -at {{{} {}}} -size {}", ++window.added, event.um->x - size / 2, event.um->y - size / 2, size));
+    }
+
     // demo_ext's section of the Settings panel. The values are saved by the
     // add_settings callbacks in src/demo.cpp.
     void draw_settings(le::ext::ExtGuiContext &ctx)
@@ -86,6 +100,15 @@ void le_ext_demo_ext_register_gui(le::ext::GuiRegistry &registry)
     // refused, and logged.
     registry.add_key_binding({.key = ImGuiKey_K, .action = add_marker});
     registry.add_settings_panel(draw_settings);
+    // The button and mouse handling for the demo_place mode registered in
+    // src/demo.cpp: a button in the mode column, with your own icon. While
+    // it's current the core leaves clicks and drags in the view to you
+    // (on_press/on_drag/on_release/on_cancel/on_hover); pan and zoom stay.
+    registry.add_mode({.name = "demo_place",
+                       .label = "Place",
+                       .icon = demo_ext::icons::icon(demo_ext::icons::Icon::Place),
+                       .tooltip = "Click to add a marker (demo_ext)",
+                       .on_release = place_marker});
     // add_font(name, file, size) adds a font for your windows (ctx.font(name));
     // list the file under `resources` in le_extension.toml.
 }

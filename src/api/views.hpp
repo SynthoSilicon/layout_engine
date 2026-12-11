@@ -113,11 +113,16 @@ namespace le
         std::span<const Ruler> rulers() const;
         /// @brief Only when valid(): what the design view shows and where.
         ViewState view() const;
+        /// @brief Only when valid(): the design point under pixel (`x_px`,
+        /// `y_px`) of the design view (top-left origin), in dbu.
+        Point pixel_to_dbu(int32_t x_px, int32_t y_px) const;
 
         // Interaction state, only when valid(). Pixels have a top-left
         // origin, as the rendered frame does.
 
         InteractionMode mode() const;
+        /// @brief The current extension mode's name (InteractionMode::EXTENSION); empty in a core mode.
+        std::string extension_mode() const;
         /// @brief How to use the current mode, for the status bar.
         std::string_view tooltip() const;
         bool move_armed() const;
@@ -403,10 +408,16 @@ namespace le
         // own, or join the open one.
 
         InteractionMode mode() const;
-        /// @brief Switches mode; leaving Ruler finishes the ruler being
-        /// drawn, leaving Edit disarms Move and Resize, and choosing Ruler
-        /// again starts a new ruler.
+        /// @brief Switches to a core mode; leaving Ruler finishes the ruler
+        /// being drawn, leaving Edit disarms Move and Resize, and choosing
+        /// Ruler again starts a new ruler. EXTENSION does nothing (use
+        /// set_extension_mode).
         void set_mode(InteractionMode mode);
+        /// @brief Switches to the extension mode registered as `name`
+        /// (le::ext::Registry::add_mode); an error if there's none.
+        std::expected<void, std::string> set_extension_mode(std::string_view name);
+        /// @brief The current extension mode's name; empty in a core mode.
+        std::string extension_mode() const;
         /// @brief Arms Move for the selection: Edit mode only, and not for
         /// a mix of placements and shapes or a FIXED/COVER placement.
         void arm_move();

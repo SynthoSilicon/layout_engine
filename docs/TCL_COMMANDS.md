@@ -2935,7 +2935,7 @@ Returns 1 if the layer <layer_name> is visible, 0 if it's hidden. An unknown lay
 
 `get_mode [-help]`
 
-Returns the interaction mode: select, edit or ruler.
+Returns the interaction mode: select, edit, ruler, or the name of an extension's mode.
 
 ### get_placement_status_selectable
 
@@ -3126,11 +3126,11 @@ Shows or hides everything on the layer <layer_name> - its pins, obstructions, ro
 
 `set_mode <mode> [-help]`
 
-Switches the interaction mode: select (the default), edit or ruler. The GUI's s/e/r keys do the same.
+Switches the interaction mode: select (the default), edit, ruler, or a mode an extension adds. The GUI's s/e/r keys and mode buttons do the same.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `<mode>` | `str` | yes | One of select, edit, ruler |
+| `<mode>` | `str` | yes | One of select, edit, ruler, or an extension's mode |
 
 ### set_placement_status_selectable
 

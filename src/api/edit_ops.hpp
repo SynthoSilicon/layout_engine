@@ -108,6 +108,9 @@ namespace le::edit
     std::expected<void, std::string> open_layout(LeHandle &handle, DesignId design);
     /// @brief What the design view shows and where.
     ViewState view_state(const LeHandle &handle);
+    /// @brief The design point under pixel (`x_px`, `y_px`) of the design
+    /// view (top-left origin), in dbu.
+    Point pixel_to_dbu(const LeHandle &handle, int32_t x_px, int32_t y_px);
     /// @brief Fits the open view's boundary (a Layout's DIEAREA, an
     /// Abstract's declared size) into the viewport with `padding_px` around it.
     void fit_view(LeHandle &handle, int padding_px);
@@ -133,11 +136,19 @@ namespace le::edit
     // Pixel coordinates have a top-left origin, as the rendered frame does.
 
     InteractionMode mode(const LeHandle &handle);
-    /// @brief Switches mode; leaving Ruler finishes the ruler being drawn,
-    /// leaving Edit disarms Move and Resize, and choosing Ruler again
-    /// starts a new ruler.
+    /// @brief Switches to a core mode; leaving Ruler finishes the ruler
+    /// being drawn, leaving Edit disarms Move and Resize, and choosing Ruler
+    /// again starts a new ruler. EXTENSION does nothing: an extension's mode
+    /// is chosen by name (set_extension_mode).
     void set_mode(LeHandle &handle, InteractionMode mode);
-    /// @brief How to use the current mode, for the status bar; static storage.
+    /// @brief Switches to the extension mode registered as `name`
+    /// (le::ext::Registry::add_mode), leaving the current mode as set_mode
+    /// does; an error, changing nothing, if there's no such mode.
+    std::expected<void, std::string> set_extension_mode(LeHandle &handle, std::string_view name);
+    /// @brief The current extension mode's name; empty in a core mode.
+    const std::string &extension_mode(const LeHandle &handle);
+    /// @brief How to use the current mode, for the status bar; static
+    /// storage (an extension mode's is its registered description).
     std::string_view tooltip(const LeHandle &handle);
 
     /// @brief Arms Move for the selection: Edit mode only, and not for a

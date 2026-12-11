@@ -312,7 +312,9 @@ namespace le::gui
         // display, where the framebuffer has more real pixels than
         // logical points. Returns `hovered` - the caller also gates
         // forward_keyboard_input on it.
-        bool forward_mouse_input(GuiProvider &provider, ActiveGesture &gesture, float scale_x, float scale_y, bool &escape_consumed)
+        // `extension_takes_left`: an extension mode is current, so the left
+        // button is ExtensionModeInput's, not a core gesture.
+        bool forward_mouse_input(GuiProvider &provider, ActiveGesture &gesture, float scale_x, float scale_y, bool &escape_consumed, bool extension_takes_left)
         {
             const bool hovered = ImGui::IsItemHovered();
             const ImVec2 origin = ImGui::GetItemRectMin();
@@ -333,7 +335,7 @@ namespace le::gui
 
             if (gesture == ActiveGesture::kNone && hovered)
             {
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !extension_takes_left)
                 {
                     provider.mouse_down(px, py);
                     gesture = ActiveGesture::kSelect;
@@ -613,17 +615,40 @@ namespace le::gui
             }
         }
 
+        // The design view's mouse this frame for ExtensionModeInput: call
+        // right after drawing the view's image, like forward_mouse_input.
+        DesignViewInput read_design_view_input(float scale_x, float scale_y)
+        {
+            const ImGuiIO &io = ImGui::GetIO();
+            const ImVec2 origin = ImGui::GetItemRectMin();
+            return DesignViewInput{
+                .hovered = ImGui::IsItemHovered(),
+                .x_px = static_cast<int32_t>((io.MousePos.x - origin.x) * scale_x),
+                .y_px = static_cast<int32_t>((io.MousePos.y - origin.y) * scale_y),
+                .left_pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+                .left_down = ImGui::IsMouseDown(ImGuiMouseButton_Left),
+                .left_released = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
+                .escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false),
+                .ctrl = io.KeyCtrl,
+                .shift = io.KeyShift,
+                .alt = io.KeyAlt,
+            };
+        }
+
         // Extensions' toolbar buttons for the current mode, after the core's.
         void draw_extension_toolbar_buttons(GuiProvider &provider, LeHandle *handle)
         {
             const InteractionMode mode = provider.state().mode;
-            const uint32_t mode_bit = mode == InteractionMode::EDIT ? ext::TOOLBAR_EDIT : mode == InteractionMode::RULER ? ext::TOOLBAR_RULER : ext::TOOLBAR_SELECT;
+            // An extension mode has no core buttons for these to follow.
+            bool first_in_row = mode == InteractionMode::EXTENSION;
             for (const ExtensionToolbarButton &registered : extension_toolbar_buttons())
             {
                 const ext::GuiToolbarButton &button = registered.button;
-                if ((button.modes & mode_bit) == 0)
+                if (!toolbar_button_shown(button, mode, provider.state().extension_mode))
                     continue;
-                ImGui::SameLine();
+                if (!first_in_row)
+                    ImGui::SameLine();
+                first_in_row = false;
                 ImGui::PushID(&registered);
                 if (draw_toolbar_button(button.icon, button.label.c_str(), button.tooltip.c_str()) && button.action)
                 {
@@ -642,8 +667,8 @@ namespace le::gui
             for (const ExtensionKeyBinding &registered : extension_key_bindings())
             {
                 const ext::GuiKeyBinding &binding = registered.binding;
-                if (ImGui::IsKeyPressed(binding.key, false) && io.KeyCtrl == binding.ctrl && io.KeyShift == binding.shift && io.KeyAlt == binding.alt &&
-                    binding.action)
+                if (key_binding_live(binding, provider.state().extension_mode) && ImGui::IsKeyPressed(binding.key, false) && io.KeyCtrl == binding.ctrl &&
+                    io.KeyShift == binding.shift && io.KeyAlt == binding.alt && binding.action)
                 {
                     ext::ExtGuiContext context(provider, handle, registered.extension);
                     binding.action(context);
@@ -1124,6 +1149,7 @@ namespace le::gui
             bool dockspace_built = has_saved_dock_layout(ini_path);
             bool first_frame = true;
             ActiveGesture gesture = ActiveGesture::kNone;
+            ExtensionModeInput extension_mode_input;
 
             RenderMailbox mailbox;
             std::atomic<bool> stop_render_thread{false};
@@ -1520,13 +1546,30 @@ namespace le::gui
                     // render is in flight, just without forwarding to
                     // the backend that frame. The same while a command runs
                     // (input_blocked).
+                    // An extension mode's handlers need the session only
+                    // shared (a ReadView to convert pixels; their edits are
+                    // queued Tcl commands), so they run during a render too
+                    // and a click isn't lost to one - but not while a command
+                    // holds it exclusively.
+                    ExtensionModeInput::Result extension_input;
+                    if (!is_command_running)
+                    {
+                        extension_input = extension_mode_input.frame(provider, handle, provider.state().extension_mode,
+                                                                     read_design_view_input(scale_x, scale_y),
+                                                                     [&provider](int32_t x, int32_t y)
+                                                                     {
+                                                                         const auto [dbu, um] = provider.design_point(x, y);
+                                                                         return DesignPoint{dbu, um};
+                                                                     });
+                        escape_consumed = escape_consumed || extension_input.escape_consumed;
+                    }
                     if (input_blocked)
                     {
                         over_layout_content = ImGui::IsItemHovered();
                     }
                     else
                     {
-                        layout_view_hovered = forward_mouse_input(provider, gesture, scale_x, scale_y, escape_consumed);
+                        layout_view_hovered = forward_mouse_input(provider, gesture, scale_x, scale_y, escape_consumed, extension_input.takes_left_button);
                         over_layout_content = layout_view_hovered;
 
                         // With Resize armed, a resize cursor over a

@@ -18,6 +18,7 @@ get_filename_component(LE_SDK_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLU
 set(LE_VERSION "@PROJECT_VERSION@")
 set(LE_EXTENSION_API_VERSION @LE_EXTENSION_API_VERSION@)
 set(LE_CODEGEN_DIR "${LE_SDK_PREFIX}/share/layout_engine/codegen")
+set(LE_ICON_GENERATOR "${LE_SDK_PREFIX}/share/layout_engine/scripts/generate_icons.py")
 set(LE_COMPILE_OPTIONS "@LE_COMPILE_OPTIONS@")
 
 # The archives hold C++ that passes standard-library types across their

@@ -1,5 +1,8 @@
 #include "hello_ext/hello.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include <le/extension_overlay.hpp>
 
 static_assert(LE_EXTENSION_API_VERSION == 1, "hello_ext targets extension API v1");
@@ -79,10 +82,27 @@ namespace
         ctx.canvas().set_stroke_width(2.0);
         ctx.canvas().stroke_circle(origin.x, origin.y, 8.0);
     }
+
+    // The hello_mark mode's rectangle while it's dragged.
+    void draw_mark_preview(le::ext::OverlayContext &ctx)
+    {
+        const std::optional<le::Rect> preview = ctx.with_data<hello::State>([](const hello::State &state) { return state.mark_preview; });
+        if (!preview)
+            return;
+        const BLPoint a = ctx.to_pixel(preview->ll);
+        const BLPoint b = ctx.to_pixel(preview->ur);
+        ctx.canvas().set_stroke_style(BLRgba32(0xFFFFAA00));
+        ctx.canvas().set_stroke_width(1.0);
+        ctx.canvas().stroke_rect(BLRect(std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)));
+    }
 }
 
 void le_ext_hello_ext_register(le::ext::Registry &registry)
 {
     registry.add_settings({.version = 1, .save = save_settings, .load = load_settings});
     registry.add_overlay(draw_origin);
+    registry.add_overlay(draw_mark_preview);
+    // A mode of its own: `set_mode hello_mark` in Tcl; its button and mouse
+    // handling are the GUI's (gui/hello_gui.cpp).
+    registry.add_mode({.name = "hello_mark", .description = "Drag a rectangle to add a marker over it (hello_ext)"});
 }

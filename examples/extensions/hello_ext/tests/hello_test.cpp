@@ -437,13 +437,16 @@ TEST(HelloExt, ItsSettingsSectionRoundTripsAndOthersAreKept)
     std::filesystem::remove(path);
 }
 
-TEST(HelloExt, RegistersItsOverlay)
+TEST(HelloExt, RegistersItsOverlaysAndMode)
 {
     le::ext::register_all();
     int overlays = 0;
     for (const auto &[extension, draw] : le::ext::registry().overlays())
         overlays += extension == "hello_ext" && draw != nullptr;
-    EXPECT_EQ(overlays, 1);
+    EXPECT_EQ(overlays, 2); // the origin marker and the hello_mark mode's preview
+    const le::ext::ModeInfo *mode = le::ext::registry().find_mode("hello_mark");
+    ASSERT_NE(mode, nullptr);
+    EXPECT_FALSE(mode->description.empty());
 }
 
 // HelloMarker owns Shapes (an owner option codegen adds to Shape for it):

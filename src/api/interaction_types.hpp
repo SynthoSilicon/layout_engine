@@ -12,12 +12,15 @@ namespace le
 {
     /// @brief What a click or drag in the design view does. Only Select
     /// changes the selection; Edit edits it (Move, Resize, Delete); Ruler
-    /// measures.
+    /// measures. EXTENSION is a mode an extension registered
+    /// (le::ext::Registry::add_mode), named by the view's extension_mode():
+    /// the core leaves its clicks and drags to the extension's GUI.
     enum class InteractionMode : int32_t
     {
         SELECT = 0,
         EDIT = 1,
         RULER = 2,
+        EXTENSION = 3,
     };
 
     /// @brief A key the design view reacts to. Ctrl and Shift are
