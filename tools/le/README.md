@@ -23,8 +23,16 @@ How Layout Engine itself is installed:
   comes from GitHub by tag or version range, `le` downloads that release's
   bundle and its signature, checks it against Layout Engine's release key,
   and runs its `le_shell`. No compiler or cmake needed.
-- **Built from source**: otherwise (a compiled extension, a `rev` pin, a
-  local `path`), it builds Layout Engine with the extensions, which needs
+- **Prebuilt SDK**: when the compiled extensions have no database classes
+  (no `schema`), Layout Engine comes from GitHub by tag or version range
+  and `[build] toolchain` is off, `le` downloads that release's SDK and
+  its signature, checks it the same way, and compiles only the extensions,
+  relinking `le_shell` and `le_tcl.so` (`build.build_with_sdk`). Needs
+  cmake, SWIG, Tcl and readline development files and the SDK's compiler
+  (GCC 13; `g++-13` is used if the default `c++` is another version). A
+  release without an SDK falls back to a source build.
+- **Built from source**: otherwise (an extension schema, a `rev` pin, a
+  local `path`, le's toolchain), it builds Layout Engine with the extensions, which needs
   everything a source build needs (`docs/BUILD.md`), or `le toolchain`,
   which provides all of it without root. It generates a superbuild
   in `.le/superbuild/` that embeds Layout Engine with `add_subdirectory`.
@@ -62,7 +70,7 @@ Writing extensions:
 
 | Command | What it does |
 |---|---|
-| `le new-extension <name> [--template empty\|full\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `tcl` is Tcl procs only. Each also gets `AGENTS.md` and `CLAUDE.md` (below). Needs no project. |
+| `le new-extension <name> [--template empty\|full\|command\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `command` is Tcl commands in C++ with no database classes (so it builds on the prebuilt SDK), `tcl` is Tcl procs only. Each also gets `AGENTS.md` and `CLAUDE.md` (below). Needs no project. |
 | `le agents [DIR]` | Writes an extension's `AGENTS.md` and `CLAUDE.md` (default: the current directory), or brings `AGENTS.md`'s SDK guide up to this `le`'s Layout Engine version. Refuses an `AGENTS.md` without one intact guide section. |
 | `le test [name...]` | Builds and runs the named extensions' tests (all if none) in the project build; on a release bundle, runs their `tcl_tests` through its `le_shell`. |
 | `le makemigration <name> --name <slug> [--non-interactive]` | Drafts a path extension's next schema migration with codegen, against the project's Layout Engine source. Bump `VERSION` in `schema_ext.py` first; it doesn't rebuild, since the new version doesn't build until its migration exists. |

@@ -1,7 +1,10 @@
 # Extensions: builds every extension directory in LE_EXTENSION_DIRS into this
 # build. Included by
 # CMakeLists.txt after the `api` and `le::extension_sdk` targets exist and
-# Tcl/SWIG have been looked for.
+# Tcl/SWIG have been looked for, and by the prebuilt SDK's
+# LayoutEngineConfig.cmake, which defines its own targets for
+# le::extension_sdk and LE_GUI_TARGET (the GUI library extensions' GUI code
+# links). LE_VERSION is the Layout Engine version.
 #
 # Each directory's le_extension.toml has already been read, checked and
 # ordered (cmake/le_extension_manifests.cmake, before codegen, which merges
@@ -88,7 +91,7 @@ function(le_add_extension name)
     if(ARG_GUI_SOURCES)
         add_library(${name}_gui STATIC ${ARG_GUI_SOURCES})
         target_include_directories(${name}_gui PUBLIC ${ARG_CORE_INCLUDE})
-        target_link_libraries(${name}_gui PUBLIC ${name}_core gui)
+        target_link_libraries(${name}_gui PUBLIC ${name}_core ${LE_GUI_TARGET})
         target_compile_options(${name}_gui PRIVATE ${LE_COMPILE_OPTIONS})
         set_property(GLOBAL APPEND PROPERTY LE_EXTENSION_GUI_TARGETS ${name}_gui)
         set_property(GLOBAL APPEND PROPERTY LE_EXTENSION_GUIS ${name})
@@ -107,7 +110,7 @@ set(le_extension_registrations "")
 # The two extensions.json variants: the build tree's points at each
 # extension's source directory, the bundle's at ext/<name> beside le_shell.
 set(build_index "{\"format\": 1, \"extensions\": []}")
-string(JSON build_index SET "${build_index}" layout_engine "\"${PROJECT_VERSION}\"")
+string(JSON build_index SET "${build_index}" layout_engine "\"${LE_VERSION}\"")
 string(JSON build_index SET "${build_index}" extension_api "${LE_EXTENSION_API_VERSION}")
 set(bundle_index "${build_index}")
 set(index_position 0)
@@ -287,4 +290,4 @@ namespace le::ext
 }
 ]=])
 add_library(le_extensions_gui STATIC ${PROJECT_BINARY_DIR}/generated/extensions/le_extensions_gui_init.cpp)
-target_link_libraries(le_extensions_gui PUBLIC gui le_extensions ${le_extension_gui_targets})
+target_link_libraries(le_extensions_gui PUBLIC ${LE_GUI_TARGET} le_extensions ${le_extension_gui_targets})

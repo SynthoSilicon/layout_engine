@@ -52,7 +52,7 @@ jobs:
           python3 -m pip install --no-cache-dir --break-system-packages ./codegen &&
           cmake -S . -B /build/clang -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
-          -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/tcl"
+          -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl"
           -DLE_TEST_READLINE_DIRS=/opt/readline-8.3-unpatched/lib &&
           cmake --build /build/clang -j "$BUILD_JOBS" &&
           ctest --test-dir /build/clang --output-on-failure'

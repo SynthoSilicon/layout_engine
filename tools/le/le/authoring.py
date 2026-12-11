@@ -29,6 +29,7 @@ class AuthoringError(Exception):
 TEMPLATES = {
     "empty": "a compiled extension that does nothing yet",
     "full": "one of everything an extension can have, explained in comments",
+    "command": "Tcl commands in C++ without database classes, built on the prebuilt SDK (no Layout Engine compile)",
     "tcl": "Tcl procs only, needing no compiler",
 }
 DEFAULT_TEMPLATE = "empty"
@@ -144,11 +145,11 @@ def _toolchain(project: projectfile.Project) -> Optional[toolchains.Toolchain]:
 
 def run_tests(root: Path, names: List[str], shell: List[str]) -> int:
     """Builds and runs the named extensions' tests (all if none): ctest in a
-    source build; for a release, each tcl_tests script through le_shell."""
+    source or SDK build; for a release, each tcl_tests script through le_shell."""
     project = projectfile.load(root)
     lock = lockfile.load(root)
     manifests = _manifests(project, lock, names)
-    if lock.layout_engine_bundle == "source":
+    if lock.layout_engine_bundle in (installer.SOURCE, installer.SDK):
         build_dir = project.root / installer.STATE_DIR / "build"
         targets = [f"{m.name}_test_deps" for m in manifests]
         jobs = str(build.default_jobs(project.jobs))
@@ -194,7 +195,7 @@ def make_migration(root: Path, name: str, slug: str, non_interactive: bool) -> i
         raise AuthoringError(f"{name} isn't in this project")
     if project.extensions[name].path is None:
         raise AuthoringError(f"{name} isn't a path extension - migrations are drafted in the extension's own checkout (`le add {name} --path DIR`)")
-    if lock.layout_engine_bundle != "source":
+    if lock.layout_engine_bundle == installer.RELEASE:
         raise AuthoringError(f"{name} has no schema: this project runs a release, so every extension is script-only")
     target = extension_manifest.load(extension_directory(project, name))
     if target.schema is None:

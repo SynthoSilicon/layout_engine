@@ -171,7 +171,7 @@ def cmd_list(args) -> int:
     lock = lockfile.load(root)
     if lock is None:
         raise CliError("nothing installed yet - run `le install`")
-    how = "release" if lock.layout_engine_bundle == "release" else "built from source"
+    how = {"release": "release", "sdk": "prebuilt SDK"}.get(lock.layout_engine_bundle, "built from source")
     print(f"layout_engine {lock.layout_engine_version}  ({how})  {lock.layout_engine.describe()}")
     for e in lock.extensions:
         print(f"{e.name} {e.version}  {e.tier}  {e.locked.describe()}")

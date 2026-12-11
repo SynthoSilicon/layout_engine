@@ -153,3 +153,25 @@ def fake_release(fake_github: "FakeGithub", key: Path, version: str = "0.3.0", a
     if sign:
         run(openssh.ssh_keygen(), "-q", "-Y", "sign", "-f", str(key), "-n", "layout_engine-release", str(tarball))
     return tarball
+
+
+def fake_sdk(fake_github: "FakeGithub", key: Path, version: str = "0.3.0", api: int = 1) -> Path:
+    """A signed SDK beside fake_release's bundle (call that first): its bundle/
+    and sdk.json, served through the same LE_RELEASES_URL."""
+    import tarfile
+
+    sdk = fake_github.root / "sdk_src" / version
+    (sdk / "bundle").mkdir(parents=True, exist_ok=True)
+    (sdk / "bundle" / "extensions.json").write_text(
+        f'{{"format": 1, "layout_engine": "{version}", "extension_api": {api}, "extensions": []}}\n'
+    )
+    (sdk / "sdk.json").write_text(
+        f'{{"format": 1, "layout_engine": "{version}", "extension_api": {api}, "compiler_id": "GNU", "compiler_major": 13}}\n'
+    )
+    tag = f"v{version}"
+    tarball = fake_github.root / "releases" / tag / f"layout_engine-sdk-linux-x86_64-{tag}.tar.gz"
+    with tarfile.open(tarball, "w:gz") as archive:
+        for p in sdk.iterdir():
+            archive.add(p, arcname=p.name)
+    run(openssh.ssh_keygen(), "-q", "-Y", "sign", "-f", str(key), "-n", "layout_engine-release", str(tarball))
+    return tarball

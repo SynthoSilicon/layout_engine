@@ -1,0 +1,163 @@
+# Layout Engine @PROJECT_VERSION@'s prebuilt SDK (cmake/le_sdk.cmake): builds
+# extensions without a schema_ext.py, and le_shell and le_tcl.so with them,
+# without compiling Layout Engine.
+#
+#   find_package(LayoutEngine @PROJECT_VERSION@ EXACT REQUIRED CONFIG)
+#   set(LE_EXTENSION_DIRS <dir>...)    # relative to CMAKE_CURRENT_SOURCE_DIR
+#   le_sdk_build()
+#
+# le_sdk_build() builds le_shell and le_tcl.so into CMAKE_CURRENT_BINARY_DIR
+# with the bundle's runtime files beside them (so that le_shell runs from
+# there), the extensions' tests as ctests, and installs it all as the
+# `bundle` component. Every extension is checked the way a source build
+# checks it, and one with a schema is refused: its classes would change the
+# prebuilt code.
+
+cmake_minimum_required(VERSION 3.25)
+get_filename_component(LE_SDK_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(LE_VERSION "@PROJECT_VERSION@")
+set(LE_EXTENSION_API_VERSION @LE_EXTENSION_API_VERSION@)
+set(LE_CODEGEN_DIR "${LE_SDK_PREFIX}/share/layout_engine/codegen")
+set(LE_COMPILE_OPTIONS "@LE_COMPILE_OPTIONS@")
+
+# The archives hold C++ that passes standard-library types across their
+# interfaces: the compiler must be the one they were built with (family and
+# major version) and use the same std::string ABI.
+set(le_sdk_compiler_id "@CMAKE_CXX_COMPILER_ID@")
+set(le_sdk_compiler_major "@le_sdk_compiler_major@")
+string(REGEX MATCH "^[0-9]+" le_compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL le_sdk_compiler_id OR NOT le_compiler_major STREQUAL le_sdk_compiler_major)
+    set(LayoutEngine_FOUND FALSE)
+    set(LayoutEngine_NOT_FOUND_MESSAGE "Layout Engine's SDK needs ${le_sdk_compiler_id} ${le_sdk_compiler_major}, "
+        "not ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER}): pass "
+        "-DCMAKE_CXX_COMPILER=<a ${le_sdk_compiler_id} ${le_sdk_compiler_major} compiler>")
+    return()
+endif()
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("#include <string>\n#if _GLIBCXX_USE_CXX11_ABI != @LE_SDK_CXX11_ABI_VALUE@\n#error ABI\n#endif\nint main() {}"
+    LE_SDK_ABI_MATCHES)
+if(NOT LE_SDK_ABI_MATCHES)
+    set(LayoutEngine_FOUND FALSE)
+    set(LayoutEngine_NOT_FOUND_MESSAGE "Layout Engine's SDK needs _GLIBCXX_USE_CXX11_ABI=@LE_SDK_CXX11_ABI_VALUE@")
+    return()
+endif()
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(le_sdk_include "${LE_SDK_PREFIX}/include")
+set(le_sdk_bundle "${LE_SDK_PREFIX}/bundle")
+find_package(Threads REQUIRED)
+find_package(OpenGL REQUIRED)
+file(GLOB le_sdk_tbb "${le_sdk_bundle}/libtbb.so.*")
+list(SORT le_sdk_tbb)
+list(GET le_sdk_tbb 0 le_sdk_tbb)
+
+if(NOT TARGET le_sdk_engine)
+    add_library(le_sdk_tbb SHARED IMPORTED GLOBAL)
+    set_target_properties(le_sdk_tbb PROPERTIES IMPORTED_LOCATION "${le_sdk_tbb}")
+
+    # Layout Engine itself (lib/liblayout_engine.a) and what it needs from the host.
+    add_library(le_sdk_engine STATIC IMPORTED GLOBAL)
+    set_target_properties(le_sdk_engine PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/liblayout_engine.a")
+    # rt: Blend2D's JIT calls shm_open, which glibc before 2.34 keeps in librt
+    # (later versions leave an empty librt, so naming it is always safe).
+    target_link_libraries(le_sdk_engine INTERFACE le_sdk_tbb Threads::Threads ${CMAKE_DL_LIBS} rt)
+
+    # What an extension's C++ may include and link (le/extension.hpp).
+    add_library(le_extension_sdk INTERFACE)
+    add_library(le::extension_sdk ALIAS le_extension_sdk)
+    target_include_directories(le_extension_sdk INTERFACE
+        "${le_sdk_include}/src/extension" "${le_sdk_include}/src/api" "${le_sdk_include}/src/database"
+        "${le_sdk_include}/src" "${le_sdk_include}"
+        "${le_sdk_include}/third_party/json" "${le_sdk_include}/third_party/blend2d")
+    target_compile_definitions(le_extension_sdk INTERFACE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION} BL_STATIC)
+    target_link_libraries(le_extension_sdk INTERFACE le_sdk_engine)
+
+    # The GUI (lib/liblayout_engine_gui.a, with le_shell's main()), for
+    # extensions' GUI_SOURCES.
+    add_library(le_sdk_gui_archive STATIC IMPORTED GLOBAL)
+    set_target_properties(le_sdk_gui_archive PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/liblayout_engine_gui.a")
+    target_link_libraries(le_sdk_gui_archive INTERFACE le_sdk_engine OpenGL::GL)
+    add_library(le_sdk_gui INTERFACE)
+    target_include_directories(le_sdk_gui INTERFACE
+        "${le_sdk_include}/src/gui" "${le_sdk_include}/third_party/imgui" "${le_sdk_include}/third_party/imgui/backends")
+    target_link_libraries(le_sdk_gui INTERFACE le_extension_sdk le_sdk_gui_archive)
+
+    if(NOT TARGET GTest::gtest_main)
+        add_library(le_sdk_gtest STATIC IMPORTED GLOBAL)
+        set_target_properties(le_sdk_gtest PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/libgtest.a")
+        target_include_directories(le_sdk_gtest INTERFACE "${le_sdk_include}/third_party/gtest")
+        target_link_libraries(le_sdk_gtest INTERFACE Threads::Threads)
+        add_library(le_sdk_gtest_main STATIC IMPORTED GLOBAL)
+        set_target_properties(le_sdk_gtest_main PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/libgtest_main.a")
+        target_link_libraries(le_sdk_gtest_main INTERFACE le_sdk_gtest)
+        add_library(GTest::gtest_main ALIAS le_sdk_gtest_main)
+    endif()
+endif()
+set(LE_GUI_TARGET le_sdk_gui)
+
+macro(le_sdk_build)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    find_package(SWIG 4.0 REQUIRED)
+    find_package(TCL)
+    if(NOT TCL_FOUND)
+        message(FATAL_ERROR "Tcl's development files weren't found (e.g. tcl-dev or tcl-devel)")
+    endif()
+    find_path(READLINE_INCLUDE_DIR readline/readline.h)
+    find_library(READLINE_LIBRARY NAMES readline)
+    find_library(READLINE_HISTORY_LIBRARY NAMES history)
+    if(NOT (READLINE_INCLUDE_DIR AND READLINE_LIBRARY AND READLINE_HISTORY_LIBRARY))
+        message(FATAL_ERROR "readline's development files weren't found (e.g. libreadline-dev or readline-devel)")
+    endif()
+    enable_testing()
+    include(GoogleTest)
+
+    # The same manifest checks and extension targets as a source build.
+    include("${LE_SDK_PREFIX}/share/layout_engine/cmake/le_extension_manifests.cmake")
+    foreach(le_name IN LISTS LE_EXTENSIONS)
+        if(LE_EXTENSION_${le_name}_SCHEMA)
+            message(FATAL_ERROR "extension ${le_name} has database classes (schema_ext.py), which the prebuilt SDK "
+                "can't build: they change Layout Engine's own generated code. Build Layout Engine from source instead.")
+        endif()
+    endforeach()
+    include("${LE_SDK_PREFIX}/share/layout_engine/cmake/le_extensions.cmake")
+
+    # le_tcl.so: SWIG again over le_api.i, which %includes the extensions'
+    # TCL_SWIG files (generated/extensions/le_api_extensions.i, in this tree).
+    include(UseSWIG)
+    set(le_sdk_api_i "${le_sdk_include}/src/tcl/le_api.i")
+    set_property(SOURCE "${le_sdk_api_i}" PROPERTY CPLUSPLUS ON)
+    set_property(SOURCE "${le_sdk_api_i}" PROPERTY USE_SWIG_DEPENDENCIES TRUE)
+    swig_add_library(le_tcl LANGUAGE tcl SOURCES "${le_sdk_api_i}")
+    set_property(TARGET le_tcl PROPERTY SWIG_INCLUDE_DIRECTORIES
+        "${le_sdk_include}/src/api" "${le_sdk_include}/src/tcl" "${PROJECT_BINARY_DIR}" "${le_sdk_include}")
+    target_include_directories(le_tcl PRIVATE "${le_sdk_include}/src/api" "${le_sdk_include}/src/tcl" "${le_sdk_include}"
+        ${TCL_INCLUDE_PATH})
+    target_link_libraries(le_tcl PRIVATE le_extensions_tcl le_sdk_engine ${TCL_LIBRARY})
+
+    # le_shell: main() and the rest of it are in the GUI archive; an
+    # executable needs a source file of its own.
+    file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/generated/le_shell_sdk.cpp"
+        CONTENT "// le_shell's code is in the SDK's liblayout_engine_gui.a.\n")
+    add_executable(le_shell "${PROJECT_BINARY_DIR}/generated/le_shell_sdk.cpp")
+    target_link_libraries(le_shell PRIVATE le_sdk_gui_archive le_extensions_gui le_extensions le_sdk_engine
+        ${TCL_LIBRARY} ${READLINE_LIBRARY} ${READLINE_HISTORY_LIBRARY})
+    add_dependencies(le_shell le_extensions_index le_tcl)
+
+    # Both run from this tree, with the bundle's files beside them.
+    set_target_properties(le_shell le_tcl PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN")
+    set(le_sdk_runtime_files "${le_sdk_bundle}/le_tcl_procs.tcl" "${le_sdk_bundle}/le_tcl_procs_generated.tcl" ${le_sdk_tbb})
+    file(COPY ${le_sdk_runtime_files} "${le_sdk_bundle}/fonts" DESTINATION "${PROJECT_BINARY_DIR}")
+
+    install(TARGETS le_shell RUNTIME DESTINATION . COMPONENT bundle)
+    install(TARGETS le_tcl LIBRARY DESTINATION . COMPONENT bundle)
+    install(FILES ${le_sdk_runtime_files} DESTINATION . COMPONENT bundle)
+    install(DIRECTORY "${le_sdk_bundle}/fonts" "${le_sdk_bundle}/templates" DESTINATION . COMPONENT bundle)
+endmacro()

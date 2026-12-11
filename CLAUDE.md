@@ -286,22 +286,35 @@ fails on a temp path that isn't unique to its process.
   core migration it depends on. `examples/extensions/hello_ext` is the
   SDK's regression bed (every feature, its schema history, migrations and
   golden files); `examples/templates/` holds `le new-extension`'s templates
-  (`empty`, `full` with every feature explained, `tcl`), each a real
-  extension with placeholder names (`blank_ext`, `demo_ext`,
-  `script_ext`). CI builds and tests all four. `docs/EXTENSION_SDK.md` is the authors' reference and the
-  API changelog - update it with any change to the SDK.
+  (`empty`, `full` with every feature explained, `command` (C++ Tcl
+  commands, no schema), `tcl`), each a real extension with placeholder
+  names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`). CI builds and
+  tests all five. `docs/EXTENSION_SDK.md` is the authors' reference and the
+  API changelog - update it with any change to the SDK. The prebuilt SDK
+  (`cmake/le_sdk.cmake`: `le_sdk` target, `sdk` install component, a
+  tree without extensions) builds schema-less extensions without compiling
+  Layout Engine: the engine as two merged static archives (engine plus
+  le_tcl_shim.cpp; GUI plus le_shell.cpp), headers, and
+  `LayoutEngineConfig.cmake` (`cmake/LayoutEngineConfig.cmake.in`), which
+  reuses `cmake/le_extension_manifests.cmake`/`le_extensions.cmake` (hence
+  their `LE_VERSION`/`LE_CODEGEN_DIR`/`LE_GUI_TARGET` inputs), runs SWIG
+  over `le_api.i` again and relinks `le_shell`/`le_tcl.so`. It refuses a
+  different compiler major version or string ABI.
 - `tools/le/` — `le`, the package manager (stdlib-only Python 3.11+,
   `tools/le/bin/le`): a project's `le_project.toml`/`le_project.lock`,
   GitHub (SSH-signed tags/commits checked against `[trust]`, tag or
   `version` range) and path sources. Script-only projects run a signed
-  release bundle (`releases.py`, cached); others build from source into
+  release bundle (`releases.py`, cached); a release's compiled extensions
+  without a schema build against its signed prebuilt SDK (`.le/sdk`,
+  `build.build_with_sdk`), falling back to source without one; others
+  build from source into
   `.le/` as a generated `add_subdirectory` superbuild, with the host's
   compilers or, with `[build] toolchain = true` (`le toolchain`,
   `toolchain.py`), inside the conda-forge environment from `toolchain/`,
   made by a pinned pixi and shared per lock. Signatures are checked with
   `ssh-keygen -Y` (OpenSSH 8.1+): the host's, else conda-forge's OpenSSH
   that `openssh.py` makes the same way. Authoring (`authoring.py`):
-  `new-extension --template empty|full|tcl` copies one of
+  `new-extension --template empty|full|command|tcl` copies one of
   `examples/templates/`, renaming every identifier derived from the
   template's name and prefix, `test`, `makemigration`, and `check`
   (parses `db_info` from the project's `le_shell`). Every new extension

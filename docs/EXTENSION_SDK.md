@@ -14,13 +14,43 @@ into it. The `le` tool builds, tests, runs and bundles it (below).
 | | Script | Compiled |
 |---|---|---|
 | Contains | Tcl procs, data files | C++ (and usually Tcl too) |
-| Needs a compiler | no | yes: Layout Engine is rebuilt with it |
-| Manifest `[contents]` | `tcl_procs`, `resources`, `tcl_tests` | adds `cmake` |
-| Template | `le new-extension --template tcl` | `le new-extension` (`--template empty`), or `--template full` |
+| Needs a compiler | no | yes |
+| Manifest `[contents]` | `tcl_procs`, `resources`, `tcl_tests` | adds `cmake` (and `schema` for database classes) |
+| Template | `le new-extension --template tcl` | `le new-extension` (`--template empty`), `--template command`, or `--template full` |
 
 A compiled extension is compiled into `le_shell` and the `le_tcl` module.
-There's no binary plugin interface, because extensions are built from source
-together with Layout Engine.
+There's no binary plugin interface. Without database classes (no `schema`)
+it builds against a release's **prebuilt SDK**: only the extensions are
+compiled, then `le_shell` and `le_tcl` are relinked, in a minute or so. With
+them, Layout Engine is built from source with it, since its classes change
+Layout Engine's own generated code.
+
+### The prebuilt SDK
+
+`le install` uses it when Layout Engine comes from a GitHub release (a tag
+or a version range, signed), no compiled extension has a `schema`, and
+`[build] toolchain` is off. It downloads
+`layout_engine-sdk-linux-x86_64-vX.Y.Z.tar.gz` and its signature, checks it
+against Layout Engine's release key like the bundle, and builds the
+extensions in `.le/build` with `find_package(LayoutEngine)` (its
+`lib/cmake/LayoutEngine/LayoutEngineConfig.cmake`). A release without an
+SDK falls back to a source build.
+
+It needs cmake 3.25+, SWIG 4, Tcl's and readline's development files, and
+the compiler the SDK was built with: GCC 13 for the Linux release (the SDK
+holds C++ code that passes standard-library types, so another major version
+isn't safe). If the default `c++` is another version, `le` uses `g++-13`
+when it's on PATH; otherwise set `CXX` or `cmake_args`. The SDK is built on
+Rocky Linux 8 (glibc 2.28), so it links on newer distributions with GCC 13,
+such as Ubuntu 24.04's default compiler.
+
+To make one from a build tree with no extensions:
+
+```
+cmake --build <tree> --target le_sdk
+cmake --install <tree> --component bundle --prefix <sdk>/bundle
+cmake --install <tree> --component sdk --prefix <sdk>
+```
 
 ## Adding extensions: a project
 
@@ -51,7 +81,8 @@ le bundle /opt/my_chip                                        # a self-contained
   (with `add_subdirectory`, in `.le/build`; `compile_commands.json` is
   there for editors). A project whose extensions are all Tcl-only, with
   Layout Engine from a GitHub release, uses the signed release bundle and
-  needs no compiler.
+  needs no compiler; one whose compiled extensions have no database
+  classes builds them against the release's prebuilt SDK (above).
 - Every install prints `-- Extension acme_router 1.4.0 (compiled, ...)`
   for each extension, or every problem it found with the manifests (an
   incompatible `[compatibility]` range, a missing dependency, a shared

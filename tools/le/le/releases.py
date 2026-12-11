@@ -1,8 +1,9 @@
 """
 Prebuilt Layout Engine release bundles, for projects with no compiled
-extensions: downloaded with their detached SSH signature, checked against
-Layout Engine's release key, and unpacked once into the cache
-(<cache>/releases/<tag>/).
+extensions, and SDKs, for projects whose compiled extensions have no
+database classes: downloaded with their detached SSH signature, checked
+against Layout Engine's release key, and unpacked once into the cache
+(<cache>/releases/<tag>/bundle or sdk).
 
 LE_RELEASES_URL overrides where they come from (a template with {repo},
 {tag} and {asset}; default GitHub releases), mainly for tests.
@@ -14,6 +15,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Optional, Tuple
@@ -27,8 +29,16 @@ class ReleaseError(Exception):
     pass
 
 
-def asset_name(tag: str) -> str:
-    return f"layout_engine-linux-x86_64-{tag}.tar.gz"
+class MissingAsset(ReleaseError):
+    """The release has no such asset (an SDK, before releases had one)."""
+
+
+BUNDLE = "bundle"
+SDK = "sdk"
+
+
+def asset_name(tag: str, kind: str = BUNDLE) -> str:
+    return f"layout_engine-linux-x86_64-{tag}.tar.gz" if kind == BUNDLE else f"layout_engine-sdk-linux-x86_64-{tag}.tar.gz"
 
 
 def release_url(repo: str, tag: str, asset: str) -> str:
@@ -42,6 +52,10 @@ def _download(url: str, dest: Path) -> None:
     try:
         with urllib.request.urlopen(url) as response, open(partial, "wb") as out:
             shutil.copyfileobj(response, out)
+    except (urllib.error.HTTPError, urllib.error.URLError) as e:
+        partial.unlink(missing_ok=True)
+        missing = e.code == 404 if isinstance(e, urllib.error.HTTPError) else isinstance(e.reason, FileNotFoundError)
+        raise (MissingAsset if missing else ReleaseError)(f"couldn't download {url}: {e}") from e
     except OSError as e:
         partial.unlink(missing_ok=True)
         raise ReleaseError(f"couldn't download {url}: {e}") from e
@@ -72,19 +86,21 @@ def _verify(tarball: Path, signature: Path, allowed_signers: Path, principal: st
         raise ReleaseError(f"{tarball.name} isn't signed by Layout Engine's release key: {(result.stderr or result.stdout).strip()}")
 
 
-def fetch(repo: str, tag: str, allowed_signers: Path, principal: str, expected_sha256: Optional[str]) -> Tuple[Path, str]:
+def fetch(repo: str, tag: str, allowed_signers: Path, principal: str, expected_sha256: Optional[str],
+          kind: str = BUNDLE) -> Tuple[Path, str]:
     """
-    The unpacked, verified release bundle for `tag`, and its tarball's sha256.
-    A cached download is reused only if it still matches `expected_sha256`
-    (from the lock) when one is given.
+    The unpacked, verified release bundle (or SDK, `kind`) for `tag`, and its
+    tarball's sha256. A cached download is reused only if it still matches
+    `expected_sha256` (from the lock) when one is given.
     """
     root = sources.cache_dir() / "releases" / tag
-    tarball = root / asset_name(tag)
-    signature = root / (asset_name(tag) + ".sig")
-    bundle = root / "bundle"
+    asset = asset_name(tag, kind)
+    tarball = root / asset
+    signature = root / (asset + ".sig")
+    bundle = root / kind
     if not tarball.is_file() or not signature.is_file():
-        _download(release_url(repo, tag, asset_name(tag)), tarball)
-        _download(release_url(repo, tag, asset_name(tag) + ".sig"), signature)
+        _download(release_url(repo, tag, asset), tarball)
+        _download(release_url(repo, tag, asset + ".sig"), signature)
     _verify(tarball, signature, allowed_signers, principal)
     sha256 = _sha256(tarball)
     if expected_sha256 is not None and sha256 != expected_sha256:
@@ -101,9 +117,20 @@ def fetch(repo: str, tag: str, allowed_signers: Path, principal: str, expected_s
             except TypeError:  # Python before 3.11.4 has no extraction filters
                 archive.extractall(bundle)
         marker.write_text(sha256 + "\n")
-    if not (bundle / "extensions.json").is_file():
+    if not (sdk_bundle(bundle) if kind == SDK else bundle).joinpath("extensions.json").is_file():
         raise ReleaseError(f"release {tag} predates extension support (no extensions.json) - use Layout Engine 0.3 or later")
     return bundle, sha256
+
+
+def sdk_bundle(sdk: Path) -> Path:
+    """The release bundle inside an SDK, whose runtime files a project's le_shell runs with."""
+    return sdk / "bundle"
+
+
+def sdk_info(sdk: Path) -> dict:
+    """What an SDK was built with: sdk.json's compiler_id and compiler_major (the
+    compiler an extension must be built with), layout_engine and extension_api."""
+    return json.loads((sdk / "sdk.json").read_text())
 
 
 def bundle_versions(bundle: Path) -> Tuple[str, int]:

@@ -17,13 +17,16 @@ Layout Engine is a C++23 EDA layout tool: it reads LEF/DEF and
 SystemVerilog into an in-memory database, draws it in a Dear ImGui window
 and edits it from a Tcl shell, `le_shell`. An extension adds its own C++,
 database classes, Tcl commands, GUI, design-view overlays and data files,
-kept in its own directory and built into Layout Engine from source: there
-is no binary plugin interface.
+kept in its own directory and built into Layout Engine: there is no
+binary plugin interface.
 
 - **Script extension:** Tcl procs and data files only; needs no compiler.
 - **Compiled extension:** C++ too. Its manifest's `[contents]` has `cmake`
-  (and `schema` if it adds database classes); Layout Engine is rebuilt with
-  it.
+  (and `schema` if it adds database classes). Without `schema` it builds
+  against a release's prebuilt SDK: only the extensions compile, then
+  `le_shell` relinks. With `schema` Layout Engine is rebuilt from source
+  with it, which takes far longer: add database classes only when the
+  task needs data saved in the design.
 
 This SDK supports every feature below in every extension, whatever it
 started from. Add what the task needs.
@@ -42,9 +45,11 @@ started from. Add what the task needs.
 ### References
 
 - **The full SDK reference:** `docs/EXTENSION_SDK.md` for Layout Engine
-  @LE_VERSION@. It's in the project's Layout Engine source: the
-  `[layout_engine]` `path` in `le_project.toml`, or `.le/src/layout_engine/`
-  when it comes from GitHub. Online:
+  @LE_VERSION@. It's in the project's Layout Engine: the `[layout_engine]`
+  `path` in `le_project.toml`, `.le/src/layout_engine/` when it's built
+  from GitHub, or `.le/sdk/` when the project builds on the prebuilt SDK
+  (whose headers are under `.le/sdk/include/`, the same paths as below).
+  Online:
   https://github.com/SynthoSilicon/layout_engine/blob/v@LE_VERSION@/docs/EXTENSION_SDK.md
 - **The public headers**, in that source's `src/extension/le/`:
   `extension.hpp` (registry, `ExtensionContext`, views),
@@ -61,7 +66,7 @@ started from. Add what the task needs.
   its patterns, renamed to `xyz_ext`/`Xyz`; never add the scratch copy
   to the project.
 - **Tcl commands:** `help` and `man <command>` in `le_shell`, and
-  `docs/TCL_COMMANDS.md` in the Layout Engine source.
+  `docs/TCL_COMMANDS.md` beside the SDK reference.
 
 ### Commands
 
