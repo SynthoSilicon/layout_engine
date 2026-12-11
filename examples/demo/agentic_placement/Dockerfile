@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake swig tcl-dev libreadline-dev libgl-dev ccache \
     python3 python3-venv git openssh-client ca-certificates curl less nano \
-    libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxext6 libgl1 libglx-mesa0 libgl1-mesa-dri \
+    libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxext6 libgl1 libopengl0 libglx-mesa0 libgl1-mesa-dri \
  && rm -rf /var/lib/apt/lists/*
 
 # A user with the host user's id, so files in the bind-mounted work
@@ -21,7 +21,11 @@ WORKDIR /home/demo
 
 # pip installs into a virtual environment (Ubuntu's own Python is
 # externally managed), first on PATH, so `pip install` and `le` just work.
-RUN python3 -m venv /home/demo/.venv \
+# run.sh mounts named volumes on ~/.claude and ~/.layout_engine: a new volume
+# takes its mount point's owner from the image, and one mounted where the
+# image has no directory is root's, which demo can't write.
+RUN mkdir -p /home/demo/.claude /home/demo/.layout_engine \
+ && python3 -m venv /home/demo/.venv \
  && curl -fsSL https://claude.ai/install.sh | bash
 ENV PATH="/home/demo/.venv/bin:/home/demo/.local/bin:${PATH}" \
     CLAUDE_CONFIG_DIR=/home/demo/.claude
