@@ -81,7 +81,9 @@ It should work in Docker on WSL2 and on Linux. The recording script is in
 
 **Demo container**
 - Ubuntu 24.04 with system GCC 13, matching the Rocky 8-built SDK's major
-  version.
+  version. Checked: the release workflow's SDK (run 48684589008, signatures
+  good) builds the reference `proto` extension on this Ubuntu 24.04 with
+  `g++-13` in 67 s, and its 4 tests pass.
 - Claude Code is installed with its native installer. Its config is kept in
   a named volume (`CLAUDE_CONFIG_DIR`), so you log in once.
 - `le` is not preinstalled; the recording shows `pip install`. It goes into
