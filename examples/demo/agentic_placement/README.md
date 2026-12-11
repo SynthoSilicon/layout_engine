@@ -83,6 +83,16 @@ Prompt 2:
 > displacement (Abacus or Tetris-style). Report the total and maximum
 > displacement. One undo step, with tests.
 
+Prompt 3 (optional, for the GUI):
+
+> Add a window to Layout Engine's GUI for this extension, with a button for
+> each of its Tcl commands that runs it.
+
+✂ Claude adds `GUI_SOURCES` to the extension (see `docs/EXTENSION_SDK.md`,
+"GUI"); `le install` relinks `le_shell` with it. The buttons run the
+commands through the console, so they appear in its history and undo like
+typed ones.
+
 ### 3. Run it
 
 ```
@@ -105,6 +115,10 @@ undo                          # back to the global placement
 redo
 write_def /home/demo/work/placed.def
 ```
+
+With Prompt 3 done, the extension's window opens with the GUI, docked
+where the extension put it (the Window menu reopens it if closed), and its
+buttons can stand in for typing `proto_place` and `proto_legalize`.
 
 `show_gui` only works at the interactive prompt, not from a script. Then, on
 the host, check the result independently of Layout Engine:
