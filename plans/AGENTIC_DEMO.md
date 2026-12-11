@@ -142,6 +142,9 @@ What the rehearsal changed:
 - **README commands.** `open_design <lib>/<top> -view layout`, not
   `current_layout`, makes the layout the GUI's and `dump_png`'s view.
   `show_gui` refuses to run from a batch script.
+- **The Rocky 8 SDK didn't link.** The release workflow's SDK smoke test
+  failed: Blend2D's JIT needs `shm_open`, which glibc 2.28 keeps in librt.
+  The SDK config now links `rt`; fixed on #398.
 - **Placer pitfalls a live agent may hit too:**
   - an FM balance slack that lets a small region put every cell on one side
     loops forever (guard: never empty a side);
