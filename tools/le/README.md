@@ -7,9 +7,15 @@ Writing an extension: [docs/EXTENSION_SDK.md](../../docs/EXTENSION_SDK.md).
 It needs git 2.34+ and `tar`. Signatures are checked with `ssh-keygen -Y`
 (OpenSSH 8.1 or later); on a machine without one (stock Rocky 8 has 8.0)
 `le` makes its own from conda-forge in its cache, without root, which
-needs x86_64 Linux with CA certificates. Each release bundle carries `le` as a single
-executable; from a checkout, run `tools/le/bin/le` (Python 3.11+, standard
-library only).
+needs x86_64 Linux with CA certificates. Install it with pip (Python 3.11+,
+standard library only) from a release's wheel:
+
+```
+pip install https://github.com/SynthoSilicon/layout_engine/releases/download/vX.Y.Z/layout_engine_le-X.Y.Z-py3-none-any.whl
+```
+
+Each release bundle also carries `le` as a single executable; from a
+checkout, run `tools/le/bin/le`.
 
 How Layout Engine itself is installed:
 
@@ -153,4 +159,9 @@ runs it in its own job (`le-integration`), only when a change touches what
 
 The `le` executable is built with `-DLE_BUILD_LE_BINARY=ON` (needs
 PyInstaller for CMake's Python), which installs it into the bundle; the
-release build does this.
+release build does this. The wheel comes from `tools/le/build_wheel.py
+<source dir> <version> <out dir>` (stdlib only; the release workflow runs
+it): it carries `le`, codegen's `extension_manifest.py` as `le._codegen`,
+and in `le/_data` the release key, `examples/templates/` and the version,
+where `le` looks when it runs from an installed package. Tested by
+`tests/test_wheel.py`, which installs it into a fresh venv.

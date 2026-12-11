@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from le import agents, build, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
-from codegen import extension_manifest  # on sys.path via le.install
+from le.install import extension_manifest  # codegen's, found by le.install
 
 
 class AuthoringError(Exception):
@@ -38,7 +38,7 @@ _NOT_COPIED = {"__pycache__", "schema_history", "migrations", "golden"}
 
 def template_dir(template: str) -> Path:
     """The template extension a new one is copied from."""
-    if installer._FROZEN:
+    if installer._BUNDLED:
         return installer._data_dir() / "templates" / template
     return installer._REPO_ROOT / "examples" / "templates" / template
 
@@ -178,7 +178,7 @@ def _codegen_python(build_dir: Path) -> str:
         found = re.search(r"^Python3_EXECUTABLE:\w+=(.+)$", cache.read_text(), re.M)
         if found:
             return found.group(1)
-    if installer._FROZEN:
+    if installer._BUNDLED:
         raise AuthoringError(f"no project build at {build_dir} to take codegen's Python from - run `le install`")
     return sys.executable
 
