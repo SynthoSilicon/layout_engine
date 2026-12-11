@@ -62,7 +62,9 @@ if(NOT TARGET le_sdk_engine)
     # Layout Engine itself (lib/liblayout_engine.a) and what it needs from the host.
     add_library(le_sdk_engine STATIC IMPORTED GLOBAL)
     set_target_properties(le_sdk_engine PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/liblayout_engine.a")
-    target_link_libraries(le_sdk_engine INTERFACE le_sdk_tbb Threads::Threads ${CMAKE_DL_LIBS})
+    # rt: Blend2D's JIT calls shm_open, which glibc before 2.34 keeps in librt
+    # (later versions leave an empty librt, so naming it is always safe).
+    target_link_libraries(le_sdk_engine INTERFACE le_sdk_tbb Threads::Threads ${CMAKE_DL_LIBS} rt)
 
     # What an extension's C++ may include and link (le/extension.hpp).
     add_library(le_extension_sdk INTERFACE)
