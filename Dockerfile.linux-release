@@ -217,7 +217,9 @@ RUN mkdir -p /tmp/bundle-smoke-test \
 # bundle/ - from the same Release tree, which has no extensions. Smoke-
 # tested as `le install` uses it: examples/templates/command built against
 # it by a project of its own, with the extension's C++ and Tcl tests run
-# through the relinked le_shell. ----
+# through the relinked le_shell, then its bundle installed. That bundle must
+# have no dangling links and load its own TBB: this image's TBB would
+# otherwise hide a missing one. ----
 FROM bundle AS sdk
 ARG BUILD_JOBS=2
 RUN cmake --build build_release --target le_sdk -j ${BUILD_JOBS} \
@@ -232,8 +234,13 @@ RUN mkdir -p /tmp/sdk-smoke-test \
  && cmake -S /tmp/sdk-smoke-test -B /tmp/sdk-smoke-test/build -DCMAKE_BUILD_TYPE=Release \
       -DLayoutEngine_DIR=/sdk/lib/cmake/LayoutEngine -DPython3_EXECUTABLE=$(command -v python3.12) \
       -DLE_EXTENSION_DIRS=/workspace/examples/templates/command \
- && cmake --build /tmp/sdk-smoke-test/build --target tally_ext_test_deps -j ${BUILD_JOBS} \
+ && cmake --build /tmp/sdk-smoke-test/build -j ${BUILD_JOBS} \
  && ctest --test-dir /tmp/sdk-smoke-test/build --output-on-failure --no-tests=error \
+ && cmake --install /tmp/sdk-smoke-test/build --component bundle --prefix /tmp/sdk-smoke-test/bundle \
+ && dangling=$(find /tmp/sdk-smoke-test/bundle -xtype l) \
+ && { [ -z "${dangling}" ] || { echo "dangling links in the SDK-built bundle: ${dangling}" >&2; exit 1; }; } \
+ && ldd /tmp/sdk-smoke-test/bundle/le_shell | grep -q 'libtbb\.so\.[0-9]* => /tmp/sdk-smoke-test/bundle/' \
+ && printf 'exit\n' | /tmp/sdk-smoke-test/bundle/le_shell \
  && rm -rf /tmp/sdk-smoke-test
 
 # ---- export: `docker buildx build --target export --output
