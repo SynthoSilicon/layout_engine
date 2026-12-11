@@ -21,7 +21,11 @@ WORKDIR /home/demo
 
 # pip installs into a virtual environment (Ubuntu's own Python is
 # externally managed), first on PATH, so `pip install` and `le` just work.
-RUN python3 -m venv /home/demo/.venv \
+# run.sh mounts named volumes on ~/.claude and ~/.layout_engine: a new volume
+# takes its mount point's owner from the image, and one mounted where the
+# image has no directory is root's, which demo can't write.
+RUN mkdir -p /home/demo/.claude /home/demo/.layout_engine \
+ && python3 -m venv /home/demo/.venv \
  && curl -fsSL https://claude.ai/install.sh | bash
 ENV PATH="/home/demo/.venv/bin:/home/demo/.local/bin:${PATH}" \
     CLAUDE_CONFIG_DIR=/home/demo/.claude
