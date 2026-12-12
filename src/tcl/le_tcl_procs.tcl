@@ -1304,9 +1304,11 @@ _le_define_object_filter_commands 4 route_shape shape \
     "its shapes and vias" \
     {Route shape (DEF SPECIALNETS SHAPE), e.g. RING, STRIPE, FOLLOWPIN or COREWIRE, or UNSET for wiring with none}
 
-# --- mode (backed by set_mode_cmd/get_mode_cmd -> le_set_mode/le_get_mode).
-# Takes/returns a friendly keyword, not LeMode's own raw ordinal - mirrors
-# open_design's own -view abstract|layout keyword style.
+# --- mode (backed by set_mode_cmd/get_mode_cmd for the core modes and
+# set_extension_mode_cmd/get_extension_mode_cmd for extensions' modes).
+# Takes/returns a friendly keyword, not InteractionMode's raw ordinal -
+# mirrors open_design's own -view abstract|layout keyword style. An
+# extension's mode is its registered name (le::ext::Registry::add_mode).
 array set ::mode_names {select 0 edit 1 ruler 2}
 array set ::mode_names_reverse {0 select 1 edit 2 ruler}
 
@@ -1314,17 +1316,20 @@ proc set_mode { mode } {
     if {$mode eq "-help"} {
         return "set_mode <mode> \[-help\] - Switches the current interaction mode"
     }
-    if {![info exists ::mode_names($mode)]} {
-        error "set_mode: unknown mode \"$mode\" - expected one of [lsort [array names ::mode_names]]"
+    if {[info exists ::mode_names($mode)]} {
+        set_mode_cmd $::mode_names($mode)
+        return ""
     }
-    set_mode_cmd $::mode_names($mode)
+    if {[set_extension_mode_cmd $mode] != 0} {
+        error "set_mode: unknown mode \"$mode\" - expected one of [join [concat [lsort [array names ::mode_names]] [extension_modes_cmd]] {, }]"
+    }
     return ""
 }
 register_command_help set_mode \
     "set_mode <mode> \[-help\]" \
-    "Switches the interaction mode: select (the default), edit or ruler. The GUI's s/e/r keys do the same." \
+    "Switches the interaction mode: select (the default), edit, ruler, or a mode an extension adds. The GUI's s/e/r keys and mode buttons do the same." \
     {
-        {<mode> {type str required 1 description {One of select, edit, ruler}}}
+        {<mode> {type str required 1 description {One of select, edit, ruler, or an extension's mode}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
@@ -1332,11 +1337,15 @@ proc get_mode {args} {
     if {[lsearch -exact $args "-help"] >= 0} {
         return "get_mode \[-help\] - Returns the current interaction mode"
     }
-    return $::mode_names_reverse([get_mode_cmd])
+    set mode [get_mode_cmd]
+    if {[info exists ::mode_names_reverse($mode)]} {
+        return $::mode_names_reverse($mode)
+    }
+    return [get_extension_mode_cmd]
 }
 register_command_help get_mode \
     "get_mode \[-help\]" \
-    "Returns the interaction mode: select, edit or ruler." \
+    "Returns the interaction mode: select, edit, ruler, or the name of an extension's mode." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }

@@ -3,8 +3,10 @@
 #include "compact_button.hpp"
 #include "gui_provider.hpp"
 #include "imgui.h"
+#include "panels.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace le::gui
@@ -75,15 +77,25 @@ namespace le::gui
         // its 8px WindowPadding on each side); every mode label fits.
         constexpr float kButtonWidth = 48.0f;
 
+        // A mode's key: a core mode's keyword, or an extension mode's name
+        // (Registry::add_mode refuses the core keywords, so they can't clash).
+        std::string current_mode_key(const GuiProvider &provider)
+        {
+            const InteractionMode mode = provider.state().mode;
+            return mode == InteractionMode::EXTENSION ? provider.state().extension_mode : mode_keyword(mode);
+        }
+
         // Same "optimistic until confirmed" reasoning as
         // layer_manager.cpp's own draw_optimistic_checkbox/hierarchy
         // depth field - set_mode is enqueued (evaluated on le_shell's
         // own console thread up to ~100ms later), so re-reading
         // the mode on the very next frame would otherwise flicker
         // the highlighted button back to the old mode until that lands.
-        void draw_mode_button(GuiProvider &provider, InteractionMode mode, InteractionMode display_mode, bool &has_pending, InteractionMode &pending)
+        // `choose` queues the switch.
+        void draw_mode_button(const std::string &key, ext::IconRef icon, const char *label, const char *tooltip, const std::string &display_key,
+                              bool &has_pending, std::string &pending, const std::function<void()> &choose)
         {
-            const bool selected = display_mode == mode;
+            const bool selected = display_key == key;
             // Selected keeps a permanent highlighted background (a
             // neutral dark gray - compact_button.hpp's own
             // kSelectedIconButtonColor, not the theme's own
@@ -94,7 +106,7 @@ namespace le::gui
             ImGui::PushStyleColor(ImGuiCol_Button,
                                    selected ? kSelectedIconButtonColor
                                             : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-            const bool clicked = labeled_icon_button(mode_icon(mode), mode_label(mode), std::string("mode_") + mode_keyword(mode), kButtonWidth);
+            const bool clicked = labeled_icon_button(icon, label, "mode_" + key, kButtonWidth);
             // Clicking the already-active mode is a no-op - guarded with
             // a plain `!selected`
             // check rather than wrapping the button in BeginDisabled(selected)
@@ -107,14 +119,14 @@ namespace le::gui
             // just a duller background).
             if (clicked && !selected)
             {
-                provider.set_mode(mode);
+                choose();
                 has_pending = true;
-                pending = mode;
+                pending = key;
             }
             ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered())
+            if (ImGui::IsItemHovered() && tooltip[0] != '\0')
             {
-                ImGui::SetTooltip("%s", mode_shortcut(mode));
+                ImGui::SetTooltip("%s", tooltip);
             }
         }
     }
@@ -122,19 +134,31 @@ namespace le::gui
     void draw_mode_selector(GuiProvider &provider)
     {
         static bool has_pending_mode = false;
-        static InteractionMode pending_mode = InteractionMode::SELECT;
+        static std::string pending_mode;
 
-        const InteractionMode backend_mode = provider.state().mode;
+        const std::string backend_mode = current_mode_key(provider);
         if (has_pending_mode && backend_mode == pending_mode)
         {
             has_pending_mode = false;
         }
-        const InteractionMode display_mode = has_pending_mode ? pending_mode : backend_mode;
+        const std::string display_mode = has_pending_mode ? pending_mode : backend_mode;
 
-        draw_mode_button(provider, InteractionMode::SELECT, display_mode, has_pending_mode, pending_mode);
-        ImGui::Spacing();
-        draw_mode_button(provider, InteractionMode::EDIT, display_mode, has_pending_mode, pending_mode);
-        ImGui::Spacing();
-        draw_mode_button(provider, InteractionMode::RULER, display_mode, has_pending_mode, pending_mode);
+        bool first = true;
+        for (const InteractionMode mode : {InteractionMode::SELECT, InteractionMode::EDIT, InteractionMode::RULER})
+        {
+            if (!first)
+                ImGui::Spacing();
+            first = false;
+            draw_mode_button(mode_keyword(mode), mode_icon(mode), mode_label(mode), mode_shortcut(mode), display_mode, has_pending_mode, pending_mode,
+                             [&provider, mode] { provider.set_mode(mode); });
+        }
+        // Extensions' modes (GuiRegistry::add_mode), in registration order.
+        for (const ExtensionMode &registered : extension_modes())
+        {
+            const ext::GuiMode &mode = registered.mode;
+            ImGui::Spacing();
+            draw_mode_button(mode.name, mode.icon, mode.label.c_str(), mode.tooltip.empty() ? mode.name.c_str() : mode.tooltip.c_str(), display_mode,
+                             has_pending_mode, pending_mode, [&provider, name = mode.name] { provider.set_extension_mode(name); });
+        }
     }
 }

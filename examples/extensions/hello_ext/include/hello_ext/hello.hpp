@@ -1,6 +1,7 @@
 #pragma once
 #include <le/extension.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,9 @@ namespace hello
         std::string library_name = "gui";
         /// @brief Whether the overlay marks the design's origin.
         bool show_origin = true;
+        /// @brief The rectangle being dragged in the hello_mark mode (dbu),
+        /// which the overlay previews.
+        std::optional<le::Rect> mark_preview;
     };
 
     /// @brief How many libraries the session's database holds (a read).

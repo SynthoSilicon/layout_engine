@@ -526,6 +526,8 @@ namespace le::edit
         };
     }
 
+    Point pixel_to_dbu(const LeHandle &handle, int32_t x_px, int32_t y_px) { return handle.pixel_to_dbu(x_px, y_px); }
+
     void fit_view(LeHandle &handle, int padding_px) { api_detail::fit_scene_unlocked(&handle, padding_px); }
 
     void fit_rect(LeHandle &handle, Rect area, int padding_px) { handle.fit_to_content(area, padding_px); }

@@ -2,6 +2,7 @@
 
 #include "gui_provider.hpp"
 #include "imgui.h"
+#include "panels.hpp"
 
 #include <cstdio>
 
@@ -55,7 +56,14 @@ namespace le::gui
         ImGui::TableNextRow();
 
         ImGui::TableSetColumnIndex(0);
-        ImGui::Text("Mode: %s", mode_label(state.mode));
+        if (state.mode == InteractionMode::EXTENSION)
+        {
+            // An extension's mode: its button's label, else its name.
+            const ExtensionMode *registered = find_extension_mode(state.extension_mode);
+            ImGui::Text("Mode: %s", registered && !registered->mode.label.empty() ? registered->mode.label.c_str() : state.extension_mode.c_str());
+        }
+        else
+            ImGui::Text("Mode: %s", mode_label(state.mode));
         // No render-in-progress marker here - a text marker toggling every
         // render reads as flicker; le_gui.cpp's "rendering..." corner
         // overlay on the design view covers that signal.

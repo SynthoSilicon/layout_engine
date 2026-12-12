@@ -20,7 +20,7 @@ namespace le::gui
     /// @brief A `size` x `size` button showing `icon` (`icon_size` px,
     /// centered) in the text color, so BeginDisabled fades it. `id` is its
     /// ImGui id. The caller owns the background colors and disabling.
-    inline bool icon_button(Icon icon, const std::string &id, float size, float icon_size)
+    inline bool icon_button(ext::IconRef icon, const std::string &id, float size, float icon_size)
     {
         const bool clicked = ImGui::Button(("##" + id).c_str(), ImVec2(size, size));
         const ImVec2 rect_min = ImGui::GetItemRectMin();
@@ -53,7 +53,7 @@ namespace le::gui
     // FramePadding clip rect can't push the label off center. Drawn with
     // ImGuiCol_Text, so BeginDisabled fades them like any other button
     // text. Same caller-owned background/disabled contract as icon_button.
-    inline bool labeled_icon_button(Icon icon, const char *label, const std::string &id, float min_width)
+    inline bool labeled_icon_button(ext::IconRef icon, const char *label, const std::string &id, float min_width)
     {
         const float width = labeled_icon_button_width(label, min_width);
         const bool clicked = ImGui::Button(("##" + id).c_str(), ImVec2(width, kLabeledIconButtonHeight));

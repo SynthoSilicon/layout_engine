@@ -1,3 +1,4 @@
+#include "le/extension.hpp"
 #include "views.hpp"
 
 #include <gtest/gtest.h>
@@ -112,6 +113,106 @@ TEST_F(InteractionFixture, TheTooltipFollowsTheMode)
     EXPECT_NE(select, edit);
     EXPECT_NE(edit, ruler);
     EXPECT_NE(edit.find("Ctrl-M"), std::string::npos);
+}
+
+namespace
+{
+    // An extension mode, registered once for the process (registrations
+    // are process-wide, as register_all makes them).
+    void register_test_mode()
+    {
+        static const bool registered = []
+        {
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "mode_test", .version = "1"});
+            le::ext::registry().add_mode({.name = "mode_test_region", .description = "Drag a region to test the mode"});
+            return true;
+        }();
+        (void)registered;
+    }
+}
+
+TEST_F(InteractionFixture, AnExtensionModeIsChosenByItsRegisteredName)
+{
+    register_test_mode();
+    EXPECT_FALSE(session.write().set_extension_mode("no_such_mode"));
+    EXPECT_EQ(session.read().mode(), le::InteractionMode::SELECT);
+
+    // Leaving Edit for it disarms Move, as leaving Edit for any mode does.
+    click(5, 95);
+    session.write().set_mode(le::InteractionMode::EDIT);
+    session.write().arm_move();
+    ASSERT_TRUE(session.read().move_armed());
+    ASSERT_TRUE(session.write().set_extension_mode("mode_test_region"));
+    EXPECT_EQ(session.read().mode(), le::InteractionMode::EXTENSION);
+    EXPECT_EQ(session.read().extension_mode(), "mode_test_region");
+    EXPECT_EQ(session.read().tooltip(), "Drag a region to test the mode");
+    EXPECT_FALSE(session.read().move_armed());
+
+    // EXTENSION alone names no mode, so set_mode ignores it.
+    session.write().set_mode(le::InteractionMode::EXTENSION);
+    EXPECT_EQ(session.read().extension_mode(), "mode_test_region");
+
+    // A core mode, by the view or a key, leaves it.
+    session.write().key_down(le::Key::SELECT_MODE);
+    EXPECT_EQ(session.read().mode(), le::InteractionMode::SELECT);
+    EXPECT_EQ(session.read().extension_mode(), "");
+}
+
+TEST_F(InteractionFixture, TheCoreLeavesAnExtensionModesClicksAndEditKeysAlone)
+{
+    register_test_mode();
+    click(5, 95);
+    ASSERT_TRUE(shape_selected());
+    ASSERT_TRUE(session.write().set_extension_mode("mode_test_region"));
+
+    // A click on empty space doesn't clear the selection, as it would in
+    // Select; Ctrl-D and Delete, Select's and Edit's keys, do nothing.
+    click(60, 20);
+    EXPECT_TRUE(shape_selected());
+    {
+        le::WriteView view = session.write();
+        view.key_down(le::Key::CTRL);
+        view.key_down(le::Key::DESELECT_ALL);
+        view.key_up(le::Key::CTRL);
+        view.key_down(le::Key::DELETE);
+    }
+    EXPECT_TRUE(shape_selected());
+    EXPECT_EQ(session.read().mode(), le::InteractionMode::EXTENSION);
+}
+
+TEST_F(InteractionFixture, PixelsConvertToDesignPoints)
+{
+    // About 0.2 um per pixel (a pixel is a whole number of dbu), (0,0) um at
+    // pixel (0,100), y up.
+    const le::ReadView view = session.read();
+    const le::Point origin = view.pixel_to_dbu(0, 100);
+    const le::PointUm corner = view.units().value().to_um(view.pixel_to_dbu(10, 90));
+    EXPECT_EQ(origin, (le::Point{0, 0}));
+    EXPECT_NEAR(corner.x, 2.0, 0.005);
+    EXPECT_NEAR(corner.y, 2.0, 0.005);
+}
+
+TEST(ExtensionModes, TheRegistryRefusesBadOrTakenNames)
+{
+    le::ext::Registry registry;
+    registry.add_mode({.name = "orphan"}); // no extension being registered
+    EXPECT_TRUE(registry.modes().empty());
+
+    registry.add(le::ext::ExtensionInfo{.name = "acme", .version = "1"});
+    for (const char *bad : {"", "Region", "2d", "re-gion", "re gion", "select", "edit", "ruler"})
+        registry.add_mode({.name = bad});
+    EXPECT_TRUE(registry.modes().empty());
+
+    registry.add_mode({.name = "acme_region", .description = "Drag a region"});
+    registry.add(le::ext::ExtensionInfo{.name = "other", .version = "1"});
+    registry.add_mode({.name = "acme_region"});
+    registry.add_mode({.name = "other_2"});
+    ASSERT_EQ(registry.modes().size(), 2u);
+    EXPECT_EQ(registry.modes()[0].first, "acme");
+    EXPECT_EQ(registry.modes()[1].first, "other");
+    ASSERT_NE(registry.find_mode("acme_region"), nullptr);
+    EXPECT_EQ(registry.find_mode("acme_region")->description, "Drag a region");
+    EXPECT_EQ(registry.find_mode("select"), nullptr);
 }
 
 TEST_F(InteractionFixture, ModifiersAreHeldUntilReleased)

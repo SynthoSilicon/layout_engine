@@ -38,6 +38,7 @@ namespace le::gui
 
         const ReadView view(handle_);
         state_.mode = view.mode();
+        state_.extension_mode = view.extension_mode();
         state_.is_move_armed = view.move_armed();
         state_.is_resize_armed = view.resize_armed();
         state_.resize.hover_axis = state_.is_resize_armed ? view.resize_hover_axis() : std::nullopt;
@@ -320,8 +321,12 @@ namespace le::gui
         case InteractionMode::SELECT:
             run_tcl_command("set_mode select");
             break;
+        case InteractionMode::EXTENSION:
+            break; // chosen by name: set_extension_mode
         }
     }
+
+    void GuiProvider::set_extension_mode(const std::string &name) { run_tcl_command("set_mode " + name); }
 
     void GuiProvider::deselect_all() { run_tcl_command("deselect_all"); }
     void GuiProvider::arm_move() { run_tcl_command("arm_move"); }
@@ -536,6 +541,14 @@ namespace le::gui
     void GuiProvider::set_mouse_position(int x, int y) { WriteView(handle_).set_mouse_position(x, y); }
     void GuiProvider::clear_mouse_position() { WriteView(handle_).clear_mouse_position(); }
     void GuiProvider::mouse_down(int x, int y) { WriteView(handle_).mouse_down(x, y); }
+
+    std::pair<Point, std::optional<PointUm>> GuiProvider::design_point(int x, int y)
+    {
+        const ReadView view(handle_);
+        const Point dbu = view.pixel_to_dbu(x, y);
+        const std::expected<Units, std::string> units = view.units();
+        return {dbu, units ? std::optional<PointUm>(units->to_um(dbu)) : std::nullopt};
+    }
     void GuiProvider::mouse_up(int x, int y) { WriteView(handle_).mouse_up(x, y); }
     void GuiProvider::cancel_drag() { WriteView(handle_).cancel_drag(); }
     void GuiProvider::zoom(double factor, int x, int y) { WriteView(handle_).zoom(factor, x, y); }

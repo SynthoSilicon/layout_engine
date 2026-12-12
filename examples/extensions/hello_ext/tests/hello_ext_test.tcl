@@ -114,5 +114,16 @@ if {![catch {update_hello_net_note $nn -body "gone"}]} {
 undo
 expect "net note after undo" [dict get [get_properties $nn] body] "keep it short"
 
+# hello_mark is a mode hello_ext registered: set_mode switches to it by name
+# and a core mode leaves it; an unknown mode's error lists it.
+expect "starting mode" [get_mode] select
+set_mode hello_mark
+expect "extension mode" [get_mode] hello_mark
+set_mode edit
+expect "back to a core mode" [get_mode] edit
+expect_error "an unknown mode" {set_mode no_such_mode} "*hello_mark*"
+expect "unknown mode changes nothing" [get_mode] edit
+set_mode select
+
 puts "hello_ext Tcl test passed"
 

@@ -35,6 +35,12 @@ namespace le::gui
             return buttons;
         }
 
+        std::vector<ExtensionMode> &mode_storage()
+        {
+            static std::vector<ExtensionMode> modes;
+            return modes;
+        }
+
         std::vector<ExtensionKeyBinding> &key_storage()
         {
             static std::vector<ExtensionKeyBinding> bindings;
@@ -196,6 +202,139 @@ namespace le::gui
         return menus;
     }
 
+    const std::vector<ExtensionMode> &extension_modes() { return mode_storage(); }
+
+    const ExtensionMode *find_extension_mode(std::string_view name)
+    {
+        for (const ExtensionMode &registered : mode_storage())
+            if (registered.mode.name == name)
+                return &registered;
+        return nullptr;
+    }
+
+    bool toolbar_button_shown(const ext::GuiToolbarButton &button, InteractionMode mode, std::string_view extension_mode)
+    {
+        if (!button.mode.empty())
+            return mode == InteractionMode::EXTENSION && button.mode == extension_mode;
+        uint32_t bit = ext::TOOLBAR_SELECT;
+        switch (mode)
+        {
+        case InteractionMode::EDIT:
+            bit = ext::TOOLBAR_EDIT;
+            break;
+        case InteractionMode::RULER:
+            bit = ext::TOOLBAR_RULER;
+            break;
+        case InteractionMode::EXTENSION:
+            bit = ext::TOOLBAR_EXTENSION_MODES;
+            break;
+        case InteractionMode::SELECT:
+            break;
+        }
+        return (button.modes & bit) != 0;
+    }
+
+    bool key_binding_live(const ext::GuiKeyBinding &binding, std::string_view extension_mode)
+    {
+        return binding.mode.empty() || binding.mode == extension_mode;
+    }
+
+    ExtensionModeInput::Result ExtensionModeInput::frame(GuiProvider &provider, LeHandle *handle, const std::string &extension_mode,
+                                                         const DesignViewInput &input, const std::function<DesignPoint(int32_t, int32_t)> &to_design)
+    {
+        Result result;
+        if (extension_mode != current_)
+        {
+            if (const ExtensionMode *old = find_extension_mode(current_))
+            {
+                ext::ExtGuiContext context(provider, handle, old->extension);
+                if (pressing_ && old->mode.on_cancel)
+                    old->mode.on_cancel(context);
+                if (old->mode.on_exit)
+                    old->mode.on_exit(context);
+            }
+            current_ = extension_mode;
+            pressing_ = false;
+            has_last_ = false;
+            if (const ExtensionMode *entered = find_extension_mode(current_); entered && entered->mode.on_enter)
+            {
+                ext::ExtGuiContext context(provider, handle, entered->extension);
+                entered->mode.on_enter(context);
+            }
+        }
+        if (current_.empty())
+            return result;
+        // In an extension mode the core leaves the left button alone, with
+        // or without a GUI for it.
+        result.takes_left_button = true;
+        const ExtensionMode *registered = find_extension_mode(current_);
+        if (!registered)
+            return result;
+        const ext::GuiMode &mode = registered->mode;
+        ext::ExtGuiContext context(provider, handle, registered->extension);
+        const auto event_at = [&](const DesignPoint &start)
+        {
+            const DesignPoint here = to_design(input.x_px, input.y_px);
+            return ext::ModeEvent{.dbu = here.dbu, .um = here.um, .start_dbu = start.dbu, .start_um = start.um,
+                                  .ctrl = input.ctrl, .shift = input.shift, .alt = input.alt};
+        };
+        const bool moved = !has_last_ || input.x_px != last_x_px_ || input.y_px != last_y_px_;
+        last_x_px_ = input.x_px;
+        last_y_px_ = input.y_px;
+        has_last_ = true;
+
+        bool just_pressed = false;
+        if (!pressing_ && input.hovered && input.left_pressed)
+        {
+            just_pressed = true;
+            pressing_ = true;
+            start_x_px_ = input.x_px;
+            start_y_px_ = input.y_px;
+            start_ = to_design(input.x_px, input.y_px);
+            if (mode.on_press)
+                mode.on_press(context, event_at(start_));
+        }
+        else if (pressing_ && input.escape_pressed)
+        {
+            pressing_ = false;
+            result.escape_consumed = true;
+            if (mode.on_cancel)
+                mode.on_cancel(context);
+            return result;
+        }
+        if (pressing_)
+        {
+            if (input.left_released)
+            {
+                // The core's own click threshold (input.cpp): a release
+                // within 4 px of the press is a click.
+                constexpr int32_t kClickThresholdPx = 4;
+                const int32_t dx = input.x_px - start_x_px_;
+                const int32_t dy = input.y_px - start_y_px_;
+                pressing_ = false;
+                ext::ModeEvent event = event_at(start_);
+                event.is_click = dx * dx + dy * dy < kClickThresholdPx * kClickThresholdPx;
+                if (mode.on_release)
+                    mode.on_release(context, event);
+            }
+            else if (!input.left_down)
+            {
+                // The release went to another window.
+                pressing_ = false;
+                if (mode.on_cancel)
+                    mode.on_cancel(context);
+            }
+            else if (moved && !just_pressed && mode.on_drag)
+                mode.on_drag(context, event_at(start_));
+        }
+        else if (input.hovered && moved && mode.on_hover)
+        {
+            const DesignPoint here = to_design(input.x_px, input.y_px);
+            mode.on_hover(context, event_at(here));
+        }
+        return result;
+    }
+
     const std::vector<ExtensionToolbarButton> &extension_toolbar_buttons() { return toolbar_storage(); }
     const std::vector<ExtensionKeyBinding> &extension_key_bindings() { return key_storage(); }
     const std::vector<ExtensionSettingsPanel> &extension_settings_panels() { return settings_storage(); }
@@ -224,6 +363,7 @@ namespace le::gui
         windows_storage().clear();
         menu_items_storage().clear();
         toolbar_storage().clear();
+        mode_storage().clear();
         key_storage().clear();
         settings_storage().clear();
         font_storage().clear();
@@ -255,13 +395,32 @@ namespace le::ext
             return;
         }
         for (const gui::ExtensionKeyBinding &other : gui::key_storage())
-            if (other.binding.key == binding.key && other.binding.ctrl == binding.ctrl && other.binding.shift == binding.shift && other.binding.alt == binding.alt)
+            if (other.binding.key == binding.key && other.binding.ctrl == binding.ctrl && other.binding.shift == binding.shift && other.binding.alt == binding.alt &&
+                (other.binding.mode.empty() || binding.mode.empty() || other.binding.mode == binding.mode))
             {
                 spdlog::warn("gui: extension {}'s shortcut on {} is ignored - extension {} already uses it", extension_name_, ImGui::GetKeyName(binding.key),
                              other.extension);
                 return;
             }
         gui::key_storage().push_back({extension_name_, binding});
+    }
+
+    void GuiRegistry::add_mode(GuiMode mode)
+    {
+        const auto &core_modes = registry().modes();
+        const bool owns_it = std::ranges::any_of(core_modes, [&](const auto &registered)
+                                                 { return registered.first == extension_name_ && registered.second.name == mode.name; });
+        if (!owns_it)
+        {
+            spdlog::warn("gui: extension {}'s GUI for mode \"{}\" is ignored - it registered no mode of that name (Registry::add_mode)", extension_name_, mode.name);
+            return;
+        }
+        if (gui::find_extension_mode(mode.name))
+        {
+            spdlog::warn("gui: extension {}'s GUI for mode \"{}\" is ignored - it already has one", extension_name_, mode.name);
+            return;
+        }
+        gui::mode_storage().push_back({extension_name_, std::move(mode)});
     }
 
     void GuiRegistry::add_settings_panel(void (*draw)(ExtGuiContext &))
@@ -274,7 +433,7 @@ namespace le::ext
         gui::font_storage().push_back({extension_name_, std::move(name), std::move(file), size_px});
     }
 
-    void icon(Icon icon, float size)
+    void icon(IconRef icon, float size)
     {
         if (size <= 0.0f)
             size = ImGui::GetFontSize();

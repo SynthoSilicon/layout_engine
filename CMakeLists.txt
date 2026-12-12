@@ -531,6 +531,7 @@ endif()
 set(LE_VERSION ${PROJECT_VERSION})
 set(LE_CODEGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/codegen)
 set(LE_GUI_TARGET gui)
+set(LE_ICON_GENERATOR ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_icons.py)
 include(cmake/le_extension_manifests.cmake)
 
 # Extension schemas (an le_extension.toml with `schema = ...`) are merged into

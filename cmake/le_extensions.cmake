@@ -4,7 +4,8 @@
 # Tcl/SWIG have been looked for, and by the prebuilt SDK's
 # LayoutEngineConfig.cmake, which defines its own targets for
 # le::extension_sdk and LE_GUI_TARGET (the GUI library extensions' GUI code
-# links). LE_VERSION is the Layout Engine version.
+# links). LE_VERSION is the Layout Engine version; LE_ICON_GENERATOR is
+# scripts/generate_icons.py (for GUI_ICONS), run with Python3_EXECUTABLE.
 #
 # Each directory's le_extension.toml has already been read, checked and
 # ordered (cmake/le_extension_manifests.cmake, before codegen, which merges
@@ -32,6 +33,8 @@
 #     [TCL_INIT]                 TCL_SOURCES define le_ext_<name>_init_tcl(Tcl_Interp *)
 #     [GUI_SOURCES <file>...]    its windows and menu items (le/extension_gui.hpp), built into
 #                                le_shell only; they define le_ext_<name>_register_gui(GuiRegistry &)
+#     [GUI_ICONS <sheet.svg>]    its own icons (le/extension_icon.hpp), generated into
+#                                `<name>/icons.hpp` (namespace <name>::icons) for GUI_SOURCES
 #     [LINK <target>...])        the extension's own third-party dependencies
 # Paths are relative to the extension directory.
 #
@@ -39,10 +42,13 @@
 # PRIVATE so they don't reach consumers.
 
 function(le_add_extension name)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "TCL_INIT" "" "CORE_SOURCES;CORE_INCLUDE;TESTS;TCL_SWIG;TCL_SOURCES;GUI_SOURCES;LINK")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "TCL_INIT" "GUI_ICONS" "CORE_SOURCES;CORE_INCLUDE;TESTS;TCL_SWIG;TCL_SOURCES;GUI_SOURCES;LINK")
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "le_add_extension(${name}): unknown arguments ${ARG_UNPARSED_ARGUMENTS} "
-            "(supported: CORE_SOURCES CORE_INCLUDE TESTS TCL_SWIG TCL_SOURCES TCL_INIT GUI_SOURCES LINK)")
+            "(supported: CORE_SOURCES CORE_INCLUDE TESTS TCL_SWIG TCL_SOURCES TCL_INIT GUI_SOURCES GUI_ICONS LINK)")
+    endif()
+    if(ARG_GUI_ICONS AND NOT ARG_GUI_SOURCES)
+        message(FATAL_ERROR "le_add_extension(${name}): GUI_ICONS needs GUI_SOURCES")
     endif()
     if(NOT name STREQUAL LE_CURRENT_EXTENSION)
         message(FATAL_ERROR "le_add_extension(${name}) called from ${LE_CURRENT_EXTENSION}'s le_extension.cmake - "
@@ -93,6 +99,19 @@ function(le_add_extension name)
         target_include_directories(${name}_gui PUBLIC ${ARG_CORE_INCLUDE})
         target_link_libraries(${name}_gui PUBLIC ${name}_core ${LE_GUI_TARGET})
         target_compile_options(${name}_gui PRIVATE ${LE_COMPILE_OPTIONS})
+        if(ARG_GUI_ICONS)
+            set(icons_sheet "${dir}/${ARG_GUI_ICONS}")
+            set(icons_dir "${PROJECT_BINARY_DIR}/generated/extensions/${name}/include")
+            set(icons_header "${icons_dir}/${name}/icons.hpp")
+            add_custom_command(
+                OUTPUT ${icons_header}
+                COMMAND ${Python3_EXECUTABLE} ${LE_ICON_GENERATOR} --namespace ${name}::icons ${icons_sheet} ${icons_header}
+                DEPENDS ${icons_sheet} ${LE_ICON_GENERATOR}
+                COMMENT "Generating ${name}'s icons from ${ARG_GUI_ICONS}"
+                VERBATIM)
+            target_sources(${name}_gui PRIVATE ${icons_header})
+            target_include_directories(${name}_gui PUBLIC ${icons_dir})
+        endif()
         set_property(GLOBAL APPEND PROPERTY LE_EXTENSION_GUI_TARGETS ${name}_gui)
         set_property(GLOBAL APPEND PROPERTY LE_EXTENSION_GUIS ${name})
     endif()

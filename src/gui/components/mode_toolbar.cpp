@@ -31,7 +31,7 @@ namespace le::gui
         // buttons) - every button here is a momentary action, so
         // ButtonHovered/ButtonActive alone give it a press/hover cue.
         // `disabled_reason` non-null greys it out and replaces its tooltip.
-        bool draw_button(Icon icon, const char *label, const char *shortcut, const char *disabled_reason = nullptr)
+        bool draw_button(ext::IconRef icon, const char *label, const char *shortcut, const char *disabled_reason = nullptr)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
             ImGui::BeginDisabled(disabled_reason != nullptr);
@@ -86,7 +86,7 @@ namespace le::gui
         }
     }
 
-    bool draw_toolbar_button(Icon icon, const char *label, const char *tooltip) { return draw_button(icon, label, tooltip); }
+    bool draw_toolbar_button(ext::IconRef icon, const char *label, const char *tooltip) { return draw_button(icon, label, tooltip); }
 
     void draw_mode_toolbar(GuiProvider &provider, const std::function<void()> &extra)
     {
@@ -158,6 +158,9 @@ namespace le::gui
             if (draw_button(Icon::ClearRulers, "Clear Rulers", nullptr))
                 provider.clear_rulers();
             break;
+
+        case InteractionMode::EXTENSION:
+            break; // only the extensions' own buttons (`extra`)
         }
         if (extra)
             extra();

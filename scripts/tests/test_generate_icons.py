@@ -118,5 +118,42 @@ class SheetTest(unittest.TestCase):
             subprocess.run([cxx, "-std=c++23", "-fsyntax-only", "-Werror", "-Wall", "-I", tmp, str(source)], check=True)
 
 
+    def test_an_extension_sheet_generates_its_own_icon_set_over_the_core_types(self):
+        # An extension's header includes le/extension_icon.hpp (src/extension)
+        # and the core's generated icons.hpp, which the compile finds in tmp.
+        with tempfile.TemporaryDirectory() as tmp:
+            core = Path(tmp) / "generated" / "gui" / "icons.hpp"
+            self.assertEqual(generate_icons.main(["generate_icons.py", str(SHEET), str(core)]), 0)
+            svg = Path(tmp) / "mine.svg"
+            svg.write_text(sheet(symbol("place-region", f'<path d="M4 4H28V28H4Z" style="{STROKE}"/>'),
+                                 symbol("dot", f'<path d="M14 14H18V18H14Z" style="{FILL}"/>')))
+            header = Path(tmp) / "my_ext" / "icons.hpp"
+            self.assertEqual(generate_icons.main(["generate_icons.py", "--namespace", "my_ext::icons", str(svg), str(header)]), 0)
+            text = header.read_text()
+            self.assertIn("namespace my_ext::icons", text)
+            self.assertIn("        PlaceRegion,\n        Dot,\n", text)
+            self.assertIn('#include "le/extension_icon.hpp"', text)
+            cxx = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
+            if not cxx:
+                self.skipTest("no C++ compiler")
+            source = Path(tmp) / "check.cpp"
+            source.write_text(
+                '#include "my_ext/icons.hpp"\n'
+                "constexpr le::ext::IconRef dot = my_ext::icons::icon(my_ext::icons::Icon::Dot);\n"
+                "static_assert(dot.index() == 1 && dot.entry().polyline_count == 1 && dot.entry().name == \"dot\");\n"
+                "static_assert(&dot.set() == &my_ext::icons::kIcons);\n"
+                "constexpr le::ext::IconRef builtin = le::Icon::Move;\n"
+                "static_assert(&builtin.set() == &le::ext::kBuiltinIcons && builtin.entry().polyline_count > 0);\n"
+            )
+            subprocess.run([cxx, "-std=c++23", "-fsyntax-only", "-Werror", "-Wall", "-I", tmp, "-I", str(REPO / "src" / "extension"), str(source)],
+                           check=True)
+
+    def test_a_bad_namespace_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "mine.svg"
+            svg.write_text(sheet(symbol("dot", f'<path d="M14 14H18V18H14Z" style="{FILL}"/>')))
+            self.assertEqual(generate_icons.main(["generate_icons.py", "--namespace", "my-ext", str(svg), str(Path(tmp) / "out.hpp")]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

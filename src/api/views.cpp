@@ -290,6 +290,7 @@ namespace le
     uint64_t ReadView::selection_version() const { return handle_->selection_version(); }
     std::span<const Ruler> ReadView::rulers() const { return handle_->rulers(); }
     ViewState ReadView::view() const { return edit::view_state(*handle_); }
+    Point ReadView::pixel_to_dbu(int32_t x_px, int32_t y_px) const { return edit::pixel_to_dbu(*handle_, x_px, y_px); }
 
     std::span<const SelectedObject> WriteView::selection() const { return handle_->selection(); }
     uint64_t WriteView::selection_version() const { return handle_->selection_version(); }
@@ -313,6 +314,7 @@ namespace le
     void WriteView::clear_rulers() { edit::clear_rulers(*handle_); }
 
     InteractionMode ReadView::mode() const { return edit::mode(*handle_); }
+    std::string ReadView::extension_mode() const { return edit::extension_mode(*handle_); }
     std::string_view ReadView::tooltip() const { return edit::tooltip(*handle_); }
     bool ReadView::move_armed() const { return edit::move_armed(*handle_); }
     bool ReadView::move_anchored() const { return edit::move_anchored(*handle_); }
@@ -332,6 +334,8 @@ namespace le
 
     InteractionMode WriteView::mode() const { return edit::mode(*handle_); }
     void WriteView::set_mode(InteractionMode mode) { edit::set_mode(*handle_, mode); }
+    std::expected<void, std::string> WriteView::set_extension_mode(std::string_view name) { return edit::set_extension_mode(*handle_, name); }
+    std::string WriteView::extension_mode() const { return edit::extension_mode(*handle_); }
     void WriteView::arm_move() { edit::arm_move(*handle_); }
     void WriteView::cancel_move() { edit::cancel_move(*handle_); }
     void WriteView::set_placement_snap_mode(PlacementSnapMode mode) { edit::set_placement_snap_mode(*handle_, mode); }

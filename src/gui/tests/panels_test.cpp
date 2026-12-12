@@ -18,7 +18,9 @@
 #include <cmath>
 #include <filesystem>
 #include <unistd.h>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -330,6 +332,171 @@ TEST(ExtensionGui, ToolbarButtonsAndSettingsPanelsCarryTheirExtension)
     le::gui::clear_extension_gui_registrations();
 }
 
+namespace
+{
+    // Core modes for the GUI tests, registered once for the process as
+    // register_all would: acme_region (given a GUI below) and acme_other.
+    void register_core_modes()
+    {
+        static const bool registered = []
+        {
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "acme", .version = "1"});
+            le::ext::registry().add_mode({.name = "acme_region", .description = "Drag a region"});
+            le::ext::registry().add_mode({.name = "acme_other", .description = "Another"});
+            return true;
+        }();
+        (void)registered;
+    }
+
+    // What the test mode's handlers were called with, in order.
+    std::vector<std::string> &mode_log()
+    {
+        static std::vector<std::string> log;
+        return log;
+    }
+
+    std::string describe(const char *what, const le::ext::ModeEvent &event)
+    {
+        return std::string(what) + " " + std::to_string(event.dbu.x) + "," + std::to_string(event.dbu.y) + " from " + std::to_string(event.start_dbu.x) +
+               "," + std::to_string(event.start_dbu.y) + (event.is_click ? " click" : "") + (event.shift ? " shift" : "");
+    }
+
+    le::ext::GuiMode logging_mode(std::string name)
+    {
+        return le::ext::GuiMode{
+            .name = std::move(name),
+            .label = "Region",
+            .icon = le::Icon::Move,
+            .on_enter = [](le::ext::ExtGuiContext &) { mode_log().push_back("enter"); },
+            .on_exit = [](le::ext::ExtGuiContext &) { mode_log().push_back("exit"); },
+            .on_press = [](le::ext::ExtGuiContext &, const le::ext::ModeEvent &e) { mode_log().push_back(describe("press", e)); },
+            .on_drag = [](le::ext::ExtGuiContext &, const le::ext::ModeEvent &e) { mode_log().push_back(describe("drag", e)); },
+            .on_release = [](le::ext::ExtGuiContext &, const le::ext::ModeEvent &e) { mode_log().push_back(describe("release", e)); },
+            .on_cancel = [](le::ext::ExtGuiContext &) { mode_log().push_back("cancel"); },
+            .on_hover = [](le::ext::ExtGuiContext &, const le::ext::ModeEvent &e) { mode_log().push_back(describe("hover", e)); },
+        };
+    }
+
+    // 10 dbu per pixel, 0.01 um per dbu.
+    le::gui::DesignPoint ten_dbu_per_pixel(int32_t x, int32_t y)
+    {
+        return {le::Point{x * 10, y * 10}, le::PointUm{x * 0.1, y * 0.1}};
+    }
+
+    le::gui::DesignViewInput hover_at(int32_t x, int32_t y) { return {.hovered = true, .x_px = x, .y_px = y}; }
+}
+
+TEST(ExtensionGui, AModesGuiNeedsTheExtensionsOwnCoreModeAndIsGivenOnce)
+{
+    register_core_modes();
+    le::gui::clear_extension_gui_registrations();
+    le::ext::GuiRegistry acme("acme");
+    le::ext::GuiRegistry beta("beta");
+    acme.add_mode({.name = "no_such_mode"}); // never registered
+    beta.add_mode({.name = "acme_region"});  // acme's, not beta's
+    acme.add_mode({.name = "acme_region", .label = "Region"});
+    acme.add_mode({.name = "acme_region", .label = "Again"}); // already has a GUI
+    ASSERT_EQ(le::gui::extension_modes().size(), 1u);
+    EXPECT_EQ(le::gui::extension_modes()[0].extension, "acme");
+    ASSERT_NE(le::gui::find_extension_mode("acme_region"), nullptr);
+    EXPECT_EQ(le::gui::find_extension_mode("acme_region")->mode.label, "Region");
+    EXPECT_EQ(le::gui::find_extension_mode("acme_other"), nullptr);
+    le::gui::clear_extension_gui_registrations();
+    EXPECT_TRUE(le::gui::extension_modes().empty());
+}
+
+TEST(ExtensionGui, ToolbarButtonsAndKeysFollowTheMode)
+{
+    using le::InteractionMode;
+    const le::ext::GuiToolbarButton everywhere{};
+    const le::ext::GuiToolbarButton edit_only{.modes = le::ext::TOOLBAR_EDIT};
+    const le::ext::GuiToolbarButton any_extension_mode{.modes = le::ext::TOOLBAR_EXTENSION_MODES};
+    const le::ext::GuiToolbarButton region_only{.modes = le::ext::TOOLBAR_SELECT, .mode = "acme_region"};
+    EXPECT_TRUE(le::gui::toolbar_button_shown(everywhere, InteractionMode::RULER, ""));
+    EXPECT_TRUE(le::gui::toolbar_button_shown(everywhere, InteractionMode::EXTENSION, "acme_region"));
+    EXPECT_TRUE(le::gui::toolbar_button_shown(edit_only, InteractionMode::EDIT, ""));
+    EXPECT_FALSE(le::gui::toolbar_button_shown(edit_only, InteractionMode::EXTENSION, "acme_region"));
+    EXPECT_TRUE(le::gui::toolbar_button_shown(any_extension_mode, InteractionMode::EXTENSION, "acme_other"));
+    EXPECT_FALSE(le::gui::toolbar_button_shown(any_extension_mode, InteractionMode::SELECT, ""));
+    // A named mode overrides `modes`.
+    EXPECT_TRUE(le::gui::toolbar_button_shown(region_only, InteractionMode::EXTENSION, "acme_region"));
+    EXPECT_FALSE(le::gui::toolbar_button_shown(region_only, InteractionMode::EXTENSION, "acme_other"));
+    EXPECT_FALSE(le::gui::toolbar_button_shown(region_only, InteractionMode::SELECT, ""));
+
+    const le::ext::GuiKeyBinding always{.key = ImGuiKey_H};
+    const le::ext::GuiKeyBinding in_region{.key = ImGuiKey_H, .mode = "acme_region"};
+    EXPECT_TRUE(le::gui::key_binding_live(always, ""));
+    EXPECT_TRUE(le::gui::key_binding_live(always, "acme_region"));
+    EXPECT_TRUE(le::gui::key_binding_live(in_region, "acme_region"));
+    EXPECT_FALSE(le::gui::key_binding_live(in_region, ""));
+    EXPECT_FALSE(le::gui::key_binding_live(in_region, "acme_other"));
+
+    // Two modes may share a key; a key every mode has can't be shared.
+    le::gui::clear_extension_gui_registrations();
+    le::ext::GuiRegistry acme("acme");
+    acme.add_key_binding({.key = ImGuiKey_H, .mode = "acme_region", .action = [](le::ext::ExtGuiContext &) {}});
+    acme.add_key_binding({.key = ImGuiKey_H, .mode = "acme_other", .action = [](le::ext::ExtGuiContext &) {}});
+    acme.add_key_binding({.key = ImGuiKey_H, .action = [](le::ext::ExtGuiContext &) {}});                       // clashes with both
+    acme.add_key_binding({.key = ImGuiKey_H, .mode = "acme_region", .action = [](le::ext::ExtGuiContext &) {}}); // clashes
+    EXPECT_EQ(le::gui::extension_key_bindings().size(), 2u);
+    le::gui::clear_extension_gui_registrations();
+}
+
+TEST(ExtensionGui, ModeInputCallsTheCurrentModesHandlers)
+{
+    register_core_modes();
+    le::gui::clear_extension_gui_registrations();
+    le::ext::GuiRegistry("acme").add_mode(logging_mode("acme_region"));
+    Session session;
+    le::gui::GuiProvider provider(session.handle);
+    le::gui::ExtensionModeInput input;
+    mode_log().clear();
+    const auto frame = [&](const std::string &mode, const le::gui::DesignViewInput &mouse)
+    { return input.frame(provider, session.handle, mode, mouse, ten_dbu_per_pixel); };
+
+    // A core mode: nothing is called and the core keeps the left button.
+    EXPECT_FALSE(frame("", hover_at(1, 1)).takes_left_button);
+    EXPECT_TRUE(mode_log().empty());
+
+    // Entering calls on_enter, then this frame's hover; hovering in place calls nothing more.
+    EXPECT_TRUE(frame("acme_region", hover_at(1, 2)).takes_left_button);
+    frame("acme_region", hover_at(1, 2));
+    // Press, drag (only when the mouse moves), release far away: a drag.
+    frame("acme_region", {.hovered = true, .x_px = 3, .y_px = 4, .left_pressed = true, .left_down = true});
+    frame("acme_region", {.hovered = true, .x_px = 3, .y_px = 4, .left_down = true});
+    frame("acme_region", {.hovered = false, .x_px = 30, .y_px = 4, .left_down = true, .shift = true}); // off the view, still dragging
+    frame("acme_region", {.hovered = true, .x_px = 20, .y_px = 4, .left_released = true});
+    // A press and release within 4 px: a click, even in one frame.
+    frame("acme_region", {.hovered = true, .x_px = 5, .y_px = 5, .left_pressed = true, .left_released = true});
+    EXPECT_EQ(mode_log(), (std::vector<std::string>{
+                              "enter",
+                              "hover 10,20 from 10,20",
+                              "press 30,40 from 30,40",
+                              "drag 300,40 from 30,40 shift",
+                              "release 200,40 from 30,40",
+                              "press 50,50 from 50,50",
+                              "release 50,50 from 50,50 click",
+                          }));
+
+    // Escape cancels a press and is consumed; so is a release lost to another window.
+    mode_log().clear();
+    frame("acme_region", {.hovered = true, .x_px = 5, .y_px = 5, .left_pressed = true, .left_down = true});
+    const le::gui::ExtensionModeInput::Result escaped = frame("acme_region", {.hovered = true, .x_px = 6, .y_px = 5, .left_down = true, .escape_pressed = true});
+    EXPECT_TRUE(escaped.escape_consumed);
+    EXPECT_FALSE(frame("acme_region", {.hovered = true, .x_px = 6, .y_px = 5, .escape_pressed = true}).escape_consumed); // no press under way
+    frame("acme_region", {.hovered = true, .x_px = 5, .y_px = 5, .left_pressed = true, .left_down = true});
+    frame("acme_region", hover_at(5, 5)); // button up, no release seen
+    EXPECT_EQ(mode_log(), (std::vector<std::string>{"press 50,50 from 50,50", "cancel", "press 50,50 from 50,50", "cancel"}));
+
+    // Leaving mid-press cancels, then exits; a mode with no GUI still keeps the left button from the core.
+    mode_log().clear();
+    frame("acme_region", {.hovered = true, .x_px = 5, .y_px = 5, .left_pressed = true, .left_down = true});
+    EXPECT_TRUE(frame("acme_other", {.hovered = true, .x_px = 5, .y_px = 5, .left_down = true}).takes_left_button);
+    EXPECT_FALSE(frame("", hover_at(5, 5)).takes_left_button);
+    EXPECT_EQ(mode_log(), (std::vector<std::string>{"press 50,50 from 50,50", "cancel", "exit"}));
+    le::gui::clear_extension_gui_registrations();
+}
+
 TEST(ExtensionGui, FontsLoadIntoTheAtlasAndAreFoundByName)
 {
     le::gui::clear_extension_gui_registrations();
@@ -386,6 +553,47 @@ TEST(Icons, EveryIconHasGeometryInsideItsViewBox)
 
 // le::ext::icon takes a square item of the requested size (the font size by
 // default) and draws the icon's faint parts at a fraction of the text alpha.
+TEST(Icons, AnExtensionsIconSetDrawsLikeTheBuiltInOne)
+{
+    // One stroked square in a 16-unit viewBox, as a GUI_ICONS header would hold it.
+    static constexpr le::icon_data::Point kPoints[] = {{2, 2}, {14, 2}, {14, 14}, {2, 14}};
+    static constexpr le::icon_data::Polyline kPolylines[] = {{0, 4, true, false, 1.0f}};
+    static constexpr le::icon_data::IconEntry kEntries[] = {{"square", 0, 1, 1.0f}};
+    static constexpr le::ext::IconSet kSet{kPoints, kPolylines, kEntries, 16.0f};
+    const le::ext::IconRef square(kSet, 0);
+    EXPECT_EQ(square.entry().name, "square");
+    EXPECT_EQ(le::ext::IconRef(kSet, 5).entry().polyline_count, 0); // out of range: draws nothing
+    EXPECT_EQ(le::ext::IconRef(le::Icon::Move), le::Icon::Move);
+    EXPECT_NE(square, le::ext::IconRef(le::Icon::Select));
+
+    ImGui::CreateContext();
+    ImGui::GetIO().DisplaySize = ImVec2(200, 200);
+    ImGui::GetIO().IniFilename = nullptr;
+    unsigned char *pixels = nullptr;
+    int width = 0, height = 0;
+    ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    ImGui::NewFrame();
+    ImGui::Begin("icons");
+    ImDrawList *draw_list = ImGui::GetWindowDrawList();
+    draw_list->VtxBuffer.clear();
+    // Scaled from its 16-unit viewBox into 32 px: the square spans 4..28,
+    // widened by its 2 px stroke and anti-aliasing fringe. (Read as a 32-unit
+    // viewBox it would span 2..14.)
+    le::gui::draw_icon(draw_list, square, ImVec2(0, 0), 32.0f, IM_COL32(255, 255, 255, 255));
+    ASSERT_GT(draw_list->VtxBuffer.Size, 0);
+    float min_x = 1e9f, max_x = -1e9f;
+    for (const ImDrawVert &vertex : draw_list->VtxBuffer)
+    {
+        min_x = std::min(min_x, vertex.pos.x);
+        max_x = std::max(max_x, vertex.pos.x);
+    }
+    EXPECT_NEAR(min_x, 4.0f, 2.5f);
+    EXPECT_NEAR(max_x, 28.0f, 2.5f);
+    ImGui::End();
+    ImGui::Render();
+    ImGui::DestroyContext();
+}
+
 TEST(Icons, ExtIconIsAnItemThatDrawsTheIcon)
 {
     ImGui::CreateContext();

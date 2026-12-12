@@ -203,6 +203,13 @@ bool get_object_filter_selectable_cmd(int32_t filter, const char *value);
 /// ruler); the proc maps the keywords.
 void set_mode_cmd(int32_t mode);
 int32_t get_mode_cmd();
+/// @brief `set_mode`'s other branch: 0, or 1 (reason in last_error_cmd)
+/// if no extension registered a mode `name`.
+int set_extension_mode_cmd(const char *name);
+/// @brief The current extension mode's name; "" in a core mode.
+const char *get_extension_mode_cmd();
+/// @brief Every extension mode's name, as a Tcl list, in registration order.
+const char *extension_modes_cmd();
 
 void clear_rulers_cmd();
 void deselect_all_cmd();

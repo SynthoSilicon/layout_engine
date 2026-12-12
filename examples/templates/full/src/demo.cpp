@@ -147,4 +147,7 @@ void le_ext_demo_ext_register(le::ext::Registry &registry)
     registry.add_settings({.version = 1, .save = save_settings, .load = load_settings});
     registry.add_overlay(draw_origin);
     registry.add_mutation_listener(on_mutation);
+    // A mode of your own, chosen with `set_mode demo_place` (or its button,
+    // added in gui/demo_gui.cpp). Its name must not be a core mode's.
+    registry.add_mode({.name = "demo_place", .description = "Click to add a marker there (demo_ext)"});
 }

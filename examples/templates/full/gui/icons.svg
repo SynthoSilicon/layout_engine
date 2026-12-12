@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- demo_ext's own icons (GUI_ICONS in le_extension.cmake). Each <symbol id="cad-NAME"> becomes
+       demo_ext::icons::Icon::Name; draw on a square viewBox with paths only (M L H V A C S Z), each styled
+       "stroke:currentColor;fill:none" or "stroke:none;fill:currentColor" (convex fills only). -->
+  <symbol id="cad-place" viewBox="0 0 32 32"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4V10M16 22V28M4 16H10M22 16H28" style="stroke:currentColor;fill:none;opacity:0.4"/><path d="M12 12H20V20H12Z" style="stroke:currentColor;fill:none"/></g></symbol>
+</svg>

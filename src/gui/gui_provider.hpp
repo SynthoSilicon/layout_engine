@@ -69,6 +69,7 @@ namespace le::gui
         struct State
         {
             InteractionMode mode = InteractionMode::SELECT;
+            std::string extension_mode; // its name, in InteractionMode::EXTENSION
             bool is_rendering = false;
             bool is_command_running = false; // a Tcl command holds renders
             bool is_move_armed = false;
@@ -218,6 +219,8 @@ namespace le::gui
         void open_design_layout(DesignId design);
 
         void set_mode(InteractionMode mode);
+        /// @brief Queues `set_mode <name>` for an extension's mode.
+        void set_extension_mode(const std::string &name);
         void deselect_all();
         void arm_move();
         void arm_resize();
@@ -303,6 +306,9 @@ namespace le::gui
         void key_up(Key key);
         void clear_all_keys();
         void set_viewport_size(int width_px, int height_px);
+        /// @brief The design point under design-view pixel (x, y), in dbu,
+        /// and in microns once a Technology is read.
+        std::pair<Point, std::optional<PointUm>> design_point(int x, int y);
 
     private:
         LeHandle *handle_;

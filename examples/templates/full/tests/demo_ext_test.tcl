@@ -36,4 +36,8 @@ if {![string match "*-size*" [man demo_add_marker]]} {
 }
 expect "the raw command" [demo_ext_version] "demo_ext 0.1.0"
 expect "the resource" [demo_about] "demo_ext: markers in a layout."
+# The mode demo_ext registered: set_mode switches to it by name.
+set_mode demo_place
+expect "the extension's mode" [get_mode] demo_place
+set_mode select
 puts "demo_ext Tcl test passed"

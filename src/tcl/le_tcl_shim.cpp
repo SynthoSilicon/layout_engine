@@ -817,6 +817,26 @@ int32_t get_mode_cmd()
     return static_cast<int32_t>(read_view().mode());
 }
 
+int set_extension_mode_cmd(const char *name)
+{
+    return status(write_view().set_extension_mode(name ? name : ""));
+}
+
+const char *get_extension_mode_cmd()
+{
+    return return_string(read_view().extension_mode());
+}
+
+const char *extension_modes_cmd()
+{
+    // Mode names are keywords (no spaces or braces), so joining them with
+    // spaces makes a Tcl list.
+    std::string names;
+    for (const auto &[extension, mode] : le::ext::registry().modes())
+        names += (names.empty() ? "" : " ") + mode.name;
+    return return_string(std::move(names));
+}
+
 void clear_rulers_cmd()
 {
     write_view().clear_rulers();
