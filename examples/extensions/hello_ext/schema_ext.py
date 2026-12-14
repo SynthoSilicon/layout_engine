@@ -136,3 +136,61 @@ def extend(schema):
             ],
         )
     )
+    # Session-only (persistent=False: never saved, so no VERSION bump):
+    # names scoped by a parent of the extension's own. A scenario is
+    # `hello_scenario:LIB/NAME`; a clock `hello_clock:LIB/SCENARIO/NAME`,
+    # or `hello_clock:NAME` within current_hello_scenario.
+    schema.classes.append(
+        Klass(
+            name="HelloScenario",
+            description="An analysis scenario in a library, from the hello_ext example extension",
+            persistent=False,
+            has_current_access=True,
+            fields=[
+                Field(
+                    name="library",
+                    description="The library the scenario is in",
+                    type="Library",
+                    parent="hello_scenarios",
+                ),
+                Field(
+                    name="name",
+                    description="The scenario's name, unique within its library",
+                    type="str",
+                    example="func",
+                    index=True,
+                    unique_per_parent=True,
+                ),
+                Field(
+                    name="clocks",
+                    description="The scenario's clocks",
+                    type="HelloClock",
+                    is_list=True,
+                    is_child=True,
+                ),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloClock",
+            description="A clock in a scenario, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="scenario",
+                    description="The scenario the clock is in",
+                    type="HelloScenario",
+                    parent="clocks",
+                ),
+                Field(
+                    name="name",
+                    description="The clock's name, unique within its scenario",
+                    type="str",
+                    example="CLK",
+                    index=True,
+                    unique_per_parent=True,
+                ),
+            ],
+        )
+    )

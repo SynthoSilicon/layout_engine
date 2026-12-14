@@ -149,7 +149,11 @@ mutation listeners. Third-party libraries go in `LINK`. Public headers go under
 needs an `example` that differs from its default (the build fails
 without). `index=True` on a `str` field makes it a name, unique in the
 database and the object's Tcl id; with `unique_per_parent=True` too, it's
-unique among its parent's children instead. Each class gets `<Type>Id`/`<Type>Data`/
+unique among its parent's children instead, and the id is `xyz_item:NAME`
+in the current Layout/Abstract/Schematic, else `xyz_item:PARENT/NAME`
+under any named parent (nesting: `xyz_item:LIB/GROUP/NAME`).
+`has_current_access=True` on a class gives it `current_<type>` and lets
+its children's `xyz_item:NAME` resolve within the current one. Each class gets `<Type>Id`/`<Type>Data`/
 `<Type>Changes`, parent/child navigation, delete cascades, undo, `.led`
 storage, the Properties panel, generated Tcl `get_`/`create_`/`update_`/
 `delete_<type>` commands, and generated tests. `persistent=False` keeps a
