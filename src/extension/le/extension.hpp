@@ -195,6 +195,13 @@ namespace le::ext
         /// overlay draws changed without the database changing (its data<T>()).
         void request_redraw();
 
+        /// @brief A context on the same session for the extension called
+        /// `extension`, to reach its data<T>()/with_data<T>() - usually a
+        /// dependency's, through the C++ API it publishes. An error if no
+        /// extension of that name is built into this process. The other
+        /// extension's thread rules for its state still apply.
+        std::expected<ExtensionContext, std::string> other(std::string_view extension) const;
+
         /// @brief This extension's state of type T for this session, created
         /// (default-constructed) on first use and destroyed with the session.
         /// Unsynchronized: when another thread may use the same T at the
