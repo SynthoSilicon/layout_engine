@@ -1351,6 +1351,7 @@ endif()
 add_executable(backend_tests
     src/database/tests/database_test.cpp
     src/database/tests/compact_vector_test.cpp
+    src/database/tests/shared_array_test.cpp
     src/database/tests/filter_test.cpp
     src/database/tests/hierarchical_resolver_test.cpp
     src/database/tests/schematic_layout_linker_test.cpp
@@ -1550,6 +1551,11 @@ target_compile_definitions(selection_profile PRIVATE
 # Not run by ctest or the coverage target.
 add_executable(spatial_index_benchmark src/pipelines/benchmarks/spatial_index_benchmark.cpp)
 target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
+
+# --- shared_array_benchmark: dev-only benchmark - memory and copy time of
+# SharedArray against std::vector. Not run by ctest or the coverage target. ---
+add_executable(shared_array_benchmark src/database/benchmarks/shared_array_benchmark.cpp)
+target_link_libraries(shared_array_benchmark PRIVATE database benchmark::benchmark)
 
 # --- delete_benchmark: dev-only benchmark - deleting many children of one
 # parent through the generated edit ops, and a delete_layout cascade.

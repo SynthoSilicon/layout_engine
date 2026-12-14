@@ -618,6 +618,18 @@ def extend(schema):
   fill alpha of 0 draws outlines only. Colors style the purpose's own row;
   `per_layer` columns keep their layer's color, but take `fill_pattern`.
   The user's color from the Layers panel still overrides yours.
+- **Shared numeric arrays:** `Field(..., is_list=True, shared_array=True)`
+  on a list of `float`, `double`, `unsigned int` or `dbu` stores it as a
+  `le::SharedArray<T>`: one pointer, immutable and reference-counted.
+  Copying the object, or the array, shares the elements, so a table many
+  objects use lives once in memory, and a copy you keep after your view
+  closes (`le::SharedArray<double> held = obj->values;`) can be read on
+  any thread without the lock and never changes: an update stores a new
+  array. Build one from a `std::vector` or `std::span`; read it like a
+  `const std::vector` (`size()`, `[]`, iteration, `std::span<const T>`).
+  Tcl takes and returns a list (`report_properties` shortens one longer
+  than ten numbers), and `.led` files store it like any list, so turning
+  it on or off needs no `VERSION` bump.
 - **Session-only classes:** `Klass(..., persistent=False)` keeps a class
   out of `.led` files: `write_db` doesn't save its objects, and it isn't
   part of your schema's history, so adding or changing it needs no
@@ -1166,6 +1178,9 @@ The first version.
   `le_add_extension(GUI_ICONS)` and `<le/extension_icon.hpp>`'s `IconSet`
   and `IconRef`, which `GuiToolbarButton::icon` and `le::ext::icon` now
   take (a `le::Icon` converts to one).
+- Shared numeric arrays (added in 0.3, without a version bump: it can't
+  break an extension): `Field(shared_array=True)` and `le::SharedArray<T>`;
+  `report_properties` shortens lists of more than ten numbers.
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core

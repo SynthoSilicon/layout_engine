@@ -270,6 +270,31 @@ TEST(HelloExt, NotesBelongToTheirLibraryAndGoWithIt)
     EXPECT_EQ(hello::notes_on(ctx, "lib1").size(), 2u);
 }
 
+// A shared array an extension keeps after its view closes stays as it was
+// when the field is updated; copying the object shares it.
+TEST(HelloExt, ATableHeldAfterAnUpdateIsUnchanged)
+{
+    le::Session session;
+    le::HelloTableId table;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        table = view.create_hello_table({.library = library, .name = "t1", .values = std::vector<double>{0.5, 1.5, 2.5}}).value();
+    }
+    le::SharedArray<double> held;
+    {
+        const le::ext::ReadView view = session.read();
+        held = view.root().get_hello_table(table)->values;
+        const le::HelloTableData copy = *view.root().get_hello_table(table);
+        EXPECT_TRUE(copy.values.shares(held));
+    }
+    ASSERT_TRUE(session.write("update the table").update_hello_table(table, {.values = std::vector<double>{9.0}}));
+    EXPECT_EQ(held, (std::vector<double>{0.5, 1.5, 2.5}));
+    EXPECT_EQ(session.read().root().get_hello_table(table)->values, std::vector<double>{9.0});
+    ASSERT_TRUE(session.write().undo());
+    EXPECT_EQ(session.read().root().get_hello_table(table)->values, (std::vector<double>{0.5, 1.5, 2.5}));
+}
+
 TEST(HelloExt, NotesRoundTripThroughANativeFile)
 {
     const std::filesystem::path path = scratch_path("notes_test.led");

@@ -419,6 +419,10 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   Tcl keeps a flag per owner. An extension
   class owning Shapes (`owner=True` on its child list) gets a synthesized
   owner option, which just adds a kind.
+- `Field.shared_array=True` (a list of float/double/unsigned int/dbu)
+  stores a `SharedArray<T>` (generated `shared_array.hpp`: one pointer,
+  immutable, atomically reference-counted), stored in files as a list
+  (`codec.hpp` reads it through a `std::vector`); `SharedArrayFieldsRule`.
 - `Klass.persistent=False` keeps a class (and the embedded structs/enums
   only it uses, marked the same) out of the native format and the schema
   fingerprint, so changing it needs no version bump or migration; a

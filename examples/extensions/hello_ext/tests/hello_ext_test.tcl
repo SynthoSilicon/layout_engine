@@ -125,5 +125,27 @@ expect_error "an unknown mode" {set_mode no_such_mode} "*hello_mark*"
 expect "unknown mode changes nothing" [get_mode] edit
 set_mode select
 
+# Shared arrays read and set as Tcl lists; report_properties shortens a
+# long one.
+set table_lib [create_library -name table_lib]
+set table [create_hello_table -library $table_lib -name t1 -values {0.5 1.5} -indices {1 2 3}]
+expect "a shared array" [get_properties $table .indices] {1 2 3}
+set long {}
+for {set i 0} {$i < 40} {incr i} {
+    lappend long $i
+}
+update_hello_table $table -indices $long
+expect "replaced" [llength [get_properties $table .indices]] 40
+expect_error "an index can't be negative" {update_hello_table $table -indices {-1}} "*not an integer from 0*"
+rename ::puts ::_hello_real_puts
+set ::_hello_report {}
+proc ::puts {args} { append ::_hello_report [lindex $args end] "\n" }
+report_properties $table
+rename ::puts {}
+rename ::_hello_real_puts ::puts
+if {![regexp {indices:\s+0 1 2 3 4 5 6 7 8 9 \.\.\. \(40 values\)} $::_hello_report]} {
+    error "report_properties doesn't shorten a long list: $::_hello_report"
+}
+
 puts "hello_ext Tcl test passed"
 

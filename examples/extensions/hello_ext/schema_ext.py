@@ -88,6 +88,47 @@ def extend(schema):
             ],
         )
     )
+    # Shared numeric arrays: immutable and reference-counted, so a table
+    # many objects use lives once and a copy outlives an update.
+    # Session-only (persistent=False), so it needs no VERSION bump.
+    schema.classes.append(
+        Klass(
+            name="HelloTable",
+            description="A lookup table, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="library",
+                    description="The library the table belongs to",
+                    type="Library",
+                    parent="hello_tables",
+                ),
+                Field(
+                    name="name",
+                    description="The table's name",
+                    type="str",
+                    example="t1",
+                    index=True,
+                ),
+                Field(
+                    name="values",
+                    description="The table's values",
+                    type="double",
+                    is_list=True,
+                    shared_array=True,
+                    example=0.5,
+                ),
+                Field(
+                    name="indices",
+                    description="The table's indices",
+                    type="unsigned int",
+                    is_list=True,
+                    shared_array=True,
+                    example=3,
+                ),
+            ],
+        )
+    )
     schema.classes.append(
         Klass(
             name="HelloNote",

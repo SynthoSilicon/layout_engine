@@ -3856,7 +3856,7 @@ Creates a table of check results and returns its token, first deleting the repor
 
 `report_properties <tokens>`
 
-Prints every property of each object, one aligned block per object. For a value a script can use, see get_properties.
+Prints every property of each object, one aligned block per object; a list of more than ten numbers shows its first ten and its length. For a value a script can use, see get_properties.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
