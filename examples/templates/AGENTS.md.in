@@ -153,7 +153,15 @@ unique among its parent's children instead. Each class gets `<Type>Id`/`<Type>Da
 `<Type>Changes`, parent/child navigation, delete cascades, undo, `.led`
 storage, the Properties panel, generated Tcl `get_`/`create_`/`update_`/
 `delete_<type>` commands, and generated tests. `persistent=False` keeps a
-class out of `.led` files (session only, no version bump). After adding,
+class out of `.led` files (session only, no version bump). For imported
+or computed data, `undoable=False` keeps a class out of undo history
+(validated and reported to listeners, unlike `unrecorded_root()`; its
+parents and children must match), `tcl_create`/`tcl_update`/`tcl_delete
+= False` drop a generated Tcl command, `read_only=True` drops a field's
+update flag, `registry.add_create_check<Data>`/`add_update_check`/
+`add_delete_check` add your own validation, and
+`view.create_<type>_batch(items)` makes many objects as one edit (one
+`ChangeOp::BULK` change-log entry). After adding,
 changing or removing a persistent class or field:
 - before the version's snapshot is committed or released: delete
   `schema_history/<VERSION>.json` and rebuild to re-record it;

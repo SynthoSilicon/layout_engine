@@ -170,7 +170,7 @@ def _snake(klass: Klass) -> str:
 
 def _maker(klass: Klass) -> List[str]:
     snake = _snake(klass)
-    lines = [f"le::{klass.name}Id make_{snake}(LeHandle &handle)", "{", f"    le::{klass.name}Data data{{}};"]
+    lines = [f"le::{klass.name}Data data_{snake}(LeHandle &handle)", "{", f"    le::{klass.name}Data data{{}};"]
     parents = klass.non_owner_parent_fields()
     owners = klass.get_owner_fields()
     if parents:
@@ -190,12 +190,43 @@ def _maker(klass: Klass) -> List[str]:
         if f.name in global_unique:
             value = f"{value} + std::to_string(next_serial())"
         lines.append(f"    data.{f.name} = {value};")
-    lines += [f'    return created(le::edit::create_{snake}(handle, std::move(data)), "create_{snake}");', "}", ""]
+    lines += ["    return data;", "}", ""]
+    lines += [
+        f"le::{klass.name}Id make_{snake}(LeHandle &handle)",
+        "{",
+        f'    return created(le::edit::create_{snake}(handle, data_{snake}(handle)), "create_{snake}");',
+        "}",
+        "",
+    ]
     return lines
 
 
 def _lifecycle_test(klass: Klass) -> List[str]:
     snake = _snake(klass)
+    if not klass.undoable:
+        # Never recorded: undo and redo leave it as it is.
+        return [
+            f"TEST(GeneratedEditOps, {klass.name}_CreateDeleteNotUndoable)",
+            "{",
+            "    LeHandle handle;",
+            "    le::Root &root = handle.root;",
+            '    handle.command_history.begin("create");',
+            f"    const le::{klass.name}Id id = make_{snake}(handle);",
+            "    handle.command_history.end(true);",
+            f"    ASSERT_NE(root.get_{snake}(id), nullptr);",
+            "    handle.command_history.undo();",
+            f"    EXPECT_NE(root.get_{snake}(id), nullptr);",
+            "",
+            '    handle.command_history.begin("delete");',
+            f"    const auto deleted = le::edit::delete_{snake}(handle, id);",
+            "    handle.command_history.end(deleted.has_value());",
+            '    ASSERT_TRUE(deleted.has_value()) << deleted.error();',
+            f"    EXPECT_EQ(root.get_{snake}(id), nullptr);",
+            "    handle.command_history.undo();",
+            f"    EXPECT_EQ(root.get_{snake}(id), nullptr);",
+            "}",
+            "",
+        ]
     return [
         f"TEST(GeneratedEditOps, {klass.name}_CreateDeleteUndoRedo)",
         "{",
@@ -224,8 +255,41 @@ def _lifecycle_test(klass: Klass) -> List[str]:
     ]
 
 
+def _batch_test(klass: Klass) -> List[str]:
+    """create_<type>_batch makes every item as one edit, logged as one
+    ChangeOp::BULK entry; undo takes them all back (if undoable)."""
+    snake = _snake(klass)
+    after_undo = "EXPECT_EQ" if klass.undoable else "EXPECT_NE"
+    return [
+        f"TEST(GeneratedEditOps, {klass.name}_BatchCreate)",
+        "{",
+        "    LeHandle handle;",
+        "    le::Root &root = handle.root;",
+        f"    std::vector<le::{klass.name}Data> items;",
+        f"    items.push_back(data_{snake}(handle));",
+        f"    items.push_back(data_{snake}(handle));",
+        "    const uint64_t log_before = root.change_log().end_sequence();",
+        '    handle.command_history.begin("batch");',
+        f"    const auto ids = le::edit::create_{snake}_batch(handle, std::move(items));",
+        "    handle.command_history.end(ids.has_value());",
+        '    ASSERT_TRUE(ids.has_value()) << ids.error();',
+        "    ASSERT_EQ(ids->size(), 2u);",
+        f"    EXPECT_NE(root.get_{snake}((*ids)[0]), nullptr);",
+        f"    EXPECT_NE(root.get_{snake}((*ids)[1]), nullptr);",
+        "    ASSERT_EQ(root.change_log().end_sequence(), log_before + 1);",
+        "    root.change_log().for_each_since(log_before, [](const le::ChangeLogEntry &entry)",
+        f"                                     {{ EXPECT_EQ(entry.klass, le::ChangeKlass::{klass.name}); EXPECT_EQ(entry.op, le::ChangeOp::BULK); }});",
+        "    handle.command_history.undo();",
+        f"    {after_undo}(root.get_{snake}((*ids)[0]), nullptr);",
+        f"    {after_undo}(root.get_{snake}((*ids)[1]), nullptr);",
+        "}",
+        "",
+    ]
+
+
 def _update_test(klass: Klass, name: str, value_cpp: str) -> List[str]:
     snake = _snake(klass)
+    undone = "value" if not klass.undoable else f"before.{name}"
     return [
         f"TEST(GeneratedEditOps, {klass.name}_Update_{name})",
         "{",
@@ -242,7 +306,7 @@ def _update_test(klass: Klass, name: str, value_cpp: str) -> List[str]:
         '    ASSERT_TRUE(updated.has_value()) << updated.error();',
         f"    EXPECT_EQ(root.get_{snake}(id)->{name}, value);",
         "    handle.command_history.undo();",
-        f"    EXPECT_EQ(root.get_{snake}(id)->{name}, before.{name});",
+        f"    EXPECT_EQ(root.get_{snake}(id)->{name}, {undone});",
         "    handle.command_history.redo();",
         f"    EXPECT_EQ(root.get_{snake}(id)->{name}, value);",
         "}",
@@ -342,6 +406,7 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
         "#include <expected>",
         "#include <optional>",
         "#include <string>",
+        "#include <vector>",
         "",
         "namespace",
         "{",
@@ -361,6 +426,7 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
         "",
     ]
     for klass in made:
+        lines.append(f"    le::{klass.name}Data data_{_snake(klass)}(LeHandle &handle);")
         lines.append(f"    le::{klass.name}Id make_{_snake(klass)}(LeHandle &handle);")
     lines.append("")
     for klass in made:
@@ -370,6 +436,7 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
     for klass in classes:
         snake = _snake(klass)
         lines += _lifecycle_test(klass)
+        lines += _batch_test(klass)
         if search_scopes is not None:
             lines += _read_test(klass, search_scopes[klass.name])
         parents = klass.get_parent_fields()

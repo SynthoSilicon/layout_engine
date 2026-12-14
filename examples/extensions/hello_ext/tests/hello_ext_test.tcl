@@ -125,5 +125,25 @@ expect_error "an unknown mode" {set_mode no_such_mode} "*hello_mark*"
 expect "unknown mode changes nothing" [get_mode] edit
 set_mode select
 
+# Session-managed results: checked by hello_ext, with no update_hello_run,
+# a read-only slack, and outside undo history.
+set run [create_hello_run -name nightly]
+set result [create_hello_result -run $run -slack -0.25 -note late]
+expect "a result's slack" [expr {[dict get [get_properties $result] slack] == -0.25}] 1
+expect_error "a refused create" {create_hello_result -run $run -slack 0 -note bad} "*can't be \"bad\"*"
+expect_error "slack is read-only" {update_hello_result $result -slack 1} "*-slack*"
+update_hello_result $result -note met
+expect "an update" [dict get [get_properties $result] note] met
+if {[info commands update_hello_run] ne {}} {
+    error "update_hello_run exists, though HelloRun has tcl_update=False"
+}
+create_library -name before_results
+set run2 [create_hello_run -name weekly]
+undo
+expect "undo skips the run" [get_hello_runs -filter {.name == weekly}] $run2
+expect "undo took the library back" [get_libraries -filter {.name == before_results}] {}
+update_hello_result $result -note keep
+expect_error "a refused delete" {delete_hello_result $result} "*marked \"keep\"*"
+
 puts "hello_ext Tcl test passed"
 

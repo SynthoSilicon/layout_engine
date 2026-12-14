@@ -477,6 +477,25 @@ class Klass:
     #   update_check: std::optional<std::string>(const Root &, const <Klass>Data &before, const <Klass>Changes &changes)
     create_check: Optional[str] = None
     update_check: Optional[str] = None
+    #   delete_check: std::optional<std::string>(const Root &, <Klass>Id id),
+    # run by delete_<type> and delete_<type>_batch for each object asked
+    # for (not for those a cascade takes with it). An extension's class
+    # gets its checks at run time instead (le::ext::Registry::add_create_check
+    # and the rest), as its code isn't linked into the generated ops.
+    delete_check: Optional[str] = None
+
+    # False: create/update/delete of this class are validated and reported
+    # to mutation listeners but never recorded for undo (undo skips them,
+    # and a failed step's rollback leaves them) - for imported data and
+    # results an extension manages itself. Its parents and children must
+    # be non-undoable too (UndoableParentsRule).
+    undoable: bool = True
+
+    # False leaves out the generated Tcl create_<type>/update_<type>/
+    # delete_<type> command (the C++ ops stay).
+    tcl_create: bool = True
+    tcl_update: bool = True
+    tcl_delete: bool = True
 
     # Stores every list field as a CompactVector (one pointer, nothing
     # allocated when empty) instead of a std::vector (24 bytes empty) - for
@@ -1455,6 +1474,9 @@ class Field:
     value: Optional[int] = None
     tcl_create_aliases: Optional[Dict[str, Dict[str, str]]] = None
     owner: bool = False
+    # No update_<type> flag in Tcl: set at create time (or by C++, whose
+    # <Type>Changes still has it) and read-only to a user.
+    read_only: bool = False
     # The extension whose class's parent= this derived child list was
     # synthesized for (None: declared in the schema). Kept out of every
     # descriptor: a child list isn't stored, and the class it's on doesn't
