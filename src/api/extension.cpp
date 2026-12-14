@@ -65,6 +65,36 @@ namespace le::ext
         modes_.emplace_back(extension, std::move(mode));
     }
 
+    bool Registry::add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(const ReadView &, const ObjectId &)> get)
+    {
+        if (extensions_.empty())
+            return false;
+        const ExtensionInfo &extension = extensions_.back();
+        std::string snake_prefix;
+        for (const char c : extension.prefix)
+        {
+            if (c >= 'A' && c <= 'Z')
+            {
+                if (!snake_prefix.empty())
+                    snake_prefix += '_';
+                snake_prefix += static_cast<char>(c - 'A' + 'a');
+            }
+            else
+                snake_prefix += c;
+        }
+        const std::string name = info.name;
+        std::expected<void, std::string> added = add_computed_property(
+            kind,
+            ComputedProperty{.extension = extension.name, .name = std::move(info.name), .unit = info.unit, .description = std::move(info.description), .get = std::move(get)},
+            snake_prefix);
+        if (!added)
+        {
+            spdlog::warn("extension {}: property \"{}\" is ignored - {}", extension.name, name, added.error());
+            return false;
+        }
+        return true;
+    }
+
     const ModeInfo *Registry::find_mode(std::string_view name) const
     {
         for (const auto &[extension, mode] : modes_)

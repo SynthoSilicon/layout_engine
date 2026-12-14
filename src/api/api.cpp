@@ -26,6 +26,7 @@
 #include "le/extension.hpp"
 #include "object_tokens.hpp"
 #include "views.hpp"
+#include "computed_properties.hpp"
 // Generated apply_<snake>_snapshot(Root&, <Klass>Id, const <Klass>Data&)
 // helpers - a real standalone header, unlike every
 // other generated/api/*.inc fragment, so it's included here with the
@@ -77,6 +78,8 @@ namespace
     // validates field/hop names - an unrecognized one just silently
     // evaluates to no-match (get_field returns nullopt / match_hop returns
     // false) - this is what turns that into a real, reported error instead.
+    int computed_property_index(std::string_view klass, std::string_view name);
+
     std::optional<std::string> validate_filter_path(const std::string &root_class, const std::vector<std::string> &path)
     {
         std::string current_class = root_class;
@@ -125,16 +128,23 @@ namespace
     }
 
     // Recurses through a parsed FilterExpr's And/Or tree, validating every
-    // leaf Comparison's path against root_class via validate_filter_path.
-    std::optional<std::string> validate_filter_expr(const std::string &root_class, const le::FilterExpr &expr)
+    // leaf Comparison's path against root_class via validate_filter_path,
+    // and marking a comparison of a computed property.
+    std::optional<std::string> validate_filter_expr(const std::string &root_class, le::FilterExpr &expr)
     {
         switch (expr.kind)
         {
         case le::FilterExpr::Kind::Comparison:
+            if (expr.path.size() == 1)
+                if (const int computed = computed_property_index(root_class, expr.path[0]); computed >= 0)
+                {
+                    expr.computed = computed;
+                    return std::nullopt;
+                }
             return validate_filter_path(root_class, expr.path);
         case le::FilterExpr::Kind::And:
         case le::FilterExpr::Kind::Or:
-            for (const le::FilterExpr &child : expr.children)
+            for (le::FilterExpr &child : expr.children)
             {
                 if (auto error = validate_filter_expr(root_class, child))
                     return error;
@@ -256,6 +266,82 @@ namespace
 
     // kObjectKinds, and properties, parents and property paths by ObjectId.
 #include "generated/api/object_dispatch.inc"
+
+    // Extensions' computed properties, per ObjectId alternative.
+    std::vector<std::vector<le::ComputedProperty>> &computed_table()
+    {
+        static std::vector<std::vector<le::ComputedProperty>> table(std::size(kObjectKinds));
+        return table;
+    }
+
+    const le::ComputedProperty *find_computed(size_t kind, std::string_view name)
+    {
+        for (const le::ComputedProperty &property : computed_table()[kind])
+            if (property.name == name)
+                return &property;
+        return nullptr;
+    }
+
+    // The index of `klass`'s computed property `name`, or -1.
+    int computed_property_index(std::string_view klass, std::string_view name)
+    {
+        for (size_t kind = 0; kind < std::size(kObjectKinds); ++kind)
+            if (kObjectKinds[kind].klass == klass)
+            {
+                const std::vector<le::ComputedProperty> &list = computed_table()[kind];
+                for (size_t i = 0; i < list.size(); ++i)
+                    if (list[i].name == name)
+                        return static_cast<int>(i);
+                return -1;
+            }
+        return -1;
+    }
+}
+
+namespace le
+{
+    const std::vector<ComputedProperty> &computed_properties(size_t kind)
+    {
+        static const std::vector<ComputedProperty> none;
+        return kind < computed_table().size() ? computed_table()[kind] : none;
+    }
+
+    std::expected<void, std::string> add_computed_property(size_t kind, ComputedProperty property, std::string_view snake_prefix)
+    {
+        if (kind >= std::size(kObjectKinds))
+            return std::unexpected("not a class Layout Engine knows");
+        const ObjectKindInfo &info = kObjectKinds[kind];
+        const std::string &name = property.name;
+        const bool identifier = !name.empty() && name[0] >= 'a' && name[0] <= 'z' &&
+                                std::ranges::all_of(name, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (!identifier)
+            return std::unexpected(fmt::format("\"{}\" isn't a property name: lowercase letters, digits and underscores, starting with a letter", name));
+        if (!property.get)
+            return std::unexpected(fmt::format("{}.{} has no getter", info.klass, name));
+        if (property.extension != info.extension && !(name.starts_with(snake_prefix) && name.size() > snake_prefix.size() &&
+                                                      name[snake_prefix.size()] == '_'))
+            return std::unexpected(fmt::format("\"{}\" on {}, a class extension {} doesn't own, must start with its prefix, \"{}_\"", name,
+                                               info.klass, property.extension, snake_prefix));
+        if (const auto table = filter_field_tables().find(info.klass);
+            table != filter_field_tables().end() && (table->second.leaf_fields.contains(name) || table->second.hops.contains(name)))
+            return std::unexpected(fmt::format("{} already has a property \"{}\"", info.klass, name));
+        if (const ComputedProperty *other = find_computed(kind, name))
+            return std::unexpected(fmt::format("extension {} already computes {}.{}", other->extension, info.klass, name));
+        computed_table()[kind].push_back(std::move(property));
+        return {};
+    }
+
+    std::optional<PropertyValue> computed_value(const ReadView &view, const ComputedProperty &property, const ObjectId &id)
+    {
+        const ComputedValue value = property.get(view, id);
+        if (const auto *i = std::get_if<int64_t>(&value))
+            return PropertyValue::make_int(property.name, *i, property.unit);
+        if (const auto *d = std::get_if<double>(&value))
+            return PropertyValue::make_double(property.name, *d);
+        if (const auto *text = std::get_if<std::string>(&value))
+            return PropertyValue::make_string(property.name, *text);
+        return std::nullopt;
+    }
 }
 
 namespace le::api_detail
@@ -787,7 +873,18 @@ namespace le::edit
         }
     }
 
-    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id) { return build_object_id_properties(token_lookup(handle), id); }
+    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id)
+    {
+        std::vector<PropertyValue> properties = build_object_id_properties(token_lookup(handle), id);
+        const std::vector<ComputedProperty> &computed = computed_properties(id.index());
+        if (computed.empty() || properties.empty())
+            return properties;
+        const ReadView view = api_detail::borrow_read_view(handle);
+        for (const ComputedProperty &property : computed)
+            if (std::optional<PropertyValue> value = computed_value(view, property, id))
+                properties.push_back(display_path_value(handle.root, std::move(*value)));
+        return properties;
+    }
 
     std::optional<ObjectId> object_parent(const LeHandle &handle, const ObjectId &id) { return object_id_parent(handle.root, id); }
 
@@ -796,6 +893,14 @@ namespace le::edit
         std::expected<std::vector<std::string>, std::string> parsed = parse_property_path(path);
         if (!parsed)
             return std::unexpected(parsed.error());
+        if (parsed->size() == 1)
+            if (const ComputedProperty *computed = find_computed(id.index(), parsed->front()))
+            {
+                std::optional<PropertyValue> value = computed_value(api_detail::borrow_read_view(handle), *computed, id);
+                if (!value)
+                    return std::nullopt;
+                return display_path_value(handle.root, std::move(*value));
+            }
         return object_id_property_path(token_lookup(handle), id, *parsed);
     }
 
@@ -820,7 +925,7 @@ namespace le::edit
                 std::erase_if(found, [&](IdT id)
                               {
                                   const auto *data = get(handle.root, id);
-                                  return !data || !evaluate_filter(**expr, handle.root, id, *data, dbu_per_um); });
+                                  return !data || !evaluate_filter(**expr, handle.root, id, *data, dbu_per_um, api_detail::ComputedLeaves{handle}); });
             }
             return found;
         }

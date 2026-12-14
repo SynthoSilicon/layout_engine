@@ -137,7 +137,7 @@ foreach(name IN LISTS LE_EXTENSIONS)
     set(dir "${LE_EXTENSION_${name}_DIR}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LE_EXTENSION_${name}_MANIFEST})
     string(APPEND le_extension_registrations
-        "        registry().add({\"${name}\", \"${LE_EXTENSION_${name}_VERSION}\"});\n")
+        "        registry().add({.name = \"${name}\", .version = \"${LE_EXTENSION_${name}_VERSION}\", .prefix = \"${LE_EXTENSION_${name}_PREFIX}\"});\n")
     if(LE_EXTENSION_${name}_CMAKE)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LE_EXTENSION_${name}_CMAKE})
         set(LE_CURRENT_EXTENSION ${name})

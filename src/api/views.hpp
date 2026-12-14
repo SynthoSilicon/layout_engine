@@ -84,6 +84,12 @@ namespace le
     /// @brief New Shapes' ids, or a user-facing error.
     using ShapeOpResult = std::expected<std::vector<ShapeId>, std::string>;
 
+    class ReadView;
+    namespace api_detail
+    {
+        ReadView borrow_read_view(const LeHandle &handle);
+    }
+
     /// @brief A shared-locked, read-only view of the session for as long as
     /// it lives. Don't open another view (or anything else that takes the
     /// session's lock) on the same thread while holding one: it deadlocks,
@@ -98,7 +104,7 @@ namespace le
         ReadView(const ReadView &) = delete;
         ReadView &operator=(const ReadView &) = delete;
 
-        bool valid() const { return lock_.owns_lock(); }
+        bool valid() const { return borrowed_ || lock_.owns_lock(); }
         /// @brief Only when valid().
         const Root &root() const { return *root_; }
         /// @brief Only when valid(): the bbox of `shapes` together, in dbu.
@@ -253,10 +259,18 @@ namespace le
 #include "generated/api/view_current_decls.inc"
 
     private:
+        friend ReadView api_detail::borrow_read_view(const LeHandle &handle);
+        struct Borrowed
+        {
+        };
+        // A view under a lock its caller already holds (shared or
+        // exclusive), for code the core calls with the lock held.
+        ReadView(LeHandle *handle, Borrowed);
         std::expected<ObjectId, std::string> resolve_token_of_kind(std::string_view token, size_t kind) const;
         LeHandle *handle_;
         std::shared_lock<std::shared_mutex> lock_;
         const Root *root_;
+        bool borrowed_ = false;
     };
 
     /// @brief An exclusively locked, writable view of the session. Its

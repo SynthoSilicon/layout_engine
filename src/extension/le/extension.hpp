@@ -5,6 +5,7 @@
 // extension states the version it targets with a static_assert.
 
 #include "views.hpp"
+#include "computed_properties.hpp"
 #include "core/session_types.hpp"
 #include "database.hpp"
 #include "database/wire_helpers.hpp"
@@ -16,6 +17,9 @@
 
 #include <expected>
 #include <map>
+#include <variant>
+#include <type_traits>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <cmath>
@@ -46,6 +50,24 @@ namespace le::ext
         /// @brief Its directory - procs and resources live under it. Set by
         /// le_shell from extensions.json; empty elsewhere.
         std::string directory;
+        /// @brief Its manifest's prefix (PascalCase, e.g. "Hello").
+        std::string prefix;
+    };
+
+    /// @brief A property an extension computes when it's read
+    /// (Registry::add_property).
+    struct PropertyInfo
+    {
+        /// @brief Its name, without the dot: lowercase letters, digits and
+        /// underscores. On a class another extension or the core owns, it
+        /// starts with the extension's prefix in snake_case and an
+        /// underscore (prefix Hello: `hello_load`).
+        std::string name;
+        /// @brief PropertyValue::Unit::DBU or DBU2 for an integer length or
+        /// area in database units, which get_properties shows and -filter
+        /// compares in microns or square microns.
+        PropertyValue::Unit unit = PropertyValue::Unit::NONE;
+        std::string description;
     };
 
     /// @brief A design-view mode an extension adds beside Select, Edit and
@@ -146,6 +168,26 @@ namespace le::ext
         /// @brief The mode named `name`, or nullptr.
         const ModeInfo *find_mode(std::string_view name) const;
 
+        /// @brief Adds a property `get` computes for each object of the
+        /// class `IdT` names (e.g. le::InstanceId), each time it's read:
+        /// get_properties, report_properties, the Properties panel and its
+        /// CSV show it after the stored properties (when it has a value),
+        /// and `-filter {.name > 2}` compares it - once per object the
+        /// search considers. `get` runs under the caller's lock with its
+        /// view, on whichever thread reads, so it must only read, from
+        /// `view` and its own data<T>() state, and should be cheap: cache
+        /// anything expensive. Return std::monostate for no value.
+        /// Refused, with a warning, if the name isn't valid, the class has
+        /// it already, or it lacks the prefix on another owner's class.
+        template <typename IdT>
+        bool add_property(PropertyInfo info, std::function<ComputedValue(const ReadView &view, IdT id)> get)
+        {
+            if (!get)
+                return add_property_(variant_index<IdT>(), std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info),
+                                 [get = std::move(get)](const ReadView &view, const ObjectId &id) { return get(view, std::get<IdT>(id)); });
+        }
+
         /// @brief Records where an extension's files are (le_shell does,
         /// from extensions.json).
         void set_directory(const std::string &extension, std::string directory);
@@ -154,6 +196,17 @@ namespace le::ext
         std::string resource(const std::string &extension, const std::string &relative) const;
 
     private:
+        template <typename IdT, size_t I = 0>
+        static constexpr size_t variant_index()
+        {
+            static_assert(I < std::variant_size_v<ObjectId>, "add_property takes a readable class's id type, e.g. le::InstanceId");
+            if constexpr (std::is_same_v<std::variant_alternative_t<I, ObjectId>, IdT>)
+                return I;
+            else
+                return variant_index<IdT, I + 1>();
+        }
+        bool add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(const ReadView &, const ObjectId &)> get);
+
         std::vector<ExtensionInfo> extensions_;
         std::map<std::string, SettingsSection> settings_;
         std::vector<std::pair<std::string, void (*)(OverlayContext &)>> overlays_;
@@ -167,6 +220,7 @@ namespace le::ext
 
     // The core's C++ API (views.hpp), under the names extensions have
     // always used.
+    using le::ComputedValue;
     using le::PointUm;
     using le::ReadView;
     using le::RectUm;
