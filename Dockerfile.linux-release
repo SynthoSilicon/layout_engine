@@ -216,7 +216,8 @@ RUN mkdir -p /tmp/bundle-smoke-test \
 # archives, headers and LayoutEngineConfig.cmake, with the bundle in
 # bundle/ - from the same Release tree, which has no extensions. Smoke-
 # tested as `le install` uses it: examples/templates/command and
-# examples/extensions/parallel_ext (oneTBB through le::tbb) built against
+# examples/extensions/parallel_ext (oneTBB through le::tbb) and
+# parallel_client_ext (calling parallel_ext's C++) built against
 # it by a project of its own, with the extension's C++ and Tcl tests run
 # through the relinked le_shell, then its bundle installed. That bundle must
 # have no dangling links and load its own TBB: this image's TBB would
@@ -234,7 +235,7 @@ RUN mkdir -p /tmp/sdk-smoke-test \
       'le_sdk_build()' > /tmp/sdk-smoke-test/CMakeLists.txt \
  && cmake -S /tmp/sdk-smoke-test -B /tmp/sdk-smoke-test/build -DCMAKE_BUILD_TYPE=Release \
       -DLayoutEngine_DIR=/sdk/lib/cmake/LayoutEngine -DPython3_EXECUTABLE=$(command -v python3.12) \
-      -DLE_EXTENSION_DIRS="/workspace/examples/templates/command;/workspace/examples/extensions/parallel_ext" \
+      -DLE_EXTENSION_DIRS="/workspace/examples/templates/command;/workspace/examples/extensions/parallel_ext;/workspace/examples/extensions/parallel_client_ext" \
  && cmake --build /tmp/sdk-smoke-test/build -j ${BUILD_JOBS} \
  && ctest --test-dir /tmp/sdk-smoke-test/build --output-on-failure --no-tests=error \
  && cmake --install /tmp/sdk-smoke-test/build --component bundle --prefix /tmp/sdk-smoke-test/bundle \

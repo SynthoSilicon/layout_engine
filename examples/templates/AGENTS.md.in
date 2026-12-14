@@ -250,7 +250,10 @@ Reports panel and CSV, session only) for a check's results.
 `ext/xyz_ext/` in a bundle, at the same relative paths.
 
 **Dependencies.** Another extension goes in `[dependencies]` with a
-version constraint; it loads first and must be in the same project.
+version constraint; it loads first and must be in the same project. Its
+core library is linked into yours for you (no `LINK`): include its public
+headers (`#include <dep_ext/...>`, from its `CORE_INCLUDE`) and call its
+C++ API. Two extensions can't depend on each other.
 
 ### Tests
 

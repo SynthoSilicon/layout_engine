@@ -297,8 +297,10 @@ fails on a temp path that isn't unique to its process.
   commands, no schema), `tcl`), each a real extension with placeholder
   names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`);
   `examples/extensions/parallel_ext` checks `le::tbb` (oneTBB for
-  extensions, capped by `set_max_concurrency`) in a source build and the
-  prebuilt SDK's smoke test. CI builds and tests all six. `docs/EXTENSION_SDK.md` is the authors' reference and the
+  extensions, capped by `set_max_concurrency`) and `parallel_client_ext`
+  a dependency's C++ API (`le_add_extension` links each `[dependencies]`
+  extension's `<dep>_core`), in a source build and the prebuilt SDK's
+  smoke test. CI builds and tests all seven. `docs/EXTENSION_SDK.md` is the authors' reference and the
   API changelog - update it with any change to the SDK. The prebuilt SDK
   (`cmake/le_sdk.cmake`: `le_sdk` target, `sdk` install component, a
   tree without extensions) builds schema-less extensions without compiling

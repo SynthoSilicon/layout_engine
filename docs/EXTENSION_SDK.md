@@ -187,7 +187,7 @@ resources  = ["data/"]
 | `prefix` | PascalCase, unique among the extensions in a build. Start your class names with it; start your Tcl commands with its snake_case form (`MyExt` → `my_ext_...`). |
 | `layout_engine` | Comma-separated constraints (`>=`, `>`, `<=`, `<`, `==`, `!=`; a bare version means `==`; omitted parts are 0, so `>=0.2` means `>=0.2.0`). The build refuses a Layout Engine version outside it. |
 | `extension_api` | The SDK version you wrote against. The build refuses any other. |
-| `[dependencies]` | Other extensions, each with a constraint. They must be in the same build, and they load before you. |
+| `[dependencies]` | Other extensions, each with a constraint. They must be in the same build, and they load before you. A compiled one's core library is linked into yours (below). |
 | `cmake` | Your build file; its presence makes the extension compiled. |
 | `schema` | Your database classes (see [Database classes](#database-classes)); also makes the extension compiled. |
 | `migrations` | Your schema migrations; defaults to `migrations/` beside the schema. |
@@ -232,6 +232,14 @@ SDK's bundled `libtbb.so` and its headers). Parallel loops
 thread pool, whose size `set_max_concurrency` caps process-wide (TBB's
 `global_control`): an extension's loops never use more threads than the
 session allows. Prefer it to threads of your own, which nothing caps.
+
+**Calling another extension's C++.** Each `[dependencies]` extension's
+core library (`<dep>_core`) is linked into yours, with its `CORE_INCLUDE`
+directories: include its public headers (`#include <dep_ext/api.hpp>`)
+and call its functions, no `LINK` needed. Its Tcl and GUI libraries are
+not. A dependency cycle is refused when the manifests are read, so two
+extensions can't use each other's C++. `examples/extensions/parallel_client_ext`
+calls `parallel_ext`'s this way.
 
 Every one of these targets, and `my_ext_tests`, compiles with
 `-Werror=return-type`: a non-void function that can fall off its end
@@ -993,7 +1001,8 @@ release without notice.
   `<le/extension_icon.hpp>` and `<le/extension_overlay.hpp>` (with Blend2D,
   which overlays draw with), and the headers `GUI_ICONS` generates
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
-- `le_add_extension()` and the `le_extension.toml` format
+- `le_add_extension()` (linking each `[dependencies]` extension's core
+  library) and the `le_extension.toml` format
 - `schema_ext.py`'s `VERSION`/`extend()` contract and the `codegen.schema`
   `Klass`/`Field` it uses
 - the database classes (`le::Root`, the `<Type>Data` structs,
@@ -1188,3 +1197,6 @@ The first version.
   break an extension): `LINK le::tbb` in both a source build and the
   prebuilt SDK, which now ships oneTBB's headers; its parallelism is capped
   by `set_max_concurrency`.
+- A dependency's C++ (added in 0.3, without a version bump: it can't break
+  an extension): `le_add_extension()` links each `[dependencies]`
+  extension's core library and its `CORE_INCLUDE` directories.
