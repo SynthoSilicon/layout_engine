@@ -162,6 +162,20 @@ namespace le
 
     std::expected<Units, std::string> WriteView::units() const { return units_of(*root_); }
 
+    UserUnits ReadView::user_units() const { return handle_->user_units; }
+
+    UserUnits WriteView::user_units() const { return handle_->user_units; }
+
+    bool WriteView::set_user_units(const UserUnits &units)
+    {
+        UserUnits checked = units;
+        for (const UserUnitQuantity &quantity : kUserUnitQuantities)
+            if (!(*checked.scale(quantity.unit) > 0.0))
+                return false;
+        handle_->user_units = units;
+        return true;
+    }
+
     ShapeBuilder WriteView::build_shape(ShapeOwner owner) { return ShapeBuilder(*this, owner); }
 
     ShapeBuilder::ShapeBuilder(WriteView &view, ShapeOwner owner) : view_(&view), units_(view.units()), data_{.owner = owner} {}

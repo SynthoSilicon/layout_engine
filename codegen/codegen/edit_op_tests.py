@@ -16,7 +16,7 @@ second value (_other).
 import json
 from typing import Any, List
 
-from codegen.schema import Field, Klass
+from codegen.schema import UNIT_TYPES, Field, Klass
 
 _ZERO = {"str": "", "bool": False}
 
@@ -108,7 +108,7 @@ def _scalar_cpp(type_name: str, value: Any) -> str:
         return f"std::string({json.dumps(value)})"
     if isinstance(value, bool):
         return "true" if value else "false"
-    if type_name == "double":
+    if type_name == "double" or type_name in UNIT_TYPES:
         return repr(float(value))
     return str(value)
 

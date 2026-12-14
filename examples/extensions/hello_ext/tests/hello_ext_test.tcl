@@ -125,5 +125,22 @@ expect_error "an unknown mode" {set_mode no_such_mode} "*hello_mark*"
 expect "unknown mode changes nothing" [get_mode] edit
 set_mode select
 
+# A time field set from Tcl in the session's unit (ns) is stored in
+# seconds; set_user_units changes what's shown, not what's stored.
+set delay_lib [create_library -name delay_lib]
+set delay [create_hello_delay -library $delay_lib -name d1 -delay 1.5 -load 2]
+expect "a delay in ns" [expr {[get_properties $delay .delay] == 1.5}] 1
+expect "a load in pF" [expr {[dict get [get_properties $delay] load] == 2}] 1
+expect "filtered in ns" [get_hello_delays -of $delay_lib -filter {.delay < 2}] $delay
+set_user_units -time ps -capacitance fF
+expect "a delay in ps" [expr {[get_properties $delay .delay] == 1500}] 1
+expect "a load in fF" [expr {[get_properties $delay .load] == 2000}] 1
+expect "filtered in ps" [get_hello_delays -of $delay_lib -filter {.delay < 2}] {}
+update_hello_delay $delay -delay 750
+set_user_units -time ns -capacitance pF
+expect "set in ps" [expr {[get_properties $delay .delay] == 0.75}] 1
+expect "the units" [dict get [get_user_units] time] ns
+expect_error "a bad unit" {set_user_units -time furlongs} "*isn't a time unit*"
+
 puts "hello_ext Tcl test passed"
 

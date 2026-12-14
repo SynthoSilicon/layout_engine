@@ -181,6 +181,7 @@ foreach {_le_category _le_names} {
         load_settings save_settings get_confirm_overwrite set_confirm_overwrite get_theme set_theme
         get_grid_spacing set_grid_spacing get_label_min_size set_label_min_size get_label_max_size set_label_max_size
         get_ruler_label_size set_ruler_label_size get_max_concurrency set_max_concurrency
+        get_user_units set_user_units report_units
         get_flightline_max_fanout set_flightline_max_fanout get_undo_limit set_undo_limit
         get_placement_snap_mode set_placement_snap_mode placement_snap_mode_available
         get_shape_snap_mode set_shape_snap_mode shape_snap_mode_available
@@ -3267,6 +3268,66 @@ proc get_max_concurrency {args} {
 register_command_help get_max_concurrency \
     "get_max_concurrency \[-help\]" \
     "Returns the most threads rendering may use at once." \
+    {
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc set_user_units {args} {
+    _return_usage_if_help set_user_units $args
+    set quantities {time capacitance resistance voltage current power frequency}
+    set defaults {}
+    foreach quantity $quantities {
+        dict set defaults -$quantity {}
+    }
+    set opts [_parse_options set_user_units $defaults $args]
+    foreach quantity $quantities {
+        set unit [dict get $opts -$quantity]
+        if {$unit ne {} && [set_user_unit_command $quantity $unit] != 0} {
+            error "set_user_units: [last_error_cmd]"
+        }
+    }
+    return ""
+}
+register_command_help set_user_units \
+    "set_user_units \[-time <unit>\] \[-capacitance <unit>\] \[-resistance <unit>\] \[-voltage <unit>\] \[-current <unit>\] \[-power <unit>\] \[-frequency <unit>\] \[-help\]" \
+    "Sets the units this session shows, filters and takes physical quantities in (fields of type time, capacitance and so on): get_properties, report_properties, -filter, create_/update_<type> flags and the Properties panel. Stored values are SI and don't change. A unit is an SI prefix (f p n u m k M G, or none) and the quantity's symbol (s F ohm V A W Hz), e.g. ns, fF, kohm. Defaults: ns, pF, kohm, V, mA, mW, MHz. Not saved. See report_units." \
+    {
+        {-time {type str required 0 description {Time unit, e.g. ns or ps}}}
+        {-capacitance {type str required 0 description {Capacitance unit, e.g. pF or fF}}}
+        {-resistance {type str required 0 description {Resistance unit, e.g. kohm or ohm}}}
+        {-voltage {type str required 0 description {Voltage unit, e.g. V or mV}}}
+        {-current {type str required 0 description {Current unit, e.g. mA or uA}}}
+        {-power {type str required 0 description {Power unit, e.g. mW or nW}}}
+        {-frequency {type str required 0 description {Frequency unit, e.g. MHz or GHz}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc get_user_units {args} {
+    _return_usage_if_help get_user_units $args
+    return [get_user_units_command]
+}
+register_command_help get_user_units \
+    "get_user_units \[-help\]" \
+    "Returns a dict of each physical quantity (time, capacitance, resistance, voltage, current, power, frequency) and the unit this session uses for it. See set_user_units." \
+    {
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc report_units {args} {
+    _return_usage_if_help report_units $args
+    if {[catch {get_technologies} technologies] == 0 && [llength $technologies] > 0} {
+        set dbu [get_properties [lindex $technologies 0] .database_units_microns]
+        puts [format "  %-12s um (%s database units per um)" "length:" $dbu]
+    } else {
+        puts [format "  %-12s um (no technology read yet)" "length:"]
+    }
+    dict for {quantity unit} [get_user_units] {
+        puts [format "  %-12s %s" "${quantity}:" $unit]
+    }
+}
+register_command_help report_units \
+    "report_units \[-help\]" \
+    "Prints the units this session uses: lengths in microns (and the technology's database units per micron), and each physical quantity's unit (see set_user_units)." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }

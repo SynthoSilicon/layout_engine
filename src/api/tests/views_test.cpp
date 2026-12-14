@@ -372,3 +372,19 @@ TEST_F(LockChecks, AFailedTryReadHoldsNothing)
     le::WriteView write = session.write();
     EXPECT_TRUE(write.root().get_library_ids().empty());
 }
+
+// User units as text: an SI prefix and the quantity's symbol.
+TEST(UserUnits, ParseAndFormat)
+{
+    const le::UserUnitQuantity &time = *le::find_user_unit_quantity("time");
+    const le::UserUnitQuantity &resistance = *le::find_user_unit_quantity("resistance");
+    EXPECT_EQ(le::parse_user_unit(time, "ns"), 1e-9);
+    EXPECT_EQ(le::parse_user_unit(time, "s"), 1.0);
+    EXPECT_EQ(le::parse_user_unit(resistance, "kOhm"), 1e3);
+    EXPECT_FALSE(le::parse_user_unit(time, "nF").has_value());
+    EXPECT_FALSE(le::parse_user_unit(time, "xs").has_value());
+    EXPECT_EQ(le::format_user_unit(time, 1e-12), "ps");
+    EXPECT_EQ(le::format_user_unit(resistance, 1e3), "kohm");
+    EXPECT_EQ(le::format_user_unit(time, 2.5e-9), "2.5e-09 s");
+    EXPECT_EQ(le::find_user_unit_quantity("length"), nullptr);
+}

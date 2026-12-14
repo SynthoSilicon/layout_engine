@@ -12,6 +12,7 @@
 #include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
 #include "generated/api/edit_types.hpp"
+#include "user_units.hpp"
 #include "interaction_types.hpp"
 #include "generated/pipelines/view_layer_purpose.hpp"
 
@@ -105,6 +106,10 @@ namespace le
         std::expected<Rect, std::string> shape_bbox(const std::vector<GeometryId> &shapes) const;
         /// @brief Only when valid(): micron conversion; an error if no Technology has been read.
         std::expected<Units, std::string> units() const;
+        /// @brief Only when valid(): the session's units for physical
+        /// quantities (time, capacitance, ...), which stored SI values are
+        /// shown, filtered and set from Tcl in.
+        UserUnits user_units() const;
         /// @brief Only when valid(): the selection, in the order it was made.
         std::span<const SelectedObject> selection() const;
         /// @brief Only when valid(): bumped on every selection change.
@@ -315,6 +320,13 @@ namespace le
 
         /// @brief Micron conversion; an error if no Technology has been read.
         std::expected<Units, std::string> units() const;
+        /// @brief The session's units for physical quantities.
+        UserUnits user_units() const;
+        /// @brief Sets the session's units for physical quantities: what
+        /// get_properties, -filter, create_/update_<type> and the
+        /// Properties panel use from now on. Stored values don't change.
+        /// Each scale must be positive; returns false (changing nothing) if not.
+        bool set_user_units(const UserUnits &units);
         /// @brief Builds a Shape owned by `owner` from geometry in microns;
         /// its create() calls create_shape.
         ShapeBuilder build_shape(ShapeOwner owner);

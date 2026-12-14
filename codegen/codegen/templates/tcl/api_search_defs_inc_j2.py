@@ -16,7 +16,7 @@ std::expected<std::vector<{{klass.name}}Id>, std::string> get_{{klass.tcl_plural
 
     std::vector<{{klass.name}}Id> found;
     // -filter compares lengths/areas in microns.
-    const double filter_dbu_per_um = api_detail::display_dbu_per_um(handle->root);
+    const le::FilterUnits filter_units = api_detail::filter_units(*handle);
     for (const {{klass.name}}Id id : candidates)
     {
         const {{klass.name}}Data *data = handle->root.get_{{klass.to_snake_case()}}(id);
@@ -26,7 +26,7 @@ std::expected<std::vector<{{klass.name}}Id>, std::string> get_{{klass.tcl_plural
         if (!query.name.empty() && !filter_detail::glob_match(query.name, data->{{id_field.name}}))
             continue;
 {% endif %}
-        if (*expr && !evaluate_filter(**expr, handle->root, id, *data, filter_dbu_per_um))
+        if (*expr && !evaluate_filter(**expr, handle->root, id, *data, filter_units))
             continue;
         found.push_back(id);
     }

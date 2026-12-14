@@ -88,6 +88,44 @@ def extend(schema):
             ],
         )
     )
+    # Physical quantities: stored in SI, read and set in the session's
+    # user units (set_user_units). Session-only (persistent=False), so it
+    # needs no VERSION bump.
+    schema.classes.append(
+        Klass(
+            name="HelloDelay",
+            description="A delay and the load it drives, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="library",
+                    description="The library the delay belongs to",
+                    type="Library",
+                    parent="hello_delays",
+                ),
+                Field(
+                    name="name",
+                    description="The delay's name",
+                    type="str",
+                    example="d1",
+                    index=True,
+                ),
+                Field(
+                    name="delay",
+                    description="The delay",
+                    type="time",
+                    example=1.5e-9,
+                ),
+                Field(
+                    name="load",
+                    description="The load it drives",
+                    type="capacitance",
+                    example=2e-15,
+                    is_optional=True,
+                ),
+            ],
+        )
+    )
     schema.classes.append(
         Klass(
             name="HelloNote",

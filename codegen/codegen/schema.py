@@ -56,6 +56,27 @@ TYPEMAP = {
     # elements whose coordinates come from DEF's 32-bit integers; displayed
     # and filtered like "dbu".
     "dbu32": ("int32_t", int),
+    # Physical quantities, stored as a double in SI units (seconds, farads,
+    # ohms, volts, amperes, watts, hertz) and crossing the Tcl/API layer in
+    # the session's user units (UserUnits: ns, pF, ... by default).
+    "time": ("double", float),
+    "capacitance": ("double", float),
+    "resistance": ("double", float),
+    "voltage": ("double", float),
+    "current": ("double", float),
+    "power": ("double", float),
+    "frequency": ("double", float),
+}
+
+# Each physical quantity type's PropertyValue::Unit.
+UNIT_TYPES = {
+    "time": "TIME",
+    "capacitance": "CAPACITANCE",
+    "resistance": "RESISTANCE",
+    "voltage": "VOLTAGE",
+    "current": "CURRENT",
+    "power": "POWER",
+    "frequency": "FREQUENCY",
 }
 
 # The schema types stored as raw database units - every one crosses the
@@ -84,6 +105,8 @@ def tcl_help_description(field: "Field") -> str:
     for a field that converts (cmd_uses_dbu()) the units are restated.
     """
     text = field.description
+    if field.type in UNIT_TYPES:
+        return f"{text} (in the session's {field.type} unit: report_units)"
     if not field.cmd_uses_dbu():
         return text
     for old, new in (
@@ -2157,8 +2180,8 @@ class Field:
         if self.is_compound_create_field() or self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return True
         if mode == "update":
-            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX
-        return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX)
+            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES
+        return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
 
     def create_c_param_name(self) -> str:
         """
@@ -2190,7 +2213,7 @@ class Field:
             return "int32_t"
         if self.type == "int" or self.type in SMALL_UINT_MAX:
             return "int32_t"
-        if self.type == "double":
+        if self.type == "double" or self.type in UNIT_TYPES:
             return "double"
         raise ValueError(f"create_c_type: unsupported create-field type {self.type!r} on field {self.name!r}")
 
@@ -2305,6 +2328,8 @@ class Field:
             return f"*parsed_{self.name}"
         if self.type in DBU_TYPES:
             return f"{_to_dbu_fn(self.type)}({name}, *dbu_per_um)"
+        if self.type in UNIT_TYPES:
+            return f"le::from_user_units({name}, le::PropertyValue::Unit::{UNIT_TYPES[self.type]}, user_units)"
         if self.type == "bool":
             return f"{name} != 0"
         if self.type in SMALL_UINT_MAX:
@@ -2368,6 +2393,9 @@ class Field:
         if self.type in DBU_TYPES:
             expr = f"{_to_dbu_fn(self.type)}({name}, *dbu_per_um)"
             return expr if self.create_required() else f"has_{self.name} ? std::optional<int64_t>({expr}) : std::nullopt"
+        if self.type in UNIT_TYPES:
+            expr = self.cmd_value_expr()
+            return expr if self.create_required() else f"has_{self.name} ? std::optional<double>({expr}) : std::nullopt"
         if self.type in ("int", "double"):
             cpp_type = "int" if self.type == "int" else "double"
             return name if self.create_required() else f"has_{self.name} ? std::optional<{cpp_type}>({name}) : std::nullopt"
@@ -2419,7 +2447,7 @@ class Field:
             return "int"
         if self.type in SMALL_UINT_MAX:
             return self.type
-        if self.type == "double":
+        if self.type == "double" or self.type in UNIT_TYPES:
             return "double"
         raise ValueError(f"root_value_cpp_type: unsupported create-field type {self.type!r} on field {self.name!r}")
 
@@ -2728,6 +2756,9 @@ class Field:
             return f'{namespace}::PropertyValue::make_string("{name}", {value})'
         if self.type in ("float", "double", "long double"):
             return f'{namespace}::PropertyValue::make_double("{name}", static_cast<double>({value}))'
+        if self.type in UNIT_TYPES:
+            # The SI value, tagged so -filter compares it in user units.
+            return f'{namespace}::PropertyValue::make_double("{name}", {value}, {namespace}::PropertyValue::Unit::{UNIT_TYPES[self.type]})'
         if self.type in DBU_TYPES:
             # Still the raw value, but tagged so -filter and chained
             # property paths can work in microns - see filter.hpp.
@@ -2798,6 +2829,9 @@ class Field:
             return f'{namespace}::PropertyValue::make_string("{name}", {value})'
         if self.type in DBU_TYPES:
             return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({value}, {dbu_var})))'
+        if self.type in UNIT_TYPES:
+            # The SI value, tagged: the session shows it in user units.
+            return f'{namespace}::PropertyValue::make_double("{name}", {value}, {namespace}::PropertyValue::Unit::{UNIT_TYPES[self.type]})'
         if self.type in ("float", "double", "long double"):
             return f'{namespace}::PropertyValue::make_double("{name}", static_cast<double>({value}))'
         return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'  # int/bool/etc.

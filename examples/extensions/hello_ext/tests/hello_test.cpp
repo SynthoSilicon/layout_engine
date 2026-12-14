@@ -270,6 +270,42 @@ TEST(HelloExt, NotesBelongToTheirLibraryAndGoWithIt)
     EXPECT_EQ(hello::notes_on(ctx, "lib1").size(), 2u);
 }
 
+// A time field: stored in seconds, read and filtered in the session's
+// user units, whose change changes only the display.
+TEST(HelloExt, DelaysReadInUserUnits)
+{
+    le::Session session;
+    le::HelloDelayId delay;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        delay = view.create_hello_delay({.library = library, .name = "d1", .delay = 1.5e-9}).value();
+    }
+    const auto read = [&](const std::string &filter)
+    {
+        const le::ext::ReadView view = session.read();
+        const auto value = view.property(delay, ".delay");
+        const auto found = view.get_hello_delays({.filter = filter});
+        EXPECT_TRUE(found.has_value()) << found.error();
+        return std::pair{value.value()->double_value, found.value_or(std::vector<le::HelloDelayId>{}).size()};
+    };
+    EXPECT_DOUBLE_EQ(read(".delay < 2").first, 1.5);
+    EXPECT_EQ(read(".delay < 2").second, 1u);
+
+    le::UserUnits ps;
+    ps.time = 1e-12;
+    ASSERT_TRUE(session.write().set_user_units(ps));
+    EXPECT_DOUBLE_EQ(read(".delay < 2").first, 1500.0);
+    EXPECT_EQ(read(".delay < 2").second, 0u);
+    EXPECT_EQ(read(".delay > 1499").second, 1u);
+    EXPECT_DOUBLE_EQ(session.read().root().get_hello_delay(delay)->delay, 1.5e-9);
+
+    le::UserUnits bad;
+    bad.capacitance = 0.0;
+    EXPECT_FALSE(session.write().set_user_units(bad));
+    EXPECT_EQ(session.read().user_units().time, 1e-12);
+}
+
 TEST(HelloExt, NotesRoundTripThroughANativeFile)
 {
     const std::filesystem::path path = scratch_path("notes_test.led");

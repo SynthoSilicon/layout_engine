@@ -43,6 +43,18 @@
 
 namespace le
 {
+    /// @brief The scales -filter compares values in: lengths and areas in
+    /// microns (`dbu_per_um`, the Technology's; 0 compares raw dbu) and
+    /// physical quantities in the session's user units.
+    struct FilterUnits
+    {
+        double dbu_per_um = 0.0;
+        UserUnits user{};
+
+        FilterUnits() = default;
+        FilterUnits(double dbu, UserUnits user_units = {}) : dbu_per_um(dbu), user(user_units) {}
+    };
+
     enum class FilterOp
     {
         Eq,
@@ -507,10 +519,12 @@ namespace le
             return false;
         }
 
-        inline bool compare_property_value(const PropertyValue &actual, FilterOp op, const std::string &literal, double dbu_per_um)
+        inline bool compare_property_value(const PropertyValue &actual, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
-            if (actual.unit != PropertyValue::Unit::NONE && dbu_per_um > 0.0)
-                return compare_number<double>(property_value_in_um(actual, dbu_per_um), op, literal);
+            if (is_physical_unit(actual.unit))
+                return compare_number<double>(to_user_units(actual.double_value, actual.unit, units.user), op, literal);
+            if (actual.unit != PropertyValue::Unit::NONE && units.dbu_per_um > 0.0)
+                return compare_number<double>(property_value_in_um(actual, units.dbu_per_um), op, literal);
             switch (actual.type)
             {
             case PropertyValue::Type::STRING:
@@ -525,10 +539,10 @@ namespace le
 
         // Leaf evaluation - shared by both walk() overloads below.
         template <typename DataT>
-        bool walk_leaf(const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, double dbu_per_um)
+        bool walk_leaf(const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
             auto value = get_field(data, path[index]);
-            return value.has_value() && compare_property_value(*value, op, literal, dbu_per_um);
+            return value.has_value() && compare_property_value(*value, op, literal, units);
         }
 
         // Path resolution once a hop has landed on data with no known id
@@ -536,24 +550,24 @@ namespace le
         // there's no id concept to propagate further, and none is needed:
         // a non-pooled class's own match_hop() overload never asks for one).
         template <typename RootT, typename DataT>
-        bool walk(const RootT &root, const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, double dbu_per_um)
+        bool walk(const RootT &root, const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
             if (index + 1 == path.size())
-                return walk_leaf(data, path, index, op, literal, dbu_per_um);
+                return walk_leaf(data, path, index, op, literal, units);
             return match_hop(data, path[index], [&](auto &&...target) -> bool
-                              { return walk(root, target..., path, index + 1, op, literal, dbu_per_um); });
+                              { return walk(root, target..., path, index + 1, op, literal, units); });
         }
 
         // Path resolution when the current object is pooled - its own id
         // is required so a *further* hop landing on another pooled class
         // can keep going (match_hop()'s pooled overload always needs one).
         template <typename RootT, typename IdT, typename DataT>
-        bool walk(const RootT &root, IdT id, const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, double dbu_per_um)
+        bool walk(const RootT &root, IdT id, const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
             if (index + 1 == path.size())
-                return walk_leaf(data, path, index, op, literal, dbu_per_um);
+                return walk_leaf(data, path, index, op, literal, units);
             return match_hop(root, id, data, path[index], [&](auto &&...target) -> bool
-                              { return walk(root, target..., path, index + 1, op, literal, dbu_per_um); });
+                              { return walk(root, target..., path, index + 1, op, literal, units); });
         }
 
         // Chained get_properties paths (e.g. `.terminal.name`) - same
@@ -642,28 +656,28 @@ namespace le
     /// data)` callback already supplies them. Walks `expr.path` through
     /// `match_hop()` for every segment but the last (see struct_hpp_j2.py's
     /// own comment for the two-call-shape contract this relies on),
-    /// then compares the leaf field via `get_field()`. `dbu_per_um` is the
+    /// then compares the leaf field via `get_field()`. `units.dbu_per_um` is the
     /// Technology's scale, for comparing a length/area field in microns;
     /// 0 (no Technology) compares its raw value.
     template <typename RootT, typename IdT, typename DataT>
-    bool evaluate_filter(const FilterExpr &expr, const RootT &root, IdT id, const DataT &data, double dbu_per_um = 0.0)
+    bool evaluate_filter(const FilterExpr &expr, const RootT &root, IdT id, const DataT &data, const FilterUnits &units = {})
     {
         switch (expr.kind)
         {
         case FilterExpr::Kind::And:
             for (const auto &child : expr.children)
-                if (!evaluate_filter(child, root, id, data, dbu_per_um))
+                if (!evaluate_filter(child, root, id, data, units))
                     return false;
             return true;
         case FilterExpr::Kind::Or:
             for (const auto &child : expr.children)
-                if (evaluate_filter(child, root, id, data, dbu_per_um))
+                if (evaluate_filter(child, root, id, data, units))
                     return true;
             return false;
         case FilterExpr::Kind::Comparison:
             if (expr.path.empty())
                 return false;
-            return filter_detail::walk(root, id, data, expr.path, 0, expr.op, expr.literal, dbu_per_um);
+            return filter_detail::walk(root, id, data, expr.path, 0, expr.op, expr.literal, units);
         }
         return false;
     }

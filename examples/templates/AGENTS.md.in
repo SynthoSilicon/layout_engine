@@ -116,7 +116,12 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
 - **Units.** The database stores lengths in dbu. Convert with
   `view.units()` (`to_dbu`, `to_um`; an error until a Technology is read),
   and build shapes in microns with `view.build_shape(owner)`. Tcl commands
-  take lengths in microns.
+  take lengths in microns. Fields of type `time`, `capacitance`,
+  `resistance`, `voltage`, `current`, `power` and `frequency` are SI
+  doubles in C++ (and in a field's `example`), but Tcl, `-filter` and
+  `get_properties` use the session's user units (ns, pF, kohm, V, mA, mW,
+  MHz by default; `view.set_user_units`, Tcl `set_user_units`,
+  `report_units`). They must be single values on a pooled class.
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.
