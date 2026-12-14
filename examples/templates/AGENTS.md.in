@@ -143,6 +143,10 @@ with the `static_assert` above, and registers overlays, settings and
 mutation listeners. Third-party libraries go in `LINK`. Public headers go under
 `include/xyz_ext/`.
 
+**Parallelism.** Use oneTBB (`#include <oneapi/tbb/parallel_for.h>`)
+through `LINK le::tbb`, not your own threads: it is the TBB Layout Engine
+runs on, so `set_max_concurrency` caps your loops too.
+
 **Database classes.** `schema_ext.py` (`schema = "schema_ext.py"` in
 `[contents]`) defines `VERSION = "0.1.0"` and `extend(schema)`, appending
 `codegen.schema.Klass`es with `Field`s. Every field `create_<type>` takes

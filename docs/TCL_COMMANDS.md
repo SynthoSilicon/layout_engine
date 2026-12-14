@@ -3510,7 +3510,7 @@ Sets the color of every purpose of <layer> (a technology layer, or a row like BO
 
 `set_max_concurrency <max_concurrency> [-help]`
 
-Sets the most threads rendering may use at once - useful to limit CPU use on machines with many cores. At least 2; 8 by default. The Settings panel's CPUs field.
+Sets the most threads Layout Engine, its rendering and its extensions' oneTBB loops may use at once - useful to limit CPU use on machines with many cores. At least 2; 8 by default. The Settings panel's CPUs field.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
