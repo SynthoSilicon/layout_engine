@@ -13,7 +13,7 @@ A command that raises an error changes nothing: everything it did is rolled back
 - [Layout](#layout) (54 commands)
 - [Schematic](#schematic) (32 commands)
 - [GUI](#gui) (48 commands)
-- [Settings](#settings) (29 commands)
+- [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
 
 ## Technology
@@ -3314,7 +3314,7 @@ Fits the view to the rectangle {{llx lly} {urx ury}}, in microns, keeping its as
 
 ## Settings
 
-[`get_confirm_overwrite`](#get_confirm_overwrite), [`get_flightline_max_fanout`](#get_flightline_max_fanout), [`get_grid_spacing`](#get_grid_spacing), [`get_label_max_size`](#get_label_max_size), [`get_label_min_size`](#get_label_min_size), [`get_layer_color`](#get_layer_color), [`get_max_concurrency`](#get_max_concurrency), [`get_placement_snap_mode`](#get_placement_snap_mode), [`get_ruler_label_size`](#get_ruler_label_size), [`get_shape_snap_mode`](#get_shape_snap_mode), [`get_theme`](#get_theme), [`get_undo_limit`](#get_undo_limit), [`load_settings`](#load_settings), [`placement_snap_mode_available`](#placement_snap_mode_available), [`reset_layer_color`](#reset_layer_color), [`save_settings`](#save_settings), [`set_confirm_overwrite`](#set_confirm_overwrite), [`set_flightline_max_fanout`](#set_flightline_max_fanout), [`set_grid_spacing`](#set_grid_spacing), [`set_label_max_size`](#set_label_max_size), [`set_label_min_size`](#set_label_min_size), [`set_layer_color`](#set_layer_color), [`set_max_concurrency`](#set_max_concurrency), [`set_placement_snap_mode`](#set_placement_snap_mode), [`set_ruler_label_size`](#set_ruler_label_size), [`set_shape_snap_mode`](#set_shape_snap_mode), [`set_theme`](#set_theme), [`set_undo_limit`](#set_undo_limit), [`shape_snap_mode_available`](#shape_snap_mode_available)
+[`get_confirm_overwrite`](#get_confirm_overwrite), [`get_flightline_max_fanout`](#get_flightline_max_fanout), [`get_grid_spacing`](#get_grid_spacing), [`get_label_max_size`](#get_label_max_size), [`get_label_min_size`](#get_label_min_size), [`get_layer_color`](#get_layer_color), [`get_max_concurrency`](#get_max_concurrency), [`get_placement_snap_mode`](#get_placement_snap_mode), [`get_ruler_label_size`](#get_ruler_label_size), [`get_shape_snap_mode`](#get_shape_snap_mode), [`get_theme`](#get_theme), [`get_undo_limit`](#get_undo_limit), [`get_user_units`](#get_user_units), [`load_settings`](#load_settings), [`placement_snap_mode_available`](#placement_snap_mode_available), [`report_units`](#report_units), [`reset_layer_color`](#reset_layer_color), [`save_settings`](#save_settings), [`set_confirm_overwrite`](#set_confirm_overwrite), [`set_flightline_max_fanout`](#set_flightline_max_fanout), [`set_grid_spacing`](#set_grid_spacing), [`set_label_max_size`](#set_label_max_size), [`set_label_min_size`](#set_label_min_size), [`set_layer_color`](#set_layer_color), [`set_max_concurrency`](#set_max_concurrency), [`set_placement_snap_mode`](#set_placement_snap_mode), [`set_ruler_label_size`](#set_ruler_label_size), [`set_shape_snap_mode`](#set_shape_snap_mode), [`set_theme`](#set_theme), [`set_undo_limit`](#set_undo_limit), [`set_user_units`](#set_user_units), [`shape_snap_mode_available`](#shape_snap_mode_available)
 
 ### get_confirm_overwrite
 
@@ -3404,6 +3404,12 @@ Returns the GUI color theme's name, or with -all the list of every theme set_the
 
 Returns how many commands undo can step back through - see set_undo_limit.
 
+### get_user_units
+
+`get_user_units [-help]`
+
+Returns a dict of each physical quantity (time, capacitance, resistance, voltage, current, power, frequency) and the unit this session uses for it. See set_user_units.
+
 ### load_settings
 
 `load_settings [<path>] [-help]`
@@ -3423,6 +3429,12 @@ Returns 1 if <mode> has something to snap to: rows in the current layout for sit
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<mode>` | `str` | yes | One of site, fin, manufacturing, none |
+
+### report_units
+
+`report_units [-help]`
+
+Prints the units this session uses: lengths in microns (and the technology's database units per micron), and each physical quantity's unit (see set_user_units).
 
 ### reset_layer_color
 
@@ -3566,6 +3578,22 @@ Sets how many commands undo can step back through. Older steps are forgotten, no
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<limit>` | `int` | yes | The number of undo steps to keep |
+
+### set_user_units
+
+`set_user_units [-time <unit>] [-capacitance <unit>] [-resistance <unit>] [-voltage <unit>] [-current <unit>] [-power <unit>] [-frequency <unit>] [-help]`
+
+Sets the units this session shows, filters and takes physical quantities in (fields of type time, capacitance and so on): get_properties, report_properties, -filter, create_/update_<type> flags and the Properties panel. Stored values are SI and don't change. A unit is an SI prefix (f p n u m k M G, or none) and the quantity's symbol (s F ohm V A W Hz), e.g. ns, fF, kohm. Defaults: ns, pF, kohm, V, mA, mW, MHz. Not saved. See report_units.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-time` | `str` | no | Time unit, e.g. ns or ps |
+| `-capacitance` | `str` | no | Capacitance unit, e.g. pF or fF |
+| `-resistance` | `str` | no | Resistance unit, e.g. kohm or ohm |
+| `-voltage` | `str` | no | Voltage unit, e.g. V or mV |
+| `-current` | `str` | no | Current unit, e.g. mA or uA |
+| `-power` | `str` | no | Power unit, e.g. mW or nW |
+| `-frequency` | `str` | no | Frequency unit, e.g. MHz or GHz |
 
 ### shape_snap_mode_available
 

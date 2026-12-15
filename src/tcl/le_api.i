@@ -296,6 +296,8 @@ const char *generated_procs_default_path_command();
 
 int get_max_concurrency_command();
 void set_max_concurrency_command(int max_concurrency);
+const char *get_user_units_command();
+int set_user_unit_command(const char *quantity_name, const char *unit);
 
 // --- Generated TCL property-reading surface (see CLAUDE.md's
 // TCL section) - never edit generated/tcl/le_api_generated.i directly,

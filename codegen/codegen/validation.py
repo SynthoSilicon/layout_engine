@@ -4,7 +4,7 @@ from abc import ABC
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from codegen.schema import TYPEMAP, Schema
+from codegen.schema import TYPEMAP, UNIT_TYPES, Schema
 
 
 @dataclass
@@ -397,6 +397,30 @@ class PersistentFieldsRule(BaseRule):
         return errors
 
 
+class UnitFieldsRule(BaseRule):
+    """
+    Rule that checks a physical quantity field (time, capacitance, ...) is
+    a single value on a pooled class: only those convert to and from the
+    session's user units.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        for klass in schema.classes:
+            for field in klass.fields:
+                if field.type not in UNIT_TYPES:
+                    continue
+                if field.is_list:
+                    errors.append(RuleError(f"Field {field.name} in klass {klass.name}: a {field.type} field can't be a list"))
+                elif not klass.has_pool:
+                    errors.append(RuleError(f"Field {field.name} in klass {klass.name}: a {field.type} field must be on a pooled class, not an embedded one"))
+        return errors
+
+
 class UndoableParentsRule(BaseRule):
     """
     Rule that checks a non-undoable class (Klass.undoable=False) has only
@@ -479,6 +503,10 @@ class SchemaRuleSet(RuleSet):
             PersistentFieldsRule(
                 "PersistentFieldsRule",
                 "Checks persistent klasses store no non-persistent klass",
+            ),
+            UnitFieldsRule(
+                "UnitFieldsRule",
+                "Checks physical quantity fields are single values on pooled klasses",
             ),
             UndoableParentsRule(
                 "UndoableParentsRule",

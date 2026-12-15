@@ -199,7 +199,7 @@ namespace
     // property table shows.
     le::PropertyValue display_path_value(const le::Root &root, le::PropertyValue value)
     {
-        if (value.unit == le::PropertyValue::Unit::NONE)
+        if (value.unit == le::PropertyValue::Unit::NONE || le::is_physical_unit(value.unit))
             return value;
         return le::PropertyValue::make_string(value.name, le::format_coordinate_um(le::property_value_in_um(value, display_dbu_per_um(root))));
     }
@@ -354,6 +354,17 @@ namespace le::api_detail
     double display_dbu_per_um(const le::Root &root)
     {
         return database_units_microns(root).value_or(1.0);
+    }
+
+    le::FilterUnits filter_units(const LeHandle &handle) { return le::FilterUnits(display_dbu_per_um(handle.root), handle.user_units); }
+
+    le::PropertyValue in_user_units(const LeHandle &handle, le::PropertyValue value)
+    {
+        if (!le::is_physical_unit(value.unit))
+            return value;
+        value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
+        value.unit = le::PropertyValue::Unit::NONE;
+        return value;
     }
 
     // An undo's or redo's result: logs the steps that couldn't be applied.
@@ -878,6 +889,8 @@ namespace le::edit
     std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id)
     {
         std::vector<PropertyValue> properties = build_object_id_properties(token_lookup(handle), id);
+        for (PropertyValue &property : properties)
+            property = api_detail::in_user_units(handle, std::move(property));
         const std::vector<ComputedProperty> &computed = computed_properties(id.index());
         if (computed.empty() || properties.empty())
             return properties;
@@ -903,7 +916,10 @@ namespace le::edit
                     return std::nullopt;
                 return display_path_value(handle.root, std::move(*value));
             }
-        return object_id_property_path(token_lookup(handle), id, *parsed);
+        std::expected<std::optional<PropertyValue>, std::string> value = object_id_property_path(token_lookup(handle), id, *parsed);
+        if (value && *value)
+            **value = api_detail::in_user_units(handle, std::move(**value));
+        return value;
     }
 
     namespace
@@ -923,11 +939,11 @@ namespace le::edit
             std::vector<IdT> found = resolve(handle.root, scope, hierarchy::split_path(path));
             if (*expr)
             {
-                const double dbu_per_um = api_detail::display_dbu_per_um(handle.root);
+                const le::FilterUnits units = api_detail::filter_units(handle);
                 std::erase_if(found, [&](IdT id)
                               {
                                   const auto *data = get(handle.root, id);
-                                  return !data || !evaluate_filter(**expr, handle.root, id, *data, dbu_per_um, api_detail::ComputedLeaves{handle}); });
+                                  return !data || !evaluate_filter(**expr, handle.root, id, *data, units, api_detail::ComputedLeaves{handle}); });
             }
             return found;
         }

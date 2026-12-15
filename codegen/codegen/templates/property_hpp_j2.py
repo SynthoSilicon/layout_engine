@@ -20,15 +20,24 @@ namespace {{schema.namespace}}
             DOUBLE,
         };
 
-        // What an INT value measures - DBU (a length in database units) or
-        // DBU2 (an area in database units squared) marks a raw dbu value
-        // from get_field(), so a consumer working in microns (-filter,
-        // chained property paths) can convert it. NONE for everything else.
+        // What a value measures - DBU (a length in database units) or
+        // DBU2 (an area in database units squared) marks a raw INT dbu
+        // value from get_field(), so a consumer working in microns
+        // (-filter, chained property paths) can convert it; TIME through
+        // FREQUENCY mark a DOUBLE in SI units, shown and compared in the
+        // session's UserUnits. NONE for everything else.
         enum class Unit
         {
             NONE,
             DBU,
             DBU2,
+            TIME,
+            CAPACITANCE,
+            RESISTANCE,
+            VOLTAGE,
+            CURRENT,
+            POWER,
+            FREQUENCY,
         };
 
         std::string name;
@@ -48,11 +57,76 @@ namespace {{schema.namespace}}
             return PropertyValue{.name = std::move(name), .type = Type::INT, .int_value = value, .unit = unit};
         }
 
-        static PropertyValue make_double(std::string name, double value)
+        static PropertyValue make_double(std::string name, double value, Unit unit = Unit::NONE)
         {
-            return PropertyValue{.name = std::move(name), .type = Type::DOUBLE, .double_value = value};
+            return PropertyValue{.name = std::move(name), .type = Type::DOUBLE, .double_value = value, .unit = unit};
         }
     };
+
+    /**
+        @brief A session's units for physical quantities: how many SI units
+        (seconds, farads, ohms, volts, amperes, watts, hertz) one user unit
+        is. Values are stored in SI; Tcl, -filter and the Properties panel
+        use these.
+    */
+    struct UserUnits
+    {
+        double time = 1e-9;         // ns
+        double capacitance = 1e-12; // pF
+        double resistance = 1e3;    // kOhm
+        double voltage = 1.0;       // V
+        double current = 1e-3;      // mA
+        double power = 1e-3;        // mW
+        double frequency = 1e6;     // MHz
+
+        bool operator==(const UserUnits &) const = default;
+
+        /// @brief SI units per user unit of `unit`'s quantity; nullptr for
+        /// a unit that isn't a physical quantity.
+        const double *scale(PropertyValue::Unit unit) const
+        {
+            return const_cast<UserUnits *>(this)->scale(unit);
+        }
+        double *scale(PropertyValue::Unit unit)
+        {
+            switch (unit)
+            {
+            case PropertyValue::Unit::TIME:
+                return &time;
+            case PropertyValue::Unit::CAPACITANCE:
+                return &capacitance;
+            case PropertyValue::Unit::RESISTANCE:
+                return &resistance;
+            case PropertyValue::Unit::VOLTAGE:
+                return &voltage;
+            case PropertyValue::Unit::CURRENT:
+                return &current;
+            case PropertyValue::Unit::POWER:
+                return &power;
+            case PropertyValue::Unit::FREQUENCY:
+                return &frequency;
+            default:
+                return nullptr;
+            }
+        }
+    };
+
+    /// @brief Whether `unit` is a physical quantity (TIME ... FREQUENCY).
+    inline bool is_physical_unit(PropertyValue::Unit unit) { return UserUnits{}.scale(unit) != nullptr; }
+
+    /// @brief An SI value of `unit`'s quantity in user units.
+    inline double to_user_units(double si, PropertyValue::Unit unit, const UserUnits &units)
+    {
+        const double *scale = units.scale(unit);
+        return scale ? si / *scale : si;
+    }
+
+    /// @brief A value in user units of `unit`'s quantity in SI.
+    inline double from_user_units(double user, PropertyValue::Unit unit, const UserUnits &units)
+    {
+        const double *scale = units.scale(unit);
+        return scale ? user * *scale : user;
+    }
 
     /**
         @brief Converts a raw `dbu`-typed value (database units) to
