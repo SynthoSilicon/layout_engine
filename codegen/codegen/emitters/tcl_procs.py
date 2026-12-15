@@ -158,18 +158,38 @@ def cmd_tcl_preamble(klass, mode: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _update_flag_fields(klass) -> List:
+    """
+    The fields update_<type> takes a flag for, in update_shim_params()
+    order: the parent (only for a single-parent class), each reference,
+    then each create field - read_only ones left out.
+    """
+    parent_fields = klass.get_parent_fields()
+    fields = [parent_fields[0]] if len(parent_fields) == 1 else []
+    fields += klass.get_reference_create_fields()
+    fields += klass.get_create_fields()
+    return [f for f in fields if not f.read_only]
+
+
+def update_tcl_read_only_flags(klass) -> List[str]:
+    """
+    The read_only fields update_<type> takes no flag for, whose slot in
+    the _cmd call the proc passes as omitted (`set opts(-name) {}`).
+    """
+    parent_fields = klass.get_parent_fields()
+    fields = [parent_fields[0]] if len(parent_fields) == 1 else []
+    fields += klass.get_reference_create_fields()
+    fields += klass.get_create_fields()
+    return [f.name for f in fields if f.read_only]
+
+
 def update_tcl_flag_defaults(klass) -> str:
     """
     The `array set opts {...}` initializer body for this class's
-    generated `update_<type> {args}` proc - one entry per parent
-    field (only for a single-parent class), then per create field,
-    in update_shim_params() order.
+    generated `update_<type> {args}` proc - one entry per field
+    _update_flag_fields() lists.
     """
-    parent_fields = klass.get_parent_fields()
-    parts = [f"-{parent_fields[0].name} {{}}"] if len(parent_fields) == 1 else []
-    parts += [f"-{rf.name} {{}}" for rf in klass.get_reference_create_fields()]
-    parts += [f"-{f.name} {{}}" for f in klass.get_create_fields()]
-    return " ".join(parts)
+    return " ".join(f"-{f.name} {{}}" for f in _update_flag_fields(klass))
 
 
 def update_tcl_call_args(klass) -> str:
@@ -301,12 +321,14 @@ def update_tcl_usage(klass) -> str:
     """
     parent_fields = klass.get_parent_fields()
     parts = [f"update_{klass.to_snake_case()}", "<id>"]
-    if len(parent_fields) == 1:
+    if len(parent_fields) == 1 and not parent_fields[0].read_only:
         parts.append(f"\\[-{parent_fields[0].name} <token>\\]")
     for rf in klass.get_reference_create_fields():
-        parts.append(f"\\[-{rf.name} <token>\\]")
+        if not rf.read_only:
+            parts.append(f"\\[-{rf.name} <token>\\]")
     for f in klass.get_create_fields():
-        parts.append(f"\\[-{f.name} <{tcl_help_type_label(f)}>\\]")
+        if not f.read_only:
+            parts.append(f"\\[-{f.name} <{tcl_help_type_label(f)}>\\]")
     parts.append("\\[-help\\]")
     return " ".join(parts) + " - " + klass.tcl_description_escaped()
 
@@ -322,16 +344,20 @@ def update_tcl_help_options(klass) -> str:
     """
     parent_fields = klass.get_parent_fields()
     parts = []
-    if len(parent_fields) == 1:
+    if len(parent_fields) == 1 and not parent_fields[0].read_only:
         pf = parent_fields[0]
         desc = f"Move it to this {pf.type} (token)"
         parts.append(f"{{-{pf.name} {{type token required 0 description {{{tcl_brace_escape(desc)}}}}}}}")
     for rf in klass.get_reference_create_fields():
+        if rf.read_only:
+            continue
         desc = rf.description if rf.create_required() else f"{rf.description}; an empty value clears it"
         parts.append(
             f"{{-{rf.name} {{type token required 0 description {{{tcl_brace_escape(desc)}}}}}}}"
         )
     for f in klass.get_create_fields():
+        if f.read_only:
+            continue
         parts.append(
             f"{{-{f.name} {{type {tcl_help_type_label(f)} required 0 "
             f"description {{{tcl_brace_escape(tcl_help_description(f))}}}}}}}"

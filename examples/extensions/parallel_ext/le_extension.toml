@@ -1,0 +1,18 @@
+# An extension that parallelizes with oneTBB through `LINK le::tbb`, built
+# by CI and the prebuilt SDK's smoke test: its Tcl test checks that a
+# tbb::parallel_for never runs on more threads than set_max_concurrency
+# allows.
+[extension]
+name = "parallel_ext"
+version = "0.1.0"
+prefix = "Parallel"
+description = "Example extension: oneTBB parallelism under Layout Engine's concurrency limit"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[contents]
+cmake = "le_extension.cmake"
+tcl_procs = ["tcl/parallel_ext.tcl"]
+tcl_tests = ["tests/parallel_ext_test.tcl"]

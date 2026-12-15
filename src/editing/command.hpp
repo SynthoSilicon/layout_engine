@@ -119,6 +119,42 @@ namespace le::editing
         std::optional<RetiredOf<IdT>> retired_; // set while done
     };
 
+    /// @brief A batch create (create_<type>_batch) as one step: undo
+    /// retires every object it made, redo restores them at the same ids.
+    /// Done, it holds only the creation journal (12 bytes per object).
+    class BatchCreateCommand : public ICommand
+    {
+    public:
+        explicit BatchCreateCommand(std::vector<CreatedObject> created) : created_(std::move(created)) {}
+
+        bool undo(Root &root) override
+        {
+            if (retired_)
+                return false;
+            retired_ = root.retire_created(created_);
+            return true;
+        }
+
+        bool redo(Root &root) override
+        {
+            if (!retired_)
+                return false;
+            const bool ok = root.restore_created(*retired_);
+            retired_.reset();
+            return ok;
+        }
+
+        void release(Root &root) override
+        {
+            if (retired_)
+                root.release_created(*retired_);
+        }
+
+    private:
+        std::vector<CreatedObject> created_;
+        std::optional<RetiredCreated> retired_; // set while undone
+    };
+
     /// @brief DeleteCommand for many objects of one class, retired and
     /// restored together (Root::retire_batch/restore_batch) so undo and
     /// redo stay linear in the objects and the child lists they leave.

@@ -1,0 +1,20 @@
+# An extension that calls another's C++ API: parallel_ext is in
+# [dependencies], so its core library (headers and code) is linked into
+# this one. Built by CI and the prebuilt SDK's smoke test.
+[extension]
+name = "parallel_client_ext"
+version = "0.1.0"
+prefix = "ParallelClient"
+description = "Example extension: calls parallel_ext's C++ API"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[dependencies]
+parallel_ext = ">=0.1, <0.2"
+
+[contents]
+cmake = "le_extension.cmake"
+tcl_procs = ["tcl/parallel_client_ext.tcl"]
+tcl_tests = ["tests/parallel_client_ext_test.tcl"]

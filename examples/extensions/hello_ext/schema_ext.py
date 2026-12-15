@@ -149,6 +149,64 @@ def extend(schema):
             ],
         )
     )
+    # Session-managed results (persistent=False: never saved, so no
+    # VERSION bump; undoable=False: never in undo history). A run is
+    # created by hand but not edited; a result's slack is read-only in Tcl,
+    # and hello_ext checks results as they're made, changed and deleted.
+    schema.classes.append(
+        Klass(
+            name="HelloRun",
+            description="An analysis run, from the hello_ext example extension",
+            persistent=False,
+            undoable=False,
+            tcl_update=False,
+            fields=[
+                Field(
+                    name="name",
+                    description="The run's name",
+                    type="str",
+                    example="run1",
+                    index=True,
+                ),
+                Field(
+                    name="results",
+                    description="The run's results",
+                    type="HelloResult",
+                    is_list=True,
+                    is_child=True,
+                ),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloResult",
+            description="One result of an analysis run, from the hello_ext example extension",
+            persistent=False,
+            undoable=False,
+            fields=[
+                Field(
+                    name="run",
+                    description="The run the result belongs to",
+                    type="HelloRun",
+                    parent="results",
+                ),
+                Field(
+                    name="slack",
+                    description="The result's slack",
+                    type="double",
+                    example=0.25,
+                    read_only=True,
+                ),
+                Field(
+                    name="note",
+                    description="A note on the result",
+                    type="str",
+                    example="met",
+                ),
+            ],
+        )
+    )
     schema.classes.append(
         Klass(
             name="HelloNetNote",
@@ -173,6 +231,64 @@ def extend(schema):
                     description="The note's text",
                     type="str",
                     example="keep this net short",
+                ),
+            ],
+        )
+    )
+    # Session-only (persistent=False: never saved, so no VERSION bump):
+    # names scoped by a parent of the extension's own. A scenario is
+    # `hello_scenario:LIB/NAME`; a clock `hello_clock:LIB/SCENARIO/NAME`,
+    # or `hello_clock:NAME` within current_hello_scenario.
+    schema.classes.append(
+        Klass(
+            name="HelloScenario",
+            description="An analysis scenario in a library, from the hello_ext example extension",
+            persistent=False,
+            has_current_access=True,
+            fields=[
+                Field(
+                    name="library",
+                    description="The library the scenario is in",
+                    type="Library",
+                    parent="hello_scenarios",
+                ),
+                Field(
+                    name="name",
+                    description="The scenario's name, unique within its library",
+                    type="str",
+                    example="func",
+                    index=True,
+                    unique_per_parent=True,
+                ),
+                Field(
+                    name="clocks",
+                    description="The scenario's clocks",
+                    type="HelloClock",
+                    is_list=True,
+                    is_child=True,
+                ),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloClock",
+            description="A clock in a scenario, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="scenario",
+                    description="The scenario the clock is in",
+                    type="HelloScenario",
+                    parent="clocks",
+                ),
+                Field(
+                    name="name",
+                    description="The clock's name, unique within its scenario",
+                    type="str",
+                    example="CLK",
+                    index=True,
+                    unique_per_parent=True,
                 ),
             ],
         )

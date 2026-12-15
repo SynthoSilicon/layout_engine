@@ -73,6 +73,10 @@ namespace le
         std::vector<std::string> path;
         FilterOp op = FilterOp::Eq;
         std::string literal;
+        // A one-segment path naming a computed property rather than a
+        // field: its index in the class's computed properties, set when
+        // the expression is validated against a class; -1 otherwise.
+        int computed = -1;
 
         // Valid when kind == And/Or.
         std::vector<FilterExpr> children;
@@ -523,6 +527,16 @@ namespace le
             return false;
         }
 
+        // evaluate_filter's default: no computed properties.
+        struct NoComputed
+        {
+            template <typename IdT>
+            std::optional<PropertyValue> operator()(int, IdT) const
+            {
+                return std::nullopt;
+            }
+        };
+
         // Leaf evaluation - shared by both walk() overloads below.
         template <typename DataT>
         bool walk_leaf(const DataT &data, const std::vector<std::string> &path, size_t index, FilterOp op, const std::string &literal, double dbu_per_um)
@@ -645,22 +659,32 @@ namespace le
     /// then compares the leaf field via `get_field()`. `dbu_per_um` is the
     /// Technology's scale, for comparing a length/area field in microns;
     /// 0 (no Technology) compares its raw value.
-    template <typename RootT, typename IdT, typename DataT>
-    bool evaluate_filter(const FilterExpr &expr, const RootT &root, IdT id, const DataT &data, double dbu_per_um = 0.0)
+    ///
+    /// `computed(index, id)` gives a computed property's value (an
+    /// std::optional<PropertyValue>) for a comparison whose `computed` is
+    /// set; the default has none.
+    template <typename RootT, typename IdT, typename DataT, typename ComputedFn = filter_detail::NoComputed>
+    bool evaluate_filter(const FilterExpr &expr, const RootT &root, IdT id, const DataT &data, double dbu_per_um = 0.0,
+                         const ComputedFn &computed = {})
     {
         switch (expr.kind)
         {
         case FilterExpr::Kind::And:
             for (const auto &child : expr.children)
-                if (!evaluate_filter(child, root, id, data, dbu_per_um))
+                if (!evaluate_filter(child, root, id, data, dbu_per_um, computed))
                     return false;
             return true;
         case FilterExpr::Kind::Or:
             for (const auto &child : expr.children)
-                if (evaluate_filter(child, root, id, data, dbu_per_um))
+                if (evaluate_filter(child, root, id, data, dbu_per_um, computed))
                     return true;
             return false;
         case FilterExpr::Kind::Comparison:
+            if (expr.computed >= 0)
+            {
+                const std::optional<PropertyValue> value = computed(expr.computed, id);
+                return value && filter_detail::compare_property_value(*value, expr.op, expr.literal, dbu_per_um);
+            }
             if (expr.path.empty())
                 return false;
             return filter_detail::walk(root, id, data, expr.path, 0, expr.op, expr.literal, dbu_per_um);

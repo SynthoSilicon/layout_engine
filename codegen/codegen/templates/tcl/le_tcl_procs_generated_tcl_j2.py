@@ -180,7 +180,7 @@ register_command_help get_{{plural}} "{{usage_line}}" "Returns the {{klass.name}
 # reach the *_cmd form directly). `-help` is checked
 # before the unknown-flag loop below, since it never receives a paired
 # value the way every other flag does. ---
-{% for klass in classes %}
+{% for klass in classes if klass.tcl_create %}
 {%- set snake = klass.to_snake_case() %}
 {%- set parent_fields = klass.get_parent_fields() %}
 proc create_{{snake}} {args} {
@@ -246,7 +246,7 @@ register_command_help create_{{snake}} "{{emit.tcl_procs.create_tcl_usage(klass)
 # all) binds "-help" to `id`, leaving `args` empty - a real bug found
 # this way (only checking `args` silently fell through to the
 # "at least one -flag is required" error instead). ---
-{% for klass in classes %}
+{% for klass in classes if klass.tcl_update %}
 {%- set snake = klass.to_snake_case() %}
 proc update_{{snake}} {id args} {
     _return_usage_if_help update_{{snake}} [list $id {*}$args]
@@ -254,6 +254,9 @@ proc update_{{snake}} {id args} {
         error "update_{{snake}}: at least one -flag is required"
     }
     array set opts [_parse_options update_{{snake}} {{'{'}}{{emit.tcl_procs.update_tcl_flag_defaults(klass)}}{{'}'}} $args]
+{%- for name in emit.tcl_procs.update_tcl_read_only_flags(klass) %}
+    set opts(-{{name}}) {}
+{%- endfor %}
 {%- if emit.tcl_procs.tcl_reference_token_checks(klass, 'update_' ~ snake) %}
 {{emit.tcl_procs.tcl_reference_token_checks(klass, 'update_' ~ snake)}}
 {%- endif %}
@@ -275,7 +278,7 @@ register_command_help update_{{snake}} "{{emit.tcl_procs.update_tcl_usage(klass)
 # argument count so it works with no id. Returns 0 on success, raises a
 # Tcl error otherwise. A real proc, since -help/register_command_help
 # need one. ---
-{% for klass in classes %}
+{% for klass in classes if klass.tcl_delete %}
 {%- set snake = klass.to_snake_case() %}
 proc delete_{{snake}} {args} {
     _return_usage_if_help delete_{{snake}} $args

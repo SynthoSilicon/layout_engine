@@ -270,6 +270,66 @@ TEST(HelloExt, NotesBelongToTheirLibraryAndGoWithIt)
     EXPECT_EQ(hello::notes_on(ctx, "lib1").size(), 2u);
 }
 
+// Results are session-managed: never recorded, so undo after making one
+// undoes the step before it instead; never saved, so a file holding only
+// results doesn't name hello_ext.
+TEST(HelloExt, ResultsAreNotUndoneOrSaved)
+{
+    le::Session session;
+    ASSERT_TRUE(session.write("add lib1").create_library({.name = "lib1"}));
+    le::HelloResultId result;
+    {
+        le::ext::WriteView view = session.write("add a result");
+        const le::HelloRunId run = view.create_hello_run({.name = "run1"}).value();
+        result = view.create_hello_result({.run = run, .slack = -0.5, .note = "late"}).value();
+    }
+    ASSERT_TRUE(session.write().undo());
+    le::ext::ExtensionContext ctx = context(session);
+    EXPECT_NE(ctx.read().root().get_hello_result(result), nullptr);
+    EXPECT_EQ(ctx.read().root().get_library_ids().size(), 0u) << "undo took the library back instead";
+
+    const std::filesystem::path path = scratch_path("results_test.led");
+    ASSERT_TRUE(session.write().write_db(path, true));
+    const std::string info = le::db_info(path).value();
+    EXPECT_EQ(info.find("extension hello_ext"), std::string::npos) << info;
+    std::filesystem::remove(path);
+}
+
+// hello_ext's registered checks refuse a create, update or delete of a
+// result, from C++ as from Tcl.
+TEST(HelloExt, ResultChecksRefuseEdits)
+{
+    le::ext::register_all();
+    le::Session session;
+    le::ext::WriteView view = session.write();
+    const le::HelloRunId run = view.create_hello_run({.name = "run1"}).value();
+    const auto bad = view.create_hello_result({.run = run, .note = "bad"});
+    ASSERT_FALSE(bad.has_value());
+    EXPECT_NE(bad.error().find("bad"), std::string::npos);
+    const le::HelloResultId kept = view.create_hello_result({.run = run, .note = "keep"}).value();
+    EXPECT_FALSE(view.update_hello_result(kept, {.note = "bad"}).has_value());
+    EXPECT_FALSE(view.delete_hello_result(kept).has_value());
+    EXPECT_TRUE(view.update_hello_result(kept, {.note = "done"}).has_value());
+    EXPECT_TRUE(view.delete_hello_result(kept).has_value());
+}
+
+// A clock's token names it under its scenario (itself under its library);
+// its numeric token still resolves too.
+TEST(HelloExt, ClockTokensNameTheirScenario)
+{
+    le::Session session;
+    le::ext::WriteView view = session.write("timing");
+    const le::LibraryId library = view.create_library({.name = "lib1"}).value();
+    const le::HelloScenarioId scenario = view.create_hello_scenario({.library = library, .name = "func"}).value();
+    const le::HelloClockId clock = view.create_hello_clock({.scenario = scenario, .name = "CLK"}).value();
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:lib1/func/CLK"), clock);
+    const std::string numeric = "hello_clock:" + std::to_string((static_cast<int64_t>(clock.generation) << 32) | clock.index);
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>(numeric), clock);
+    EXPECT_FALSE(view.resolve_token<le::HelloClockId>("hello_clock:CLK").has_value()) << "no current scenario";
+    ASSERT_TRUE(view.set_current_hello_scenario(scenario));
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:CLK"), clock);
+}
+
 // A shared array an extension keeps after its view closes stays as it was
 // when the field is updated; copying the object shares it.
 TEST(HelloExt, ATableHeldAfterAnUpdateIsUnchanged)
