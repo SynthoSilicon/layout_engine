@@ -36,7 +36,9 @@
 #     [GUI_ICONS <sheet.svg>]    its own icons (le/extension_icon.hpp), generated into
 #                                `<name>/icons.hpp` (namespace <name>::icons) for GUI_SOURCES
 #     [LINK <target>...])        the extension's own third-party dependencies
-# Paths are relative to the extension directory.
+# Paths are relative to the extension directory. Each [dependencies]
+# extension's core library is linked too, so its headers and C++ API are
+# available.
 #
 # Every target it creates compiles with LE_COMPILE_OPTIONS (CMakeLists.txt),
 # PRIVATE so they don't reach consumers.
@@ -68,6 +70,14 @@ function(le_add_extension name)
     add_library(${name}_core STATIC ${ARG_CORE_SOURCES})
     target_include_directories(${name}_core PUBLIC ${ARG_CORE_INCLUDE})
     target_link_libraries(${name}_core PUBLIC le::extension_sdk ${ARG_LINK})
+    # Each [dependencies] extension's core library (its CORE_INCLUDE
+    # headers and C++), so this one can call its C++ API. Dependencies are
+    # built first; a script-only one has no core.
+    foreach(dependency IN LISTS LE_EXTENSION_${name}_DEPENDENCIES)
+        if(TARGET ${dependency}_core)
+            target_link_libraries(${name}_core PUBLIC ${dependency}_core)
+        endif()
+    endforeach()
     target_compile_options(${name}_core PRIVATE ${LE_COMPILE_OPTIONS})
 
     if(ARG_TESTS)

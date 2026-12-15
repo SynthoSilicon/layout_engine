@@ -477,6 +477,25 @@ class Klass:
     #   update_check: std::optional<std::string>(const Root &, const <Klass>Data &before, const <Klass>Changes &changes)
     create_check: Optional[str] = None
     update_check: Optional[str] = None
+    #   delete_check: std::optional<std::string>(const Root &, <Klass>Id id),
+    # run by delete_<type> and delete_<type>_batch for each object asked
+    # for (not for those a cascade takes with it). An extension's class
+    # gets its checks at run time instead (le::ext::Registry::add_create_check
+    # and the rest), as its code isn't linked into the generated ops.
+    delete_check: Optional[str] = None
+
+    # False: create/update/delete of this class are validated and reported
+    # to mutation listeners but never recorded for undo (undo skips them,
+    # and a failed step's rollback leaves them) - for imported data and
+    # results an extension manages itself. Its parents and children must
+    # be non-undoable too (UndoableParentsRule).
+    undoable: bool = True
+
+    # False leaves out the generated Tcl create_<type>/update_<type>/
+    # delete_<type> command (the C++ ops stay).
+    tcl_create: bool = True
+    tcl_update: bool = True
+    tcl_delete: bool = True
 
     # Stores every list field as a CompactVector (one pointer, nothing
     # allocated when empty) instead of a std::vector (24 bytes empty) - for
@@ -568,10 +587,37 @@ class Klass:
         parents = self.get_parent_fields()
         return parents[0] if len(parents) == 1 and parents[0].type in TCL_NAME_SCOPES else None
 
+    def tcl_id_parent_field(self) -> Optional["Field"]:
+        """
+        The parent field that names this class's friendly id as
+        `type:PARENT/NAME`: set when the id field is unique_per_parent
+        under one parent that isn't a TCL_NAME_SCOPES class but has a
+        name-based friendly id itself (PARENT is that id's text, so it
+        nests). When the parent class has_current_access, `type:NAME`
+        also resolves within the current parent. None otherwise.
+        """
+        if self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None or self.tcl_id_scope_field() is not None:
+            return None
+        f = self.tcl_friendly_id_field()
+        if f is None or not f.unique_per_parent:
+            return None
+        parents = self.get_parent_fields()
+        if len(parents) != 1 or parents[0].owner:
+            return None
+        parent = parents[0]._type_klass
+        if parent is None or parent is self or not parent.is_tcl_readable() or not parent.tcl_id_is_name():
+            return None
+        return parents[0]
+
     def tcl_id_is_name(self) -> bool:
         """Whether this class's friendly id is a name ("library:lib1")
         rather than a packed numeric id ("shape:4294967296")."""
-        return self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None or self.tcl_id_scope_field() is not None
+        return (
+            self.tcl_id_hand_written
+            or self.tcl_indexed_id_field() is not None
+            or self.tcl_id_scope_field() is not None
+            or self.tcl_id_parent_field() is not None
+        )
 
     def tcl_child_list_fields(self) -> List["Field"]:
         """
@@ -1455,6 +1501,9 @@ class Field:
     value: Optional[int] = None
     tcl_create_aliases: Optional[Dict[str, Dict[str, str]]] = None
     owner: bool = False
+    # No update_<type> flag in Tcl: set at create time (or by C++, whose
+    # <Type>Changes still has it) and read-only to a user.
+    read_only: bool = False
     # The extension whose class's parent= this derived child list was
     # synthesized for (None: declared in the schema). Kept out of every
     # descriptor: a child list isn't stored, and the class it's on doesn't

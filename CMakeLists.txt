@@ -735,6 +735,12 @@ add_library(le::extension_sdk ALIAS extension_sdk)
 target_include_directories(extension_sdk INTERFACE src/extension ${nlohmann_json_header_SOURCE_DIR})
 target_link_libraries(extension_sdk INTERFACE api database geometry blend2d::blend2d) # Blend2D: overlays draw with it; geometry: the shape-op types
 target_compile_definitions(extension_sdk INTERFACE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION})
+# oneTBB for extensions (`LINK le::tbb`): the library Layout Engine runs on,
+# so set_max_concurrency caps an extension's parallel loops too. The
+# prebuilt SDK's LayoutEngineConfig.cmake defines its own.
+add_library(le_tbb INTERFACE)
+add_library(le::tbb ALIAS le_tbb)
+target_link_libraries(le_tbb INTERFACE TBB::tbb)
 
 target_include_directories(api PRIVATE ${nlohmann_json_header_SOURCE_DIR})
 
@@ -1550,6 +1556,12 @@ target_compile_definitions(selection_profile PRIVATE
 # Not run by ctest or the coverage target.
 add_executable(spatial_index_benchmark src/pipelines/benchmarks/spatial_index_benchmark.cpp)
 target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
+
+# --- create_benchmark: dev-only benchmark - creating many objects of one
+# class one by one and through create_<type>_batch. ---
+add_executable(create_benchmark src/api/benchmarks/create_benchmark.cpp)
+target_link_libraries(create_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
+target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
 
 # --- delete_benchmark: dev-only benchmark - deleting many children of one
 # parent through the generated edit ops, and a delete_layout cascade.

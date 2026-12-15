@@ -822,6 +822,60 @@ TEST(MutationListeners, AnotherThreadsEditDuringACallComesInTheNextCall)
 
 namespace
 {
+    // Extension A's state, which its listener keeps and extension B reads.
+    struct LibrariesSeen
+    {
+        int count = 0;
+    };
+
+    void count_libraries(le::ext::ExtensionContext &ctx, const le::ext::MutationEvent &event)
+    {
+        const auto created = std::ranges::count_if(event.changes, [](const le::ChangeLogEntry &entry)
+                                                   { return entry.klass == le::ChangeKlass::Library && entry.op == le::ChangeOp::CREATE; });
+        ctx.with_data<LibrariesSeen>([&](LibrariesSeen &seen) { seen.count += static_cast<int>(created); });
+    }
+
+    void register_other_test_extensions()
+    {
+        static const bool registered = []
+        {
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "other_test_a", .version = "1"});
+            le::ext::registry().add_mutation_listener(&count_libraries);
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "other_test_b", .version = "1"});
+            return true;
+        }();
+        (void)registered;
+    }
+}
+
+TEST(ExtensionContextOther, ReachesAnotherExtensionsStateOnTheSameSession)
+{
+    register_other_test_extensions();
+    le::Session session;
+    le::Session elsewhere;
+    le::WriteView(session.handle()).create_library({.name = "lib"}).value_or(le::LibraryId{});
+    le::WriteView(session.handle()).create_library({.name = "lib2"}).value_or(le::LibraryId{});
+
+    le::ext::ExtensionContext b(session.handle(), "other_test_b");
+    auto a = b.other("other_test_a");
+    ASSERT_TRUE(a.has_value()) << a.error();
+    EXPECT_EQ(a->with_data<LibrariesSeen>([](LibrariesSeen &seen) { return seen.count; }), 2);
+    // B's own state of the same type is separate, and so is another session's.
+    EXPECT_EQ(b.data<LibrariesSeen>().count, 0);
+    EXPECT_EQ(le::ext::ExtensionContext(elsewhere.handle(), "other_test_b").other("other_test_a")->data<LibrariesSeen>().count, 0);
+}
+
+TEST(ExtensionContextOther, RefusesAnExtensionThatIsNotBuiltIn)
+{
+    register_other_test_extensions();
+    le::Session session;
+    const auto missing = le::ext::ExtensionContext(session.handle(), "other_test_b").other("no_such_ext");
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_NE(missing.error().find("no_such_ext"), std::string::npos);
+}
+
+namespace
+{
     struct SharedCounter
     {
         int value = 0; // deliberately not atomic: with_data is the only guard

@@ -869,7 +869,9 @@ namespace le::edit
         // What the handle's tokens resolve against, as a view's do.
         tokens::Lookup token_lookup(const LeHandle &handle)
         {
-            return tokens::Lookup{handle.root, handle.current_abstract_id, handle.current_layout_id, handle.current_schematic_id};
+            tokens::Lookup lk{handle.root, handle.current_abstract_id, handle.current_layout_id, handle.current_schematic_id};
+            lk.set_current_from_handle(handle);
+            return lk;
         }
     }
 
