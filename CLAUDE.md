@@ -295,8 +295,10 @@ fails on a temp path that isn't unique to its process.
   golden files); `examples/templates/` holds `le new-extension`'s templates
   (`empty`, `full` with every feature explained, `command` (C++ Tcl
   commands, no schema), `tcl`), each a real extension with placeholder
-  names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`). CI builds and
-  tests all five. `docs/EXTENSION_SDK.md` is the authors' reference and the
+  names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`);
+  `examples/extensions/parallel_ext` checks `le::tbb` (oneTBB for
+  extensions, capped by `set_max_concurrency`) in a source build and the
+  prebuilt SDK's smoke test. CI builds and tests all six. `docs/EXTENSION_SDK.md` is the authors' reference and the
   API changelog - update it with any change to the SDK. The prebuilt SDK
   (`cmake/le_sdk.cmake`: `le_sdk` target, `sdk` install component, a
   tree without extensions) builds schema-less extensions without compiling

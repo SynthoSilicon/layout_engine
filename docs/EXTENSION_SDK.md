@@ -225,6 +225,14 @@ module only), and with `GUI_SOURCES` `my_ext_gui` (linked into `le_shell`
 only). Your core library must not depend on Tcl or the GUI. Its tests
 can run without either.
 
+**Parallelism: `LINK le::tbb`.** oneTBB's headers and library, the ones
+Layout Engine itself runs on (a source build's `TBB::tbb`; the prebuilt
+SDK's bundled `libtbb.so` and its headers). Parallel loops
+(`oneapi::tbb::parallel_for` and the rest) then share Layout Engine's
+thread pool, whose size `set_max_concurrency` caps process-wide (TBB's
+`global_control`): an extension's loops never use more threads than the
+session allows. Prefer it to threads of your own, which nothing caps.
+
 Every one of these targets, and `my_ext_tests`, compiles with
 `-Werror=return-type`: a non-void function that can fall off its end
 fails the build rather than crashing an optimised one. The flag is
@@ -989,6 +997,7 @@ release without notice.
 - `<le/extension.hpp>`, `<le/extension_tcl.hpp>`, `<le/extension_gui.hpp>`,
   `<le/extension_icon.hpp>` and `<le/extension_overlay.hpp>` (with Blend2D,
   which overlays draw with), and the headers `GUI_ICONS` generates
+- the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` and the `le_extension.toml` format
 - `schema_ext.py`'s `VERSION`/`extend()` contract and the `codegen.schema`
   `Klass`/`Field` it uses
@@ -1180,6 +1189,10 @@ The first version.
   instead of refusing it; Tcl's `update_<type> -<field> {}` does the same
   (it used to leave the field unchanged). A required reference given an
   invalid id is still refused.
+- oneTBB for extensions (added in 0.3, without a version bump: it can't
+  break an extension): `LINK le::tbb` in both a source build and the
+  prebuilt SDK, which now ships oneTBB's headers; its parallelism is capped
+  by `set_max_concurrency`.
 - Another extension's state (added in 0.3, without a version bump: it
   can't break an extension): `ExtensionContext::other(name)` and
   `ExtGuiContext::other(name)` return a context on the same session for

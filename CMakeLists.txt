@@ -735,6 +735,12 @@ add_library(le::extension_sdk ALIAS extension_sdk)
 target_include_directories(extension_sdk INTERFACE src/extension ${nlohmann_json_header_SOURCE_DIR})
 target_link_libraries(extension_sdk INTERFACE api database geometry blend2d::blend2d) # Blend2D: overlays draw with it; geometry: the shape-op types
 target_compile_definitions(extension_sdk INTERFACE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION})
+# oneTBB for extensions (`LINK le::tbb`): the library Layout Engine runs on,
+# so set_max_concurrency caps an extension's parallel loops too. The
+# prebuilt SDK's LayoutEngineConfig.cmake defines its own.
+add_library(le_tbb INTERFACE)
+add_library(le::tbb ALIAS le_tbb)
+target_link_libraries(le_tbb INTERFACE TBB::tbb)
 
 target_include_directories(api PRIVATE ${nlohmann_json_header_SOURCE_DIR})
 

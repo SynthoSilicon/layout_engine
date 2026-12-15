@@ -80,6 +80,13 @@ if(NOT TARGET le_sdk_engine)
     target_compile_definitions(le_extension_sdk INTERFACE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION} BL_STATIC)
     target_link_libraries(le_extension_sdk INTERFACE le_sdk_engine)
 
+    # oneTBB for extensions (`LINK le::tbb`): the bundled libtbb and its
+    # headers, so set_max_concurrency caps an extension's parallel loops too.
+    add_library(le_sdk_tbb_headers INTERFACE)
+    add_library(le::tbb ALIAS le_sdk_tbb_headers)
+    target_include_directories(le_sdk_tbb_headers INTERFACE "${le_sdk_include}/third_party/tbb")
+    target_link_libraries(le_sdk_tbb_headers INTERFACE le_sdk_tbb)
+
     # The GUI (lib/liblayout_engine_gui.a, with le_shell's main()), for
     # extensions' GUI_SOURCES.
     add_library(le_sdk_gui_archive STATIC IMPORTED GLOBAL)
