@@ -69,6 +69,10 @@ namespace le::ext
         /// @brief Redraws the design view's overlays (ExtensionContext::request_redraw).
         void request_redraw() { extension_.request_redraw(); }
 
+        /// @brief ExtensionContext::other: a GUI context on the same session
+        /// for the extension called `extension`, valid for the same call.
+        std::expected<ExtGuiContext, std::string> other(std::string_view extension) const;
+
         /// @brief A font this extension registered with add_font, or the
         /// default font if it isn't loaded (its file is missing).
         ImFont *font(const std::string &name) const;

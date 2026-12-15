@@ -187,7 +187,7 @@ resources  = ["data/"]
 | `prefix` | PascalCase, unique among the extensions in a build. Start your class names with it; start your Tcl commands with its snake_case form (`MyExt` → `my_ext_...`). |
 | `layout_engine` | Comma-separated constraints (`>=`, `>`, `<=`, `<`, `==`, `!=`; a bare version means `==`; omitted parts are 0, so `>=0.2` means `>=0.2.0`). The build refuses a Layout Engine version outside it. |
 | `extension_api` | The SDK version you wrote against. The build refuses any other. |
-| `[dependencies]` | Other extensions, each with a constraint. They must be in the same build, and they load before you. |
+| `[dependencies]` | Other extensions, each with a constraint. They must be in the same build, and they load before you. A compiled one's core library is linked into yours (below). |
 | `cmake` | Your build file; its presence makes the extension compiled. |
 | `schema` | Your database classes (see [Database classes](#database-classes)); also makes the extension compiled. |
 | `migrations` | Your schema migrations; defaults to `migrations/` beside the schema. |
@@ -224,6 +224,22 @@ This builds `my_ext_core` (a static library linked against
 module only), and with `GUI_SOURCES` `my_ext_gui` (linked into `le_shell`
 only). Your core library must not depend on Tcl or the GUI. Its tests
 can run without either.
+
+**Parallelism: `LINK le::tbb`.** oneTBB's headers and library, the ones
+Layout Engine itself runs on (a source build's `TBB::tbb`; the prebuilt
+SDK's bundled `libtbb.so` and its headers). Parallel loops
+(`oneapi::tbb::parallel_for` and the rest) then share Layout Engine's
+thread pool, whose size `set_max_concurrency` caps process-wide (TBB's
+`global_control`): an extension's loops never use more threads than the
+session allows. Prefer it to threads of your own, which nothing caps.
+
+**Calling another extension's C++.** Each `[dependencies]` extension's
+core library (`<dep>_core`) is linked into yours, with its `CORE_INCLUDE`
+directories: include its public headers (`#include <dep_ext/api.hpp>`)
+and call its functions, no `LINK` needed. Its Tcl and GUI libraries are
+not. A dependency cycle is refused when the manifests are read, so two
+extensions can't use each other's C++. `examples/extensions/parallel_client_ext`
+calls `parallel_ext`'s this way.
 
 Every one of these targets, and `my_ext_tests`, compiles with
 `-Werror=return-type`: a non-void function that can fall off its end
@@ -272,6 +288,7 @@ le::ext::ExtensionContext ctx(session.handle(), "my_ext");
 | `transaction(label)` | A `Transaction`: the edits made while it lives, through any of its views, become one undo step named `label`, rendered once when it ends. Call `fail()` if the operation failed: those edits are rolled back when it ends. Inside a step that is already open it joins that one, and `fail()` rolls back only the edits made since it opened. |
 | `data<T>()` | Your state of type `T` for this session, default-constructed on first use and destroyed with the session. Unsynchronized. |
 | `with_data<T>(fn)` | Calls `fn(T &)` on that state with it locked against every other `with_data<T>()` on any thread, and returns what `fn` returns. Use it for state another thread also touches (below). Don't nest it for the same `T`. |
+| `other(name)` | A context on the same session for the extension called `name`, to reach its `data<T>()`/`with_data<T>()` (usually a dependency's, behind the C++ API it publishes); an error (`std::expected`) if no such extension is built in. `ExtGuiContext::other` does the same in GUI callbacks. |
 | `current_layout()`, `current_schematic()`, `current_abstract()`, `current_technology()` | The session's current object (what Tcl's `current_layout` etc. set), as an `le::LayoutId` etc.; invalid if none. `ReadView` and `WriteView` have the same accessors. |
 
 **Editing.** A `WriteView` has `create_<type>`, `update_<type>` and
@@ -446,7 +463,11 @@ if (const auto placement = find_placement(view.root(), name))   // your own look
 statics. `le_shell` and the `le_tcl` module each link their own copy of your
 extension, so a global would exist twice and the two copies would diverge.
 State is per extension and per type: `data<State>()` in `my_ext` and in
-`other_ext` are different objects.
+`other_ext` are different objects. To reach another extension's state, use
+`ctx.other("other_ext")->with_data<State>(...)`: usually inside that
+extension's own C++ API (`other_ext::Thing::of(ctx)`), so callers don't
+depend on its state's types. Its thread rules still apply: state it shares
+between threads goes through `with_data<T>()`.
 
 Your code runs on three threads: overlays on the render thread, GUI
 callbacks on the GUI thread, and Tcl commands, settings and mutation
@@ -995,7 +1016,9 @@ release without notice.
 - `<le/extension.hpp>`, `<le/extension_tcl.hpp>`, `<le/extension_gui.hpp>`,
   `<le/extension_icon.hpp>` and `<le/extension_overlay.hpp>` (with Blend2D,
   which overlays draw with), and the headers `GUI_ICONS` generates
-- `le_add_extension()` and the `le_extension.toml` format
+- the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
+- `le_add_extension()` (linking each `[dependencies]` extension's core
+  library) and the `le_extension.toml` format
 - `schema_ext.py`'s `VERSION`/`extend()` contract and the `codegen.schema`
   `Klass`/`Field` it uses
 - the database classes (`le::Root`, the `<Type>Data` structs,
@@ -1186,6 +1209,17 @@ The first version.
   instead of refusing it; Tcl's `update_<type> -<field> {}` does the same
   (it used to leave the field unchanged). A required reference given an
   invalid id is still refused.
+- oneTBB for extensions (added in 0.3, without a version bump: it can't
+  break an extension): `LINK le::tbb` in both a source build and the
+  prebuilt SDK, which now ships oneTBB's headers; its parallelism is capped
+  by `set_max_concurrency`.
+- Another extension's state (added in 0.3, without a version bump: it
+  can't break an extension): `ExtensionContext::other(name)` and
+  `ExtGuiContext::other(name)` return a context on the same session for
+  another extension built into the process.
+- A dependency's C++ (added in 0.3, without a version bump: it can't break
+  an extension): `le_add_extension()` links each `[dependencies]`
+  extension's core library and its `CORE_INCLUDE` directories.
 - Parent-scoped names (added in 0.3, without a version bump: it can't break
   an extension): a `unique_per_parent` name under a named parent other than
   `Layout`/`Abstract`/`Schematic` gets a `type:PARENT/NAME` Tcl id instead

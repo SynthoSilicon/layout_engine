@@ -799,3 +799,28 @@ TEST(ReportsPanel, DrawsEveryTableHeadless)
     ASSERT_EQ(provider.report_tables().size(), 1u);
     EXPECT_TRUE(provider.report_tables()[0].content->rows.empty());
 }
+
+// ExtGuiContext::other reaches another extension's state on the same session.
+TEST(ExtGuiContext, OtherReachesAnotherExtensionsState)
+{
+    static const bool registered = []
+    {
+        le::ext::registry().add(le::ext::ExtensionInfo{.name = "gui_other_a", .version = "1"});
+        le::ext::registry().add(le::ext::ExtensionInfo{.name = "gui_other_b", .version = "1"});
+        return true;
+    }();
+    (void)registered;
+    struct Note
+    {
+        int value = 0;
+    };
+    Session session;
+    le::gui::GuiProvider provider(session.handle);
+    le::ext::ExtensionContext(session.handle, "gui_other_a").data<Note>().value = 7;
+    le::ext::ExtGuiContext b(provider, session.handle, "gui_other_b");
+    auto a = b.other("gui_other_a");
+    ASSERT_TRUE(a.has_value()) << a.error();
+    EXPECT_EQ(a->data<Note>().value, 7);
+    EXPECT_EQ(b.data<Note>().value, 0);
+    EXPECT_FALSE(b.other("no_such_ext").has_value());
+}

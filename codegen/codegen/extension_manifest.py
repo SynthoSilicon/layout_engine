@@ -259,6 +259,7 @@ def to_cmake(ordered: List[Manifest]) -> str:
             f"set({p}_TCL_PROCS {_cmake_list(m.tcl_procs)})",
             f"set({p}_TCL_TESTS {_cmake_list(m.tcl_tests)})",
             f"set({p}_RESOURCES {_cmake_list(m.resources)})",
+            f"set({p}_DEPENDENCIES {_cmake_string(';'.join(sorted(m.dependencies)))})",
         ]
     return "\n".join(lines) + "\n"
 
