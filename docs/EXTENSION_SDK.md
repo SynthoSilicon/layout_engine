@@ -288,6 +288,7 @@ le::ext::ExtensionContext ctx(session.handle(), "my_ext");
 | `transaction(label)` | A `Transaction`: the edits made while it lives, through any of its views, become one undo step named `label`, rendered once when it ends. Call `fail()` if the operation failed: those edits are rolled back when it ends. Inside a step that is already open it joins that one, and `fail()` rolls back only the edits made since it opened. |
 | `data<T>()` | Your state of type `T` for this session, default-constructed on first use and destroyed with the session. Unsynchronized. |
 | `with_data<T>(fn)` | Calls `fn(T &)` on that state with it locked against every other `with_data<T>()` on any thread, and returns what `fn` returns. Use it for state another thread also touches (below). Don't nest it for the same `T`. |
+| `other(name)` | A context on the same session for the extension called `name`, to reach its `data<T>()`/`with_data<T>()` (usually a dependency's, behind the C++ API it publishes); an error (`std::expected`) if no such extension is built in. `ExtGuiContext::other` does the same in GUI callbacks. |
 | `current_layout()`, `current_schematic()`, `current_abstract()`, `current_technology()` | The session's current object (what Tcl's `current_layout` etc. set), as an `le::LayoutId` etc.; invalid if none. `ReadView` and `WriteView` have the same accessors. |
 
 **Editing.** A `WriteView` has `create_<type>`, `update_<type>` and
@@ -462,7 +463,11 @@ if (const auto placement = find_placement(view.root(), name))   // your own look
 statics. `le_shell` and the `le_tcl` module each link their own copy of your
 extension, so a global would exist twice and the two copies would diverge.
 State is per extension and per type: `data<State>()` in `my_ext` and in
-`other_ext` are different objects.
+`other_ext` are different objects. To reach another extension's state, use
+`ctx.other("other_ext")->with_data<State>(...)`: usually inside that
+extension's own C++ API (`other_ext::Thing::of(ctx)`), so callers don't
+depend on its state's types. Its thread rules still apply: state it shares
+between threads goes through `with_data<T>()`.
 
 Your code runs on three threads: overlays on the render thread, GUI
 callbacks on the GUI thread, and Tcl commands, settings and mutation
@@ -1197,6 +1202,10 @@ The first version.
   break an extension): `LINK le::tbb` in both a source build and the
   prebuilt SDK, which now ships oneTBB's headers; its parallelism is capped
   by `set_max_concurrency`.
+- Another extension's state (added in 0.3, without a version bump: it
+  can't break an extension): `ExtensionContext::other(name)` and
+  `ExtGuiContext::other(name)` return a context on the same session for
+  another extension built into the process.
 - A dependency's C++ (added in 0.3, without a version bump: it can't break
   an extension): `le_add_extension()` links each `[dependencies]`
   extension's core library and its `CORE_INCLUDE` directories.
