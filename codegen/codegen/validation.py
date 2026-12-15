@@ -421,6 +421,37 @@ class UnitFieldsRule(BaseRule):
         return errors
 
 
+class UndoableParentsRule(BaseRule):
+    """
+    Rule that checks a non-undoable class (Klass.undoable=False) has only
+    non-undoable parents and children: a cascade or an undo would
+    otherwise delete or restore one side without the other.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        by_name = {k.name: k for k in schema.classes}
+        for klass in schema.classes:
+            for field in klass.fields:
+                if not (field.parent or field.is_child):
+                    continue
+                other = by_name.get(field.type)
+                if other is None or other.undoable == klass.undoable or not other.has_pool:
+                    continue
+                child, parent = (other, klass) if field.is_child else (klass, other)
+                errors.append(
+                    RuleError(
+                        f"{child.name} (undoable={child.undoable}) can't be a child of {parent.name} "
+                        f"(undoable={parent.undoable}): a class and its parents must all be undoable or all not"
+                    )
+                )
+        return errors
+
+
 class SchemaContainsOneRootKlassRule(BaseRule):
     """
     Rule that checks if the schema contains one root klass
@@ -476,6 +507,10 @@ class SchemaRuleSet(RuleSet):
             UnitFieldsRule(
                 "UnitFieldsRule",
                 "Checks physical quantity fields are single values on pooled klasses",
+            ),
+            UndoableParentsRule(
+                "UndoableParentsRule",
+                "Checks non-undoable klasses have only non-undoable parents and children",
             ),
             FieldDefaultMatchesTypeRule(
                 "FieldDefaultMatchesTypeRule",

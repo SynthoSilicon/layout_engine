@@ -3253,7 +3253,7 @@ proc set_max_concurrency { max_concurrency } {
 }
 register_command_help set_max_concurrency \
     "set_max_concurrency <max_concurrency> \[-help\]" \
-    "Sets the most threads rendering may use at once - useful to limit CPU use on machines with many cores. At least 2; 8 by default. The Settings panel's CPUs field." \
+    "Sets the most threads Layout Engine, its rendering and its extensions' oneTBB loops may use at once - useful to limit CPU use on machines with many cores. At least 2; 8 by default. The Settings panel's CPUs field." \
     {
         {<max_concurrency> {type int required 1 description {Most threads, at least 2}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}

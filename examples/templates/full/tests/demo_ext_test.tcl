@@ -40,4 +40,34 @@ expect "the resource" [demo_about] "demo_ext: markers in a layout."
 set_mode demo_place
 expect "the extension's mode" [get_mode] demo_place
 set_mode select
+# demo_ext's computed property, read and filtered on like a stored one.
+set top [create_design -library [create_library -name pin_count_lib] -name top]
+set schematic [create_schematic -design $top]
+# An instance's token names it within the current schematic.
+current_schematic $schematic
+set big [create_instance -schematic $schematic -name big]
+set small [create_instance -schematic $schematic -name small]
+foreach pin {A B C} {
+    create_pin -instance $big -name $pin
+}
+create_pin -instance $small -name A
+expect "the computed property" [get_properties $big .demo_pin_count] 3
+expect "in every property" [dict get [get_properties $small] demo_pin_count] 1
+expect "a filter on it" [get_instances -of $schematic -filter {.demo_pin_count > 2}] $big
+# report_properties prints: catch what it puts.
+proc capture_output {script} {
+    rename ::puts ::_demo_real_puts
+    set ::_demo_output {}
+    proc ::puts {args} { append ::_demo_output [lindex $args end] "\n" }
+    try {
+        uplevel 1 $script
+    } finally {
+        rename ::puts {}
+        rename ::_demo_real_puts ::puts
+    }
+    return $::_demo_output
+}
+if {![regexp {demo_pin_count:\s+3\n} [capture_output {report_properties $big}]]} {
+    error "report_properties doesn't show demo_pin_count"
+}
 puts "demo_ext Tcl test passed"

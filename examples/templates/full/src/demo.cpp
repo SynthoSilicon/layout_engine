@@ -150,4 +150,10 @@ void le_ext_demo_ext_register(le::ext::Registry &registry)
     // A mode of your own, chosen with `set_mode demo_place` (or its button,
     // added in gui/demo_gui.cpp). Its name must not be a core mode's.
     registry.add_mode({.name = "demo_place", .description = "Click to add a marker there (demo_ext)"});
+    // A computed property: worked out each time it's read, never stored.
+    // get_properties, -filter {.demo_pin_count > 2} and the Properties panel
+    // see it. Instance is a core class, so its name starts with your prefix.
+    registry.add_property<le::InstanceId>({.name = "demo_pin_count", .description = "How many pins the instance has (demo_ext)"},
+                                          [](const le::ext::ReadView &view, le::InstanceId id) -> le::ext::ComputedValue
+                                          { return static_cast<int64_t>(view.root().get_instance_pins(id).size()); });
 }

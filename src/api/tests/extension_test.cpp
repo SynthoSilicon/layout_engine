@@ -822,6 +822,60 @@ TEST(MutationListeners, AnotherThreadsEditDuringACallComesInTheNextCall)
 
 namespace
 {
+    // Extension A's state, which its listener keeps and extension B reads.
+    struct LibrariesSeen
+    {
+        int count = 0;
+    };
+
+    void count_libraries(le::ext::ExtensionContext &ctx, const le::ext::MutationEvent &event)
+    {
+        const auto created = std::ranges::count_if(event.changes, [](const le::ChangeLogEntry &entry)
+                                                   { return entry.klass == le::ChangeKlass::Library && entry.op == le::ChangeOp::CREATE; });
+        ctx.with_data<LibrariesSeen>([&](LibrariesSeen &seen) { seen.count += static_cast<int>(created); });
+    }
+
+    void register_other_test_extensions()
+    {
+        static const bool registered = []
+        {
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "other_test_a", .version = "1"});
+            le::ext::registry().add_mutation_listener(&count_libraries);
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "other_test_b", .version = "1"});
+            return true;
+        }();
+        (void)registered;
+    }
+}
+
+TEST(ExtensionContextOther, ReachesAnotherExtensionsStateOnTheSameSession)
+{
+    register_other_test_extensions();
+    le::Session session;
+    le::Session elsewhere;
+    le::WriteView(session.handle()).create_library({.name = "lib"}).value_or(le::LibraryId{});
+    le::WriteView(session.handle()).create_library({.name = "lib2"}).value_or(le::LibraryId{});
+
+    le::ext::ExtensionContext b(session.handle(), "other_test_b");
+    auto a = b.other("other_test_a");
+    ASSERT_TRUE(a.has_value()) << a.error();
+    EXPECT_EQ(a->with_data<LibrariesSeen>([](LibrariesSeen &seen) { return seen.count; }), 2);
+    // B's own state of the same type is separate, and so is another session's.
+    EXPECT_EQ(b.data<LibrariesSeen>().count, 0);
+    EXPECT_EQ(le::ext::ExtensionContext(elsewhere.handle(), "other_test_b").other("other_test_a")->data<LibrariesSeen>().count, 0);
+}
+
+TEST(ExtensionContextOther, RefusesAnExtensionThatIsNotBuiltIn)
+{
+    register_other_test_extensions();
+    le::Session session;
+    const auto missing = le::ext::ExtensionContext(session.handle(), "other_test_b").other("no_such_ext");
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_NE(missing.error().find("no_such_ext"), std::string::npos);
+}
+
+namespace
+{
     struct SharedCounter
     {
         int value = 0; // deliberately not atomic: with_data is the only guard
@@ -1151,4 +1205,73 @@ TEST_F(SessionFiles, WritesRoundTrip)
     le::test::SessionHelpers from_lef;
     ASSERT_TRUE(from_lef.read_lef(lef.c_str(), "cells"));
     EXPECT_EQ(static_cast<int>(from_lef.design_count()), static_cast<int>(design_count()));
+}
+
+namespace
+{
+    // An extension computing `computed_test_name_length` on Library, a
+    // core class: the length of its name, and no value for one named "none".
+    bool register_computed_test()
+    {
+        static const bool registered = []
+        {
+            le::ext::registry().add(le::ext::ExtensionInfo{.name = "computed_test", .version = "1", .prefix = "ComputedTest"});
+            return le::ext::registry().add_property<le::LibraryId>(
+                {.name = "computed_test_name_length", .description = "Its name's length"},
+                [](const le::ext::ReadView &view, le::LibraryId id) -> le::ext::ComputedValue
+                {
+                    const std::string &name = view.root().get_library(id)->name;
+                    if (name == "none")
+                        return std::monostate{};
+                    return static_cast<int64_t>(name.size());
+                });
+        }();
+        return registered;
+    }
+}
+
+TEST(ComputedProperties, AreReadFilteredAndOmittedWithoutAValue)
+{
+    ASSERT_TRUE(register_computed_test());
+    le::Session session;
+    le::LibraryId longer;
+    le::LibraryId none;
+    {
+        le::WriteView view = session.write();
+        ASSERT_TRUE(view.create_library({.name = "ab"}));
+        longer = view.create_library({.name = "abcdef"}).value();
+        none = view.create_library({.name = "none"}).value();
+    }
+    const le::ReadView view = session.read();
+    const auto length = view.property(longer, ".computed_test_name_length");
+    ASSERT_TRUE(length.has_value()) << length.error();
+    ASSERT_TRUE(length->has_value());
+    EXPECT_EQ((*length)->int_value, 6);
+    const auto missing = view.property(none, ".computed_test_name_length");
+    ASSERT_TRUE(missing.has_value()) << missing.error();
+    EXPECT_FALSE(missing->has_value());
+
+    const auto has_row = [](const std::vector<le::PropertyValue> &properties)
+    { return std::ranges::any_of(properties, [](const le::PropertyValue &row) { return row.name == "computed_test_name_length"; }); };
+    EXPECT_TRUE(has_row(view.properties(longer)));
+    EXPECT_FALSE(has_row(view.properties(none)));
+
+    const auto found = view.get_libraries({.filter = ".computed_test_name_length > 2 && .name =~ a*"});
+    ASSERT_TRUE(found.has_value()) << found.error();
+    EXPECT_EQ(*found, std::vector<le::LibraryId>{longer});
+    const auto after_a_hop = view.get_designs({.filter = ".library.computed_test_name_length > 2"});
+    EXPECT_FALSE(after_a_hop.has_value()) << "a computed property is read from the object itself, not after a hop";
+}
+
+TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
+{
+    ASSERT_TRUE(register_computed_test());
+    const auto getter = [](const le::ext::ReadView &, le::LibraryId) -> le::ext::ComputedValue { return int64_t{1}; };
+    le::ext::Registry &registry = le::ext::registry();
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "name_length"}, getter)) << "Library isn't computed_test's: needs its prefix";
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_testx"}, getter)) << "the prefix and an underscore";
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "Computed_test_x"}, getter));
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_test_name_length"}, getter)) << "already added";
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, nullptr));
+    EXPECT_TRUE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, getter));
 }

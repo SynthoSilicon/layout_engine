@@ -83,6 +83,12 @@ namespace le
             lock_check::leave(handle_);
     }
 
+    ReadView::ReadView(LeHandle *handle, Borrowed) : handle_(handle), root_(&handle->root), borrowed_(true)
+    {
+    }
+
+    ReadView api_detail::borrow_read_view(const LeHandle &handle) { return ReadView(const_cast<LeHandle *>(&handle), ReadView::Borrowed{}); }
+
     ReadView::~ReadView()
     {
         if (lock_.owns_lock())

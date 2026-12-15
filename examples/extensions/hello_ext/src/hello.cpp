@@ -97,8 +97,37 @@ namespace
     }
 }
 
+namespace
+{
+    // hello_ext's own rules for its results, run by every create/update/
+    // delete, from C++ or Tcl.
+    std::optional<std::string> check_result_create(const le::Root &, const le::HelloResultData &data)
+    {
+        if (data.note == "bad")
+            return std::string("a result's note can't be \"bad\"");
+        return std::nullopt;
+    }
+
+    std::optional<std::string> check_result_update(const le::Root &, const le::HelloResultData &, const le::HelloResultChanges &changes)
+    {
+        if (changes.note && *changes.note == "bad")
+            return std::string("a result's note can't be \"bad\"");
+        return std::nullopt;
+    }
+
+    std::optional<std::string> check_result_delete(const le::Root &root, le::HelloResultId id)
+    {
+        if (const le::HelloResultData *result = root.get_hello_result(id); result && result->note == "keep")
+            return std::string("this result is marked \"keep\"");
+        return std::nullopt;
+    }
+}
+
 void le_ext_hello_ext_register(le::ext::Registry &registry)
 {
+    registry.add_create_check<le::HelloResultData>(check_result_create);
+    registry.add_update_check<le::HelloResultData, le::HelloResultChanges>(check_result_update);
+    registry.add_delete_check<le::HelloResultId>(check_result_delete);
     registry.add_settings({.version = 1, .save = save_settings, .load = load_settings});
     registry.add_overlay(draw_origin);
     registry.add_overlay(draw_mark_preview);

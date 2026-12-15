@@ -142,5 +142,45 @@ expect "set in ps" [expr {[get_properties $delay .delay] == 0.75}] 1
 expect "the units" [dict get [get_user_units] time] ns
 expect_error "a bad unit" {set_user_units -time furlongs} "*isn't a time unit*"
 
+# Session-managed results: checked by hello_ext, with no update_hello_run,
+# a read-only slack, and outside undo history.
+set run [create_hello_run -name nightly]
+set result [create_hello_result -run $run -slack -0.25 -note late]
+expect "a result's slack" [expr {[dict get [get_properties $result] slack] == -0.25}] 1
+expect_error "a refused create" {create_hello_result -run $run -slack 0 -note bad} "*can't be \"bad\"*"
+expect_error "slack is read-only" {update_hello_result $result -slack 1} "*-slack*"
+update_hello_result $result -note met
+expect "an update" [dict get [get_properties $result] note] met
+if {[info commands update_hello_run] ne {}} {
+    error "update_hello_run exists, though HelloRun has tcl_update=False"
+}
+create_library -name before_results
+set run2 [create_hello_run -name weekly]
+undo
+expect "undo skips the run" [get_hello_runs -filter {.name == weekly}] $run2
+expect "undo took the library back" [get_libraries -filter {.name == before_results}] {}
+update_hello_result $result -note keep
+expect_error "a refused delete" {delete_hello_result $result} "*marked \"keep\"*"
+
+# Names scoped by an extension class: PARENT/NAME tokens, nesting through
+# a parent's own token, and NAME alone within current_hello_scenario.
+create_library -name timing_lib
+set scenario [create_hello_scenario -library library:timing_lib -name func]
+expect "a scenario's token" $scenario hello_scenario:timing_lib/func
+set clock [create_hello_clock -scenario $scenario -name CLK]
+expect "a clock's token" $clock hello_clock:timing_lib/func/CLK
+expect "the token resolves" [dict get [get_properties hello_clock:timing_lib/func/CLK] name] CLK
+set other [create_hello_scenario -library library:timing_lib -name test]
+create_hello_clock -scenario $other -name CLK
+expect "the same name in another scenario" [get_hello_clocks -of $other] hello_clock:timing_lib/test/CLK
+expect_error "a bare name with no current scenario" {get_properties hello_clock:CLK} "get_properties: *"
+current_hello_scenario $scenario
+expect "a bare name in the current scenario" [get_properties hello_clock:CLK .scenario] $scenario
+current_hello_scenario $other
+expect "the current scenario decides" [get_properties hello_clock:CLK .scenario] $other
+expect "get_ defaults to the current scenario" [get_hello_clocks] hello_clock:timing_lib/test/CLK
+expect "a full token still resolves" [get_properties hello_clock:timing_lib/func/CLK .scenario] $scenario
+expect_error "an unknown parent" {get_properties hello_clock:timing_lib/nope/CLK} "get_properties: *"
+
 puts "hello_ext Tcl test passed"
 

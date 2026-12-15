@@ -272,7 +272,11 @@ fails on a temp path that isn't unique to its process.
   `GUI_SOURCES` (`le/extension_gui.hpp`: `GuiRegistry` - windows, menu
   items, toolbar buttons, shortcuts, fonts, Settings panel sections -
   and `ExtGuiContext`) build into `le_shell` only through a generated
-  `register_all_gui()`. Modes: `Registry::add_mode` names one
+  `register_all_gui()`. Computed properties: `Registry::add_property<IdT>` (`api/computed_properties.hpp`,
+  a table per `ObjectId` alternative in api.cpp) are appended by
+  `object_properties`/`object_property_path` and compared by `-filter`
+  (`FilterExpr::computed`, set in validation; `api_detail::ComputedLeaves`),
+  under the caller's lock through a borrowed `ReadView`. Modes: `Registry::add_mode` names one
   (`InteractionMode::EXTENSION` plus `LeHandle`'s extension mode name, Tcl
   `set_mode`), `GuiRegistry::add_mode` gives it a button and mouse
   handlers (`panels.cpp`'s `ExtensionModeInput`, fed by `le_gui.cpp`, which
@@ -295,8 +299,12 @@ fails on a temp path that isn't unique to its process.
   golden files); `examples/templates/` holds `le new-extension`'s templates
   (`empty`, `full` with every feature explained, `command` (C++ Tcl
   commands, no schema), `tcl`), each a real extension with placeholder
-  names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`). CI builds and
-  tests all five. `docs/EXTENSION_SDK.md` is the authors' reference and the
+  names (`blank_ext`, `demo_ext`, `tally_ext`, `script_ext`);
+  `examples/extensions/parallel_ext` checks `le::tbb` (oneTBB for
+  extensions, capped by `set_max_concurrency`) and `parallel_client_ext`
+  a dependency's C++ API (`le_add_extension` links each `[dependencies]`
+  extension's `<dep>_core`), in a source build and the prebuilt SDK's
+  smoke test. CI builds and tests all seven. `docs/EXTENSION_SDK.md` is the authors' reference and the
   API changelog - update it with any change to the SDK. The prebuilt SDK
   (`cmake/le_sdk.cmake`: `le_sdk` target, `sdk` install component, a
   tree without extensions) builds schema-less extensions without compiling
@@ -426,6 +434,15 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   session's `UserUnits` (`LeHandle::user_units`, `api/user_units.hpp`,
   Tcl `set_user_units`/`report_units`). Single values on pooled classes
   only (`UnitFieldsRule`).
+- `Klass.undoable=False` keeps a class's edits out of undo history
+  (validated and logged, never recorded; `UndoableParentsRule`);
+  `tcl_create`/`tcl_update`/`tcl_delete=False` drop a generated Tcl command;
+  `Field.read_only` drops its `update_<type>` flag; `Klass.delete_check`
+  joins create/update_check, and an extension's class also runs checks
+  registered at run time (`api/edit_checks.hpp`,
+  `Registry::add_create_check`...). Every class gets
+  `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
+  one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
 - `Klass.persistent=False` keeps a class (and the embedded structs/enums
   only it uses, marked the same) out of the native format and the schema
   fingerprint, so changing it needs no version bump or migration; a
@@ -472,6 +489,11 @@ readable class's id, in schema order (`object_dispatch.inc`'s
   Layout, Schematic, GUI, Settings, General); hand-written commands get
   theirs from `::command_categories` in `le_tcl_procs.tcl`. `le_tcl_help`
   fails on a core command without one.
+- Object tokens: a `unique_per_parent` name is `type:NAME` in the current
+  Abstract/Layout/Schematic (`tcl_id_scope_field`), else `type:PARENT/NAME`
+  under any parent with a named token (`tcl_id_parent_field`; also `NAME`
+  within a `has_current_access` parent's current one, whose id the token
+  `Lookup` carries via `token_lookup_fields.inc`), else numeric.
 - `Klass.has_current_access` (`Technology`/`Abstract`/`Schematic`) adds a
   `current_X ?id?` command; every other `get_<type>`'s default scope (no
   `-of`) derives from these (`codegen/codegen/tcl_scope.py`). Opening a

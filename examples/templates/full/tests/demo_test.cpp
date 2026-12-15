@@ -156,3 +156,36 @@ TEST(DemoExt, DISABLED_WriteGoldenFileForThisSchemaVersion)
     std::filesystem::create_directories(kGoldenDir / kSchemaVersion);
     ASSERT_TRUE(session.write().write_db(kGoldenDir / kSchemaVersion / "markers.led", true));
 }
+
+// demo_ext's computed property: read like a stored one, and filtered on.
+TEST(DemoExt, ComputesEachInstancesPinCount)
+{
+    le::ext::register_all(); // registers the property
+    le::Session session;
+    le::InstanceId big;
+    le::InstanceId small;
+    le::SchematicId schematic;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        const le::DesignId design = view.create_design({.library = library, .name = "top"}).value();
+        schematic = view.create_schematic({.design = design}).value();
+        big = view.create_instance({.schematic = schematic, .name = "big"}).value();
+        small = view.create_instance({.schematic = schematic, .name = "small"}).value();
+        for (const char *pin : {"A", "B", "C"})
+            ASSERT_TRUE(view.create_pin({.instance = big, .name = pin}));
+        ASSERT_TRUE(view.create_pin({.instance = small, .name = "A"}));
+    }
+    const le::ext::ReadView view = session.read();
+    const auto count = view.property(big, ".demo_pin_count");
+    ASSERT_TRUE(count.has_value()) << count.error();
+    ASSERT_TRUE(count->has_value());
+    EXPECT_EQ((*count)->int_value, 3);
+    const std::vector<le::PropertyValue> properties = view.properties(small);
+    const auto row = std::ranges::find(properties, "demo_pin_count", &le::PropertyValue::name);
+    ASSERT_NE(row, properties.end());
+    EXPECT_EQ(row->int_value, 1);
+    const auto found = view.get_instances({.of_schematic = schematic, .filter = ".demo_pin_count > 2"});
+    ASSERT_TRUE(found.has_value()) << found.error();
+    EXPECT_EQ(*found, std::vector<le::InstanceId>{big});
+}

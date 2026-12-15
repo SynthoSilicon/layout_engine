@@ -6,6 +6,8 @@
 // the caller to hold the handle's lock already.
 
 #include "le_handle.hpp"
+#include "computed_properties.hpp"
+#include "views.hpp"
 
 #include "../database/database.hpp"
 #include "../database/filter.hpp"
@@ -48,6 +50,23 @@ namespace le::api_detail
     /// @brief Parses and validates a -filter expression for `root_class`;
     /// nullopt for an empty one.
     std::expected<std::optional<le::FilterExpr>, std::string> parse_search_filter(const std::string &root_class, const std::string &filter);
+
+    /// @brief evaluate_filter's computed-property values, under the
+    /// caller's lock on `handle`.
+    struct ComputedLeaves
+    {
+        const LeHandle &handle;
+
+        template <typename IdT>
+        std::optional<PropertyValue> operator()(int index, IdT id) const
+        {
+            const ObjectId object = id;
+            const std::vector<ComputedProperty> &list = computed_properties(object.index());
+            if (index < 0 || static_cast<size_t>(index) >= list.size())
+                return std::nullopt;
+            return computed_value(borrow_read_view(handle), list[static_cast<size_t>(index)], object);
+        }
+    };
 
     // --- view_options.cpp ---
 

@@ -338,6 +338,11 @@ namespace
                                          {
             if (!usable)
                 return;
+            if (entry.op == le::ChangeOp::BULK)
+            {
+                usable = false; // names no object
+                return;
+            }
             switch (entry.klass)
             {
             case le::ChangeKlass::Shape:

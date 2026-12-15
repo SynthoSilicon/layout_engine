@@ -6,6 +6,9 @@ TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
 {% set snake = klass.to_snake_case() %}
 /// @brief Creates a {{klass.name}} from `data` (its parent, owner and references must exist).
 std::expected<{{klass.name}}Id, std::string> create_{{snake}}({{klass.name}}Data data);
+/// @brief Creates a {{klass.name}} from each of `items`, as one edit: all or nothing,
+/// one change-log entry (ChangeOp::BULK) and, if undoable, one undo record.
+std::expected<std::vector<{{klass.name}}Id>, std::string> create_{{snake}}_batch(std::vector<{{klass.name}}Data> items);
 /// @brief Applies the set members of `changes` to {{klass.name}} `id`.
 std::expected<void, std::string> update_{{snake}}({{klass.name}}Id id, {{klass.name}}Changes changes);
 /// @brief Deletes {{klass.name}} `id` and everything it owns.

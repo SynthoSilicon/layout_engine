@@ -29,8 +29,10 @@ namespace {{schema.namespace}} {
 
     /// @brief What happened to the object a ChangeLogEntry names. NOTE
     /// marks an in-place edit made through a mutable get_<klass>()
-    /// pointer, reported by its caller via note_<klass>_changed().
-    enum class ChangeOp : uint8_t { CREATE, UPDATE, DELETE, NOTE };
+    /// pointer, reported by its caller via note_<klass>_changed(). BULK
+    /// names no object (index/generation 0, no parent): many objects of
+    /// its class changed at once (a batch create), unlisted.
+    enum class ChangeOp : uint8_t { CREATE, UPDATE, DELETE, NOTE, BULK };
 
     /// @brief An object's owner at the time a ChangeLogEntry was
     /// recorded: its first set parent field - `slot` is that field's index
@@ -162,6 +164,15 @@ namespace {{schema.namespace}} {
         /// @brief Mark everything as changed - for a bulk mutation that
         /// bypasses the generated create_/update_/delete_ calls.
         void saturate_change_log() { change_log_.saturate(); }
+
+        /// @brief While paused, create_/update_/delete_ log nothing - for a
+        /// batch that logs one log_bulk_change() instead.
+        void pause_change_log(bool paused) { change_log_paused_ = paused; }
+
+        /// @brief Log that many objects of `klass` changed (ChangeOp::BULK).
+        void log_bulk_change(ChangeKlass klass) {
+            change_log_.append(ChangeLogEntry{.klass = klass, .op = ChangeOp::BULK, .index = 0, .generation = 0, .parent = {}});
+        }
 
         /// @brief Append every object create_<klass>() makes to `journal`
         /// (nullptr: stop), so a failed bulk operation can delete what it
@@ -878,6 +889,8 @@ namespace {{schema.namespace}} {
 
         template <typename IdT>
         void log_change_(ChangeKlass klass, ChangeOp op, IdT id, ChangeParent parent) {
+            if (change_log_paused_)
+                return;
             change_log_.append(ChangeLogEntry{.klass = klass, .op = op, .index = id.index, .generation = id.generation, .parent = parent});
         }
 
@@ -892,6 +905,7 @@ namespace {{schema.namespace}} {
     {%- endfor %}
 
         ChangeLog change_log_;
+        bool change_log_paused_ = false;
         std::vector<CreatedObject> *creation_journal_ = nullptr;
         uint64_t mutation_version_ = 0;
     {%- for klass in schema.get_pool_classes() %}
