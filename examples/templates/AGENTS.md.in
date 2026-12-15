@@ -250,7 +250,10 @@ Reports panel and CSV, session only) for a check's results.
 `ext/xyz_ext/` in a bundle, at the same relative paths.
 
 **Dependencies.** Another extension goes in `[dependencies]` with a
-version constraint; it loads first and must be in the same project.
+version constraint; it loads first and must be in the same project. Reach
+its per-session state with `ctx.other("dep_ext")` (an `std::expected`
+context on the same session: `->with_data<T>(...)`), preferably through the
+C++ API it publishes; its thread rules for that state still apply.
 
 ### Tests
 
