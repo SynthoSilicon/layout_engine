@@ -119,6 +119,16 @@ class TestManifests(unittest.TestCase):
         self.assertIn("set(LE_EXTENSION_acme_COMPILED ON)", text)
         self.assertEqual(em.main(["--layout-engine-version", "9.0.0", "--extension-api", "1", "--output", str(out), str(d)]), 1)
 
+    def test_the_cmake_include_lists_each_extensions_dependencies(self):
+        base = write_extension(self.root, "base", manifest_text("base", "Base"))
+        user = write_extension(self.root, "user", manifest_text("user", "User", deps='base = ">=1"'))
+        out = self.root / "le_extensions.cmake"
+        self.assertEqual(em.main(["--layout-engine-version", "0.2.0", "--extension-api", "1", "--output", str(out), str(user), str(base)]), 0)
+        text = out.read_text()
+        self.assertIn('set(LE_EXTENSIONS "base;user")', text)
+        self.assertIn('set(LE_EXTENSION_user_DEPENDENCIES "base")', text)
+        self.assertIn('set(LE_EXTENSION_base_DEPENDENCIES "")', text)
+
 
 if __name__ == "__main__":
     unittest.main()
