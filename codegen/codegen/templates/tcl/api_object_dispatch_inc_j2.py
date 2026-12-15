@@ -9,10 +9,12 @@ struct ObjectKindInfo
 {
     const char *name;
     bool named;
+    const char *klass;     // its class name
+    const char *extension; // the extension that owns the class; "" for a core class
 };
 constexpr ObjectKindInfo kObjectKinds[] = {
 {% for klass in classes %}
-    {"{{klass.to_snake_case()}}", {{'true' if klass.tcl_id_is_name() else 'false'}}},
+    {"{{klass.to_snake_case()}}", {{'true' if klass.tcl_id_is_name() else 'false'}}, "{{klass.name}}", "{{klass.extension or ''}}"},
 {% endfor %}
 };
 

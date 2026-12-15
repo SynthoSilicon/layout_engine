@@ -527,6 +527,42 @@ void le_ext_my_ext_register(le::ext::Registry &registry)
   you call `root.note_<type>_changed(id)`; the generated
   `create_`/`update_`/`delete_` calls always are.
 
+### Computed properties
+
+A value that changes too often to store (a load, a slack, a count) can be a
+property worked out each time it's read:
+
+```cpp
+registry.add_property<le::InstanceId>(
+    {.name = "my_ext_pin_count", .description = "How many pins the instance has"},
+    [](const le::ext::ReadView &view, le::InstanceId id) -> le::ext::ComputedValue
+    { return static_cast<int64_t>(view.root().get_instance_pins(id).size()); });
+```
+
+- **Where it shows:** `get_properties` (`get_properties $inst
+  .my_ext_pin_count`, and in every property's dict), `report_properties`,
+  the Properties panel and its CSV, `ReadView::properties`/`property`, and
+  `-filter {.my_ext_pin_count > 2}` on `get_<type>s`. Tcl scripts sort by
+  it as by any property (`lsort -command` over `get_properties`). It's read
+  from the object itself: a filter or property path can't reach it after a
+  hop (`.instance.my_ext_pin_count`).
+- **Its value:** `ComputedValue` is `std::monostate` (no value: left out of
+  the property list, `{}` from `get_properties`, never matching a filter),
+  `int64_t`, `double` or `std::string`. `PropertyInfo::unit` `DBU`/`DBU2`
+  marks an integer length or area in database units, shown and compared in
+  microns or square microns.
+- **Naming:** lowercase letters, digits and underscores. On a class you
+  don't own (a core class or another extension's) the name starts with
+  your prefix in snake_case and an underscore. A name the class already
+  has, or one without the prefix, is refused with a warning and
+  `add_property` returns false.
+- **Cost and threading:** the getter runs on every read - once per object a
+  filtered search considers - on whichever thread reads (the console, the
+  GUI), under that reader's lock, with its view. It must only read (`view`
+  and your own `data<T>()`, guarded if another thread writes it) and
+  should be cheap: keep anything expensive in `data<T>()`, updated by a
+  mutation listener, and look it up.
+
 ## Database classes
 
 `schema_ext.py` adds classes to Layout Engine's database. They become
@@ -1230,6 +1266,9 @@ The first version.
   `le_add_extension(GUI_ICONS)` and `<le/extension_icon.hpp>`'s `IconSet`
   and `IconRef`, which `GuiToolbarButton::icon` and `le::ext::icon` now
   take (a `le::Icon` converts to one).
+- Computed properties (added in 0.3, without a version bump: it can't
+  break an extension): `Registry::add_property<IdT>(PropertyInfo, getter)`,
+  `ComputedValue`, and `ExtensionInfo::prefix`.
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core

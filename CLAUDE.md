@@ -272,7 +272,11 @@ fails on a temp path that isn't unique to its process.
   `GUI_SOURCES` (`le/extension_gui.hpp`: `GuiRegistry` - windows, menu
   items, toolbar buttons, shortcuts, fonts, Settings panel sections -
   and `ExtGuiContext`) build into `le_shell` only through a generated
-  `register_all_gui()`. Modes: `Registry::add_mode` names one
+  `register_all_gui()`. Computed properties: `Registry::add_property<IdT>` (`api/computed_properties.hpp`,
+  a table per `ObjectId` alternative in api.cpp) are appended by
+  `object_properties`/`object_property_path` and compared by `-filter`
+  (`FilterExpr::computed`, set in validation; `api_detail::ComputedLeaves`),
+  under the caller's lock through a borrowed `ReadView`. Modes: `Registry::add_mode` names one
   (`InteractionMode::EXTENSION` plus `LeHandle`'s extension mode name, Tcl
   `set_mode`), `GuiRegistry::add_mode` gives it a button and mouse
   handlers (`panels.cpp`'s `ExtensionModeInput`, fed by `le_gui.cpp`, which

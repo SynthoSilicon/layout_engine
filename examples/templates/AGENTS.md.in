@@ -219,6 +219,17 @@ never waits (an invalid view while an edit runs, so draw from
 `data<T>()`), and changes go through `ctx.run_tcl_command("xyz_...")`, so
 they're in the console history and one undo step.
 
+**Computed properties.** A value that changes too often to store is
+computed when read: `registry.add_property<le::InstanceId>({.name =
+"xyz_...", .unit, .description}, [](const le::ext::ReadView &view,
+le::InstanceId id) -> le::ext::ComputedValue {...})` in the register
+function. `get_properties`, `report_properties`, the Properties panel and
+`-filter {.xyz_... > 2}` show it (on the object itself, not after a hop).
+Return `std::monostate{}` for no value. The name starts with `xyz_` on a
+class you don't own (refused otherwise). The getter runs on every read,
+on the reading thread under its lock: only read, keep it cheap, and cache
+expensive results in `data<T>()` (updated by a mutation listener).
+
 **Modes.** An interactive tool (drag a region, click to place) is a mode:
 `Registry::add_mode({.name = "xyz_...", .description})` in the core sources
 names it for `set_mode`/`get_mode`, and `GuiRegistry::add_mode` with the
