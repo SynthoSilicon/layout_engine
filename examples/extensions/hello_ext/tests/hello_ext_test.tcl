@@ -125,5 +125,25 @@ expect_error "an unknown mode" {set_mode no_such_mode} "*hello_mark*"
 expect "unknown mode changes nothing" [get_mode] edit
 set_mode select
 
+# Names scoped by an extension class: PARENT/NAME tokens, nesting through
+# a parent's own token, and NAME alone within current_hello_scenario.
+create_library -name timing_lib
+set scenario [create_hello_scenario -library library:timing_lib -name func]
+expect "a scenario's token" $scenario hello_scenario:timing_lib/func
+set clock [create_hello_clock -scenario $scenario -name CLK]
+expect "a clock's token" $clock hello_clock:timing_lib/func/CLK
+expect "the token resolves" [dict get [get_properties hello_clock:timing_lib/func/CLK] name] CLK
+set other [create_hello_scenario -library library:timing_lib -name test]
+create_hello_clock -scenario $other -name CLK
+expect "the same name in another scenario" [get_hello_clocks -of $other] hello_clock:timing_lib/test/CLK
+expect_error "a bare name with no current scenario" {get_properties hello_clock:CLK} "get_properties: *"
+current_hello_scenario $scenario
+expect "a bare name in the current scenario" [get_properties hello_clock:CLK .scenario] $scenario
+current_hello_scenario $other
+expect "the current scenario decides" [get_properties hello_clock:CLK .scenario] $other
+expect "get_ defaults to the current scenario" [get_hello_clocks] hello_clock:timing_lib/test/CLK
+expect "a full token still resolves" [get_properties hello_clock:timing_lib/func/CLK .scenario] $scenario
+expect_error "an unknown parent" {get_properties hello_clock:timing_lib/nope/CLK} "get_properties: *"
+
 puts "hello_ext Tcl test passed"
 

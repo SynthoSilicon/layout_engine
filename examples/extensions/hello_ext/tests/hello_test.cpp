@@ -270,6 +270,23 @@ TEST(HelloExt, NotesBelongToTheirLibraryAndGoWithIt)
     EXPECT_EQ(hello::notes_on(ctx, "lib1").size(), 2u);
 }
 
+// A clock's token names it under its scenario (itself under its library);
+// its numeric token still resolves too.
+TEST(HelloExt, ClockTokensNameTheirScenario)
+{
+    le::Session session;
+    le::ext::WriteView view = session.write("timing");
+    const le::LibraryId library = view.create_library({.name = "lib1"}).value();
+    const le::HelloScenarioId scenario = view.create_hello_scenario({.library = library, .name = "func"}).value();
+    const le::HelloClockId clock = view.create_hello_clock({.scenario = scenario, .name = "CLK"}).value();
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:lib1/func/CLK"), clock);
+    const std::string numeric = "hello_clock:" + std::to_string((static_cast<int64_t>(clock.generation) << 32) | clock.index);
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>(numeric), clock);
+    EXPECT_FALSE(view.resolve_token<le::HelloClockId>("hello_clock:CLK").has_value()) << "no current scenario";
+    ASSERT_TRUE(view.set_current_hello_scenario(scenario));
+    EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:CLK"), clock);
+}
+
 TEST(HelloExt, NotesRoundTripThroughANativeFile)
 {
     const std::filesystem::path path = scratch_path("notes_test.led");

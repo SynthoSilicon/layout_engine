@@ -568,7 +568,18 @@ def extend(schema):
   `create_<type>` refuses a sibling with the same name, and
   `get_<type>s -of <parent> NAME` finds it. Under a `Layout`, `Abstract`
   or `Schematic` the Tcl id is `my_ext_marker:NAME`, resolved in the
-  current one; under any other parent it stays numeric.
+  current one. Under any other parent with a name-based id it is
+  `my_ext_clock:PARENT/NAME`, PARENT being the parent's own id without
+  its prefix, so it nests (`my_ext_clock:LIB/SCENARIO/CLK`); under a
+  numerically named parent it stays numeric. A numeric token
+  (`my_ext_clock:<N>`) always resolves too.
+- **A current object:** `has_current_access=True` on a class of yours
+  generates `current_<type> ?id?` in Tcl and `current_<type>()`/
+  `set_current_<type>(id)` on the views, makes `get_<child>s` without
+  `-of` default to the current one's children, and lets a child's
+  `my_ext_clock:NAME` resolve within it (`PARENT/NAME` still works; ids
+  are always returned in full). The current object isn't saved with the
+  session.
 - **Classes you don't own are read-only.** You can't add, change or
   remove fields of core classes or another extension's classes. Keep
   per-object data in a class of your own with `parent=` on theirs. The
@@ -1209,3 +1220,8 @@ The first version.
 - A dependency's C++ (added in 0.3, without a version bump: it can't break
   an extension): `le_add_extension()` links each `[dependencies]`
   extension's core library and its `CORE_INCLUDE` directories.
+- Parent-scoped names (added in 0.3, without a version bump: it can't break
+  an extension): a `unique_per_parent` name under a named parent other than
+  `Layout`/`Abstract`/`Schematic` gets a `type:PARENT/NAME` Tcl id instead
+  of a numeric one (numeric tokens still resolve), and an extension class
+  may set `has_current_access=True`.

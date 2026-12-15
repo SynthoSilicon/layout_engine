@@ -568,10 +568,37 @@ class Klass:
         parents = self.get_parent_fields()
         return parents[0] if len(parents) == 1 and parents[0].type in TCL_NAME_SCOPES else None
 
+    def tcl_id_parent_field(self) -> Optional["Field"]:
+        """
+        The parent field that names this class's friendly id as
+        `type:PARENT/NAME`: set when the id field is unique_per_parent
+        under one parent that isn't a TCL_NAME_SCOPES class but has a
+        name-based friendly id itself (PARENT is that id's text, so it
+        nests). When the parent class has_current_access, `type:NAME`
+        also resolves within the current parent. None otherwise.
+        """
+        if self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None or self.tcl_id_scope_field() is not None:
+            return None
+        f = self.tcl_friendly_id_field()
+        if f is None or not f.unique_per_parent:
+            return None
+        parents = self.get_parent_fields()
+        if len(parents) != 1 or parents[0].owner:
+            return None
+        parent = parents[0]._type_klass
+        if parent is None or parent is self or not parent.is_tcl_readable() or not parent.tcl_id_is_name():
+            return None
+        return parents[0]
+
     def tcl_id_is_name(self) -> bool:
         """Whether this class's friendly id is a name ("library:lib1")
         rather than a packed numeric id ("shape:4294967296")."""
-        return self.tcl_id_hand_written or self.tcl_indexed_id_field() is not None or self.tcl_id_scope_field() is not None
+        return (
+            self.tcl_id_hand_written
+            or self.tcl_indexed_id_field() is not None
+            or self.tcl_id_scope_field() is not None
+            or self.tcl_id_parent_field() is not None
+        )
 
     def tcl_child_list_fields(self) -> List["Field"]:
         """

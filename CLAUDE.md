@@ -469,6 +469,11 @@ readable class's id, in schema order (`object_dispatch.inc`'s
   Layout, Schematic, GUI, Settings, General); hand-written commands get
   theirs from `::command_categories` in `le_tcl_procs.tcl`. `le_tcl_help`
   fails on a core command without one.
+- Object tokens: a `unique_per_parent` name is `type:NAME` in the current
+  Abstract/Layout/Schematic (`tcl_id_scope_field`), else `type:PARENT/NAME`
+  under any parent with a named token (`tcl_id_parent_field`; also `NAME`
+  within a `has_current_access` parent's current one, whose id the token
+  `Lookup` carries via `token_lookup_fields.inc`), else numeric.
 - `Klass.has_current_access` (`Technology`/`Abstract`/`Schematic`) adds a
   `current_X ?id?` command; every other `get_<type>`'s default scope (no
   `-of`) derives from these (`codegen/codegen/tcl_scope.py`). Opening a

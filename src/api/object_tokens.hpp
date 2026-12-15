@@ -4,8 +4,9 @@
 // One implementation for the Tcl shim and ReadView/WriteView::resolve_token.
 // A named class's token is its name, looked up globally or within the
 // current Abstract/Layout/Schematic (a Schematic's objects also by Instance
-// path from the current one); every other class's is its packed index and
-// generation.
+// path from the current one), or as PARENT/NAME under any other named
+// parent (also NAME alone within a current parent); every other class's
+// is its packed index and generation.
 
 #include "../database/database.hpp"
 #include "generated/api/edit_types.hpp"
@@ -27,13 +28,16 @@ namespace le::tokens
         AbstractId abstract;
         LayoutId layout;
         SchematicId schematic;
+#include "generated/api/token_lookup_fields.inc"
     };
 
     /// @brief The Lookup of a ReadView or WriteView.
     template <typename View>
     Lookup lookup(const View &view)
     {
-        return Lookup{view.root(), view.current_abstract(), view.current_layout(), view.current_schematic()};
+        Lookup lk{view.root(), view.current_abstract(), view.current_layout(), view.current_schematic()};
+        lk.set_current_from_view(view);
+        return lk;
     }
 
     /// @brief An id packed into one integer: generation high, index low.
