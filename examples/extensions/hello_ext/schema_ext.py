@@ -108,6 +108,64 @@ def extend(schema):
             ],
         )
     )
+    # Session-managed results (persistent=False: never saved, so no
+    # VERSION bump; undoable=False: never in undo history). A run is
+    # created by hand but not edited; a result's slack is read-only in Tcl,
+    # and hello_ext checks results as they're made, changed and deleted.
+    schema.classes.append(
+        Klass(
+            name="HelloRun",
+            description="An analysis run, from the hello_ext example extension",
+            persistent=False,
+            undoable=False,
+            tcl_update=False,
+            fields=[
+                Field(
+                    name="name",
+                    description="The run's name",
+                    type="str",
+                    example="run1",
+                    index=True,
+                ),
+                Field(
+                    name="results",
+                    description="The run's results",
+                    type="HelloResult",
+                    is_list=True,
+                    is_child=True,
+                ),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloResult",
+            description="One result of an analysis run, from the hello_ext example extension",
+            persistent=False,
+            undoable=False,
+            fields=[
+                Field(
+                    name="run",
+                    description="The run the result belongs to",
+                    type="HelloRun",
+                    parent="results",
+                ),
+                Field(
+                    name="slack",
+                    description="The result's slack",
+                    type="double",
+                    example=0.25,
+                    read_only=True,
+                ),
+                Field(
+                    name="note",
+                    description="A note on the result",
+                    type="str",
+                    example="met",
+                ),
+            ],
+        )
+    )
     schema.classes.append(
         Klass(
             name="HelloNetNote",

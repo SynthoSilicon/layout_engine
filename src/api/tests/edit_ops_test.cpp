@@ -297,3 +297,41 @@ TEST(RootBatch, ARestoreThatWouldClashChangesNothing)
     EXPECT_EQ(d.root.get_layout_routes(d.layout), std::vector<RouteId>{taken});
     EXPECT_FALSE(d.root.get_route(all[0]));
 }
+
+// create_<type>_batch is all or nothing: a refused item leaves none of the
+// batch behind and logs nothing.
+TEST_F(TwoLayouts, ABatchCreateWithARefusedItemCreatesNothing)
+{
+    const size_t placements = root.get_layout_placements(l1).size();
+    const uint64_t log_end = root.change_log().end_sequence();
+    std::vector<PlacementData> items{
+        PlacementData{.layout = l1, .name = "a", .reference_design = cell},
+        PlacementData{.layout = l1, .name = "b", .reference_design = cell},
+        PlacementData{.layout = l1, .name = "a", .reference_design = cell}, // a sibling's name
+    };
+    handle.command_history.begin("batch");
+    const auto ids = edit::create_placement_batch(handle, std::move(items));
+    handle.command_history.end(ids.has_value());
+    ASSERT_FALSE(ids.has_value());
+    EXPECT_NE(ids.error().find("item 2"), std::string::npos) << ids.error();
+    EXPECT_EQ(root.get_layout_placements(l1).size(), placements);
+    EXPECT_EQ(root.change_log().end_sequence(), log_end);
+}
+
+// A batch is one undo step, and redo puts every object back at its id.
+TEST_F(TwoLayouts, ABatchCreateIsOneUndoStep)
+{
+    std::vector<PlacementData> items;
+    for (int i = 0; i < 100; ++i)
+        items.push_back(PlacementData{.layout = l1, .name = "b" + std::to_string(i), .reference_design = cell});
+    handle.command_history.begin("batch");
+    const auto ids = edit::create_placement_batch(handle, std::move(items));
+    handle.command_history.end(ids.has_value());
+    ASSERT_TRUE(ids.has_value()) << ids.error();
+    EXPECT_EQ(root.get_layout_placements(l1).size(), 101u);
+    ASSERT_TRUE(handle.command_history.undo().replayed);
+    EXPECT_EQ(root.get_layout_placements(l1).size(), 1u);
+    ASSERT_TRUE(handle.command_history.redo().replayed);
+    EXPECT_EQ(root.get_layout_placements(l1).size(), 101u);
+    EXPECT_EQ(root.get_placement(ids->back())->name, "b99");
+}

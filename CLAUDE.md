@@ -423,6 +423,15 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   Tcl keeps a flag per owner. An extension
   class owning Shapes (`owner=True` on its child list) gets a synthesized
   owner option, which just adds a kind.
+- `Klass.undoable=False` keeps a class's edits out of undo history
+  (validated and logged, never recorded; `UndoableParentsRule`);
+  `tcl_create`/`tcl_update`/`tcl_delete=False` drop a generated Tcl command;
+  `Field.read_only` drops its `update_<type>` flag; `Klass.delete_check`
+  joins create/update_check, and an extension's class also runs checks
+  registered at run time (`api/edit_checks.hpp`,
+  `Registry::add_create_check`...). Every class gets
+  `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
+  one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
 - `Klass.persistent=False` keeps a class (and the embedded structs/enums
   only it uses, marked the same) out of the native format and the schema
   fingerprint, so changing it needs no version bump or migration; a

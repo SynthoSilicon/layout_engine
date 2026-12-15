@@ -1351,6 +1351,11 @@ namespace le
                                              {
                 if (dirty.everything)
                     return;
+                if (entry.op == ChangeOp::BULK) // many objects, unlisted
+                {
+                    dirty.everything = true;
+                    return;
+                }
                 switch (entry.klass)
                 {
                 case ChangeKlass::Shape:

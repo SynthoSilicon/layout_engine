@@ -580,6 +580,36 @@ def extend(schema):
   `my_ext_clock:NAME` resolve within it (`PARENT/NAME` still works; ids
   are always returned in full). The current object isn't saved with the
   session.
+- **Session-managed classes:** `undoable=False` on a class keeps its
+  creates, updates and deletes out of undo history: they're validated and
+  reported to mutation listeners as usual, but `undo` skips them (it
+  undoes the step before) and a failed step's rollback leaves them. Use it
+  for data you import or compute (libraries, results) instead of
+  `unrecorded_root()`, which skips validation and listeners too. Its
+  parents and children must be `undoable=False` as well. With
+  `persistent=False` too, it never reaches a `.led` file: a design saved
+  with only such objects opens in a build without your extension.
+- **Edit control:** `tcl_create=False`, `tcl_update=False` or
+  `tcl_delete=False` leaves out that generated Tcl command (the C++
+  `WriteView` op stays); `read_only=True` on a field leaves out its
+  `update_<type>` flag (C++'s `<Type>Changes` keeps it).
+- **Checks:** register your own rules for your classes in your register
+  function; each runs before the edit changes anything, from C++ or Tcl,
+  and a message refuses it:
+  ```cpp
+  registry.add_create_check<le::MyExtClockData>([](const le::Root &, const le::MyExtClockData &data) -> std::optional<std::string>
+      { return data.period > 0 ? std::nullopt : std::optional<std::string>("a clock's period must be positive"); });
+  registry.add_update_check<le::MyExtClockData, le::MyExtClockChanges>(check_update); // (root, before, changes)
+  registry.add_delete_check<le::MyExtClockId>(check_delete);                          // (root, id)
+  ```
+  A delete check runs for each object asked for, not for those a cascade
+  deletes with it.
+- **Batch create:** `view.create_<type>_batch(std::vector<<Type>Data>)`
+  creates every item as one all-or-nothing edit, checked like
+  `create_<type>`, returning their ids. It logs one change-log entry
+  (`ChangeOp::BULK`, naming the class but no object) instead of one per
+  object, and an undoable class records it as one undo step: use it for
+  thousands of objects or more.
 - **Classes you don't own are read-only.** You can't add, change or
   remove fields of core classes or another extension's classes. Keep
   per-object data in a class of your own with `parent=` on theirs. The
@@ -1225,3 +1255,9 @@ The first version.
   `Layout`/`Abstract`/`Schematic` gets a `type:PARENT/NAME` Tcl id instead
   of a numeric one (numeric tokens still resolve), and an extension class
   may set `has_current_access=True`.
+- Session-managed classes and edit control (added in 0.3, without a
+  version bump: it can't break an extension): `Klass(undoable=False)`,
+  `tcl_create`/`tcl_update`/`tcl_delete`, `Field(read_only=True)`,
+  `Registry::add_create_check`/`add_update_check`/`add_delete_check`,
+  `WriteView::create_<type>_batch` and `ChangeOp::BULK` in
+  `MutationEvent::changes`.

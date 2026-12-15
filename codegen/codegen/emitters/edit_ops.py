@@ -71,6 +71,10 @@ def create_op_body(klass) -> str:
     if klass.create_check:
         add(f"if (const std::optional<std::string> refused = {klass.create_check}(root, data))")
         add("    return std::unexpected(*refused);")
+    if klass.extension is not None:
+        add(f"for (const auto check : le::edit::create_checks<le::{klass.name}Data>())")
+        add("    if (const std::optional<std::string> refused = check(root, data))")
+        add("        return std::unexpected(*refused);")
 
     add()
     if unique_fields:
@@ -84,8 +88,9 @@ def create_op_body(klass) -> str:
             f"{field.name} ('{{}}') already exists\", {field.name}_for_error));"
         )
     add("root.bump_mutation_version();")
-    add("if (le::editing::Transaction *txn = handle.command_history.current())")
-    add("    txn->record_create(created);")
+    if klass.undoable:
+        add("if (le::editing::Transaction *txn = handle.command_history.current(); txn && record)")
+        add("    txn->record_create(created);")
     add("return created;")
     return "\n".join(lines)
 
@@ -148,6 +153,10 @@ def update_op_body(klass) -> str:
     if klass.update_check:
         add(f"if (const std::optional<std::string> refused = {klass.update_check}(root, before, changes))")
         add("    return std::unexpected(*refused);")
+    if klass.extension is not None:
+        add(f"for (const auto check : le::edit::update_checks<le::{klass.name}Data, le::{klass.name}Changes>())")
+        add("    if (const std::optional<std::string> refused = check(root, before, changes))")
+        add("        return std::unexpected(*refused);")
 
     call_args = ["id"]
     if single_parent is not None:
@@ -159,6 +168,9 @@ def update_op_body(klass) -> str:
     add(f"if (!root.update_{snake}({', '.join(call_args)}))")
     add('    return std::unexpected("internal error: the database rejected an update that passed its checks");')
     add("root.bump_mutation_version();")
+    if not klass.undoable:
+        add("return {};")
+        return "\n".join(lines)
     add("if (handle.command_history.is_recording())")
     add(f"    handle.command_history.current()->record_update<le::{klass.name}Id, le::{klass.name}Data>(")
     add(f"        id, before, *root.get_{snake}(id), &le::apply_{snake}_snapshot);")
@@ -214,15 +226,31 @@ def delete_body(klass, batch: bool) -> str:
     snake = klass.to_snake_case()
     root_fields = klass.tcl_child_list_fields()
 
+    def add_delete_checks(id_expr: str, prefix: str) -> None:
+        if klass.delete_check:
+            add(f"{prefix}if (const std::optional<std::string> refused = {klass.delete_check}(handle.root, {id_expr}))")
+            add(f"{prefix}    return std::unexpected(*refused);")
+        if klass.extension is not None:
+            add(f"{prefix}for (const auto check : le::edit::delete_checks<le::{klass.name}Id>())")
+            add(f"{prefix}    if (const std::optional<std::string> refused = check(handle.root, {id_expr}))")
+            add(f"{prefix}        return std::unexpected(*refused);")
+
     if batch:
         add(f"for (const le::{klass.name}Id {snake}_id : ids)")
+        add("{")
         add(f"    if (!handle.root.get_{snake}({snake}_id))")
         add('        return std::unexpected("unknown id");')
+        add_delete_checks(f"{snake}_id", "    ")
+        add("}")
     else:
         add(f"const le::{klass.name}Id {snake}_id = id;")
         add(f"if (!handle.root.get_{snake}({snake}_id))")
         add('    return std::unexpected("unknown id");')
-    add("le::editing::Transaction *txn = handle.command_history.current();")
+        add_delete_checks(f"{snake}_id", "")
+    if klass.undoable:
+        add("le::editing::Transaction *txn = handle.command_history.current();")
+    else:
+        add("le::editing::Transaction *txn = nullptr; // not undoable: never recorded")
 
     # `levels` ends up deepest-first: plan_edge() recurses into a
     # child's own children before appending that child's level.

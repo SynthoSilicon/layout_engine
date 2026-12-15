@@ -6,6 +6,7 @@
 // handle's exclusive lock.
 
 #include "database.hpp"
+#include "edit_checks.hpp"
 #include "generated/api/edit_types.hpp"
 #include "../database/wire_helpers.hpp"
 #include "../core/session_types.hpp"

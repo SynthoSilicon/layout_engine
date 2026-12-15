@@ -5,6 +5,7 @@
 // extension states the version it targets with a static_assert.
 
 #include "views.hpp"
+#include "edit_checks.hpp"
 #include "core/session_types.hpp"
 #include "database.hpp"
 #include "database/wire_helpers.hpp"
@@ -87,8 +88,10 @@ namespace le::ext
         /// edits than Root's change log holds: treat everything as changed.
         bool everything = false;
         /// @brief Every create, update and delete, in order (Root's change
-        /// log entries: the object, what happened, and its owner). Empty
-        /// when `everything`. Valid only during the call.
+        /// log entries: the object, what happened, and its owner); a
+        /// ChangeOp::BULK entry names only a class, many of whose objects
+        /// a batch created. Empty when `everything`. Valid only during the
+        /// call.
         std::span<const ChangeLogEntry> changes;
         /// @brief The changes are an undo or redo. Edits made in response
         /// to the original change are part of its undo step and replayed
@@ -135,6 +138,31 @@ namespace le::ext
         const std::vector<std::pair<std::string, void (*)(ExtensionContext &, const MutationEvent &)>> &mutation_listeners() const
         {
             return mutation_listeners_;
+        }
+
+        /// @brief Refuses a create of your class whose data is DataT when
+        /// `check` returns a message: run by create_<type> and
+        /// create_<type>_batch (and so by Tcl) after their own checks,
+        /// before anything changes, with the Root as it is. Only for the
+        /// extension's own classes.
+        template <class DataT>
+        void add_create_check(le::edit::CreateCheck<DataT> check)
+        {
+            le::edit::create_checks<DataT>().push_back(check);
+        }
+        /// @brief The same for update_<type>: `check` sees the object
+        /// before the change and the change.
+        template <class DataT, class ChangesT>
+        void add_update_check(le::edit::UpdateCheck<DataT, ChangesT> check)
+        {
+            le::edit::update_checks<DataT, ChangesT>().push_back(check);
+        }
+        /// @brief The same for delete_<type> and delete_<type>_batch, per
+        /// object asked for (not for those a cascade deletes with it).
+        template <class IdT>
+        void add_delete_check(le::edit::DeleteCheck<IdT> check)
+        {
+            le::edit::delete_checks<IdT>().push_back(check);
         }
 
         /// @brief Adds a design-view mode for the extension being registered.

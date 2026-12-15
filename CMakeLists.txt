@@ -1557,6 +1557,12 @@ target_compile_definitions(selection_profile PRIVATE
 add_executable(spatial_index_benchmark src/pipelines/benchmarks/spatial_index_benchmark.cpp)
 target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
 
+# --- create_benchmark: dev-only benchmark - creating many objects of one
+# class one by one and through create_<type>_batch. ---
+add_executable(create_benchmark src/api/benchmarks/create_benchmark.cpp)
+target_link_libraries(create_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
+target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
+
 # --- delete_benchmark: dev-only benchmark - deleting many children of one
 # parent through the generated edit ops, and a delete_layout cascade.
 # Not run by ctest or the coverage target.
