@@ -15,7 +15,7 @@
 #   for extensions' TESTS.
 # - include/: src/'s headers and SWIG files, the generated headers, and the
 #   third-party headers extension code may include (nlohmann json, Blend2D,
-#   Dear ImGui, GoogleTest), with the include directories a build tree uses.
+#   oneTBB, Dear ImGui, GoogleTest), with the include directories a build tree uses.
 # - share/layout_engine/: cmake/le_extension_manifests.cmake,
 #   cmake/le_extensions.cmake, codegen's extension_manifest.py and
 #   scripts/generate_icons.py (GUI_ICONS), which LayoutEngineConfig.cmake
@@ -194,6 +194,19 @@ foreach(dir IN LISTS le_sdk_blend2d_includes)
             FILES_MATCHING PATTERN "*.h")
     endif()
 endforeach()
+# oneTBB's headers, the ones the bundled libtbb.so was built with (le::tbb).
+get_target_property(le_sdk_tbb_includes TBB::tbb INTERFACE_INCLUDE_DIRECTORIES)
+set(le_sdk_tbb_header_dir "")
+foreach(dir IN LISTS le_sdk_tbb_includes)
+    string(REGEX REPLACE "^\\$<BUILD_INTERFACE:(.+)>$" "\\1" dir "${dir}")
+    if(NOT le_sdk_tbb_header_dir AND EXISTS "${dir}/oneapi/tbb.h")
+        set(le_sdk_tbb_header_dir "${dir}")
+    endif()
+endforeach()
+if(NOT le_sdk_tbb_header_dir)
+    message(FATAL_ERROR "the SDK needs oneTBB's headers, but TBB::tbb's include directories (${le_sdk_tbb_includes}) have no oneapi/tbb.h")
+endif()
+install(DIRECTORY ${le_sdk_tbb_header_dir}/oneapi ${le_sdk_tbb_header_dir}/tbb DESTINATION include/third_party/tbb COMPONENT sdk)
 install(DIRECTORY ${imgui_SOURCE_DIR}/ DESTINATION include/third_party/imgui COMPONENT sdk
     FILES_MATCHING PATTERN "*.h" PATTERN "examples" EXCLUDE PATTERN "misc" EXCLUDE PATTERN "docs" EXCLUDE)
 install(DIRECTORY ${googletest_SOURCE_DIR}/googletest/include/ DESTINATION include/third_party/gtest COMPONENT sdk)

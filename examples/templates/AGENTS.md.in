@@ -143,6 +143,10 @@ with the `static_assert` above, and registers overlays, settings and
 mutation listeners. Third-party libraries go in `LINK`. Public headers go under
 `include/xyz_ext/`.
 
+**Parallelism.** Use oneTBB (`#include <oneapi/tbb/parallel_for.h>`)
+through `LINK le::tbb`, not your own threads: it is the TBB Layout Engine
+runs on, so `set_max_concurrency` caps your loops too.
+
 **Database classes.** `schema_ext.py` (`schema = "schema_ext.py"` in
 `[contents]`) defines `VERSION = "0.1.0"` and `extend(schema)`, appending
 `codegen.schema.Klass`es with `Field`s. Every field `create_<type>` takes
@@ -254,7 +258,13 @@ Reports panel and CSV, session only) for a check's results.
 `ext/xyz_ext/` in a bundle, at the same relative paths.
 
 **Dependencies.** Another extension goes in `[dependencies]` with a
-version constraint; it loads first and must be in the same project.
+version constraint; it loads first and must be in the same project. Its
+core library is linked into yours for you (no `LINK`): include its public
+headers (`#include <dep_ext/...>`, from its `CORE_INCLUDE`) and call its
+C++ API. Reach its per-session state with `ctx.other("dep_ext")` (an
+`std::expected` context on the same session: `->with_data<T>(...)`),
+preferably through that API; its thread rules for that state still apply.
+Two extensions can't depend on each other.
 
 ### Tests
 

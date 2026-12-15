@@ -121,6 +121,14 @@ namespace le::ext
 
     ExtensionContext::ExtensionContext(LeHandle *handle, std::string_view extension_name) : handle_(handle), extension_name_(extension_name) {}
 
+    std::expected<ExtensionContext, std::string> ExtensionContext::other(std::string_view extension) const
+    {
+        const auto &extensions = registry().extensions();
+        if (std::ranges::none_of(extensions, [&](const ExtensionInfo &info) { return info.name == extension; }))
+            return std::unexpected("no extension called '" + std::string(extension) + "' is built into Layout Engine");
+        return ExtensionContext(handle_, extension);
+    }
+
 #include "generated/api/extension_current_defs.inc"
 
     void *ExtensionContext::data_slot(const char *type_name, std::shared_ptr<void> (*make)())

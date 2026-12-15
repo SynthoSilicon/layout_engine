@@ -455,6 +455,13 @@ namespace le::ext
     {
     }
 
+    std::expected<ExtGuiContext, std::string> ExtGuiContext::other(std::string_view extension) const
+    {
+        if (auto context = extension_.other(extension); !context)
+            return std::unexpected(std::move(context.error()));
+        return ExtGuiContext(provider_, handle_, extension);
+    }
+
     bool ExtGuiContext::is_busy() const
     {
         return provider_.state().is_rendering || provider_.state().is_command_running;
