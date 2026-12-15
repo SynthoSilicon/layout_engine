@@ -241,3 +241,15 @@ TEST(FilterExpression, ALexerErrorAfterAValidTermFailsTheWholeExpression)
 
     EXPECT_TRUE(parse_filter_expression("(.name == M1) && .type == ROUTING").has_value());
 }
+
+// A physical quantity (an SI double tagged with its unit) compares in the
+// user units -filter is given.
+TEST(FilterUnits, ComparesAPhysicalQuantityInUserUnits)
+{
+    const PropertyValue delay = PropertyValue::make_double("delay", 1.5e-9, PropertyValue::Unit::TIME);
+    EXPECT_TRUE(filter_detail::compare_property_value(delay, FilterOp::Lt, "2", FilterUnits{}));
+    UserUnits ps;
+    ps.time = 1e-12;
+    EXPECT_FALSE(filter_detail::compare_property_value(delay, FilterOp::Lt, "2", FilterUnits(0.0, ps)));
+    EXPECT_TRUE(filter_detail::compare_property_value(delay, FilterOp::Eq, "1500", FilterUnits(1000.0, ps)));
+}

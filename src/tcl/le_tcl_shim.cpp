@@ -1541,3 +1541,32 @@ void set_max_concurrency_command(int max_concurrency)
 {
     write_view().set_max_concurrency(max_concurrency);
 }
+
+// "time ns capacitance pF ...": each physical quantity and its user unit.
+const char *get_user_units_command()
+{
+    const le::UserUnits units = read_view().user_units();
+    std::string text;
+    for (const le::UserUnitQuantity &quantity : le::kUserUnitQuantities)
+    {
+        if (!text.empty())
+            text += ' ';
+        text += std::string(quantity.name) + " {" + le::format_user_unit(quantity, *units.scale(quantity.unit)) + "}";
+    }
+    return return_string(std::move(text));
+}
+
+int set_user_unit_command(const char *quantity_name, const char *unit)
+{
+    const le::UserUnitQuantity *quantity = le::find_user_unit_quantity(quantity_name ? quantity_name : "");
+    if (!quantity)
+        return fail(std::string("unknown quantity \"") + (quantity_name ? quantity_name : "") + "\"");
+    const std::expected<double, std::string> scale = le::parse_user_unit(*quantity, unit ? unit : "");
+    if (!scale)
+        return fail(scale.error());
+    le::WriteView view = write_view();
+    le::UserUnits units = view.user_units();
+    *units.scale(quantity->unit) = *scale;
+    view.set_user_units(units);
+    return 0;
+}

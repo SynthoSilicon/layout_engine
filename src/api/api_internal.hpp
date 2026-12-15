@@ -37,6 +37,11 @@ namespace le::api_detail
 
     /// @brief database_units_microns, or 1.0 without a usable Technology.
     double display_dbu_per_um(const le::Root &root);
+    /// @brief The scales -filter compares in: microns and the handle's user units.
+    le::FilterUnits filter_units(const LeHandle &handle);
+    /// @brief `value` as shown: a physical quantity in the handle's user
+    /// units, untagged; anything else unchanged.
+    le::PropertyValue in_user_units(const LeHandle &handle, le::PropertyValue value);
 
     /// @brief An undo's or redo's result: whether it replayed anything, or
     /// (logged) how many of its steps couldn't be applied.

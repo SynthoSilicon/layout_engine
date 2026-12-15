@@ -352,6 +352,8 @@ const char *generated_procs_default_path_command();
 
 int get_max_concurrency_command();
 void set_max_concurrency_command(int max_concurrency);
+const char *get_user_units_command();
+int set_user_unit_command(const char *quantity_name, const char *unit);
 
 // The generated commands for every readable class (never edit the
 // generated header; rebuild).

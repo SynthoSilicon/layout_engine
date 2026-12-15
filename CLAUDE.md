@@ -427,6 +427,13 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   Tcl keeps a flag per owner. An extension
   class owning Shapes (`owner=True` on its child list) gets a synthesized
   owner option, which just adds a kind.
+- Physical quantity types (`time`, `capacitance`, `resistance`,
+  `voltage`, `current`, `power`, `frequency`; `UNIT_TYPES`) are SI
+  doubles tagged `PropertyValue::Unit::TIME`...; the Tcl shim converts
+  from, and `object_properties`/`-filter` (`FilterUnits`) to, the
+  session's `UserUnits` (`LeHandle::user_units`, `api/user_units.hpp`,
+  Tcl `set_user_units`/`report_units`). Single values on pooled classes
+  only (`UnitFieldsRule`).
 - `Klass.undoable=False` keeps a class's edits out of undo history
   (validated and logged, never recorded; `UndoableParentsRule`);
   `tcl_create`/`tcl_update`/`tcl_delete=False` drop a generated Tcl command;

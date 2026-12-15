@@ -4,7 +4,7 @@ microns, flat coordinate lists) turned into a <Klass>Data or
 <Klass>Changes for the WriteView edit."""
 
 from typing import List
-from codegen.schema import SMALL_UINT_MAX
+from codegen.schema import SMALL_UINT_MAX, UNIT_TYPES
 
 
 def _fail(message: str, args: str = "") -> List[str]:
@@ -114,6 +114,10 @@ def create_native_body(klass) -> str:
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
 
+    if any(f.type in UNIT_TYPES for f in create_fields):
+        add()
+        add("const le::UserUnits user_units = view.user_units();")
+
     list_compound_fields = [f for f in create_fields if f.list_compound_kind() is not None]
     for f in list_compound_fields:
         add()
@@ -219,6 +223,10 @@ def update_native_body(klass) -> str:
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
+
+    if any(f.type in UNIT_TYPES for f in create_fields):
+        add()
+        add("const le::UserUnits user_units = view.user_units();")
 
     list_compound_fields = [f for f in create_fields if f.list_compound_kind() is not None]
     for f in list_compound_fields:

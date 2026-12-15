@@ -350,6 +350,27 @@ const le::ext::RectUm box = units->to_um(view.shape_bbox({shape}).value());
 `Units` has `to_dbu` for a length, `PointUm` and `RectUm`, and `to_um` for a
 length, `Point`, `Rect` and a `Polygon`'s points.
 
+### Physical quantities and user units
+
+A field of type `time`, `capacitance`, `resistance`, `voltage`, `current`,
+`power` or `frequency` is a `double` in SI units (seconds, farads, ohms,
+volts, amperes, watts, hertz) in C++. Tcl, `-filter`, `get_properties`,
+`report_properties` and the Properties panel use the session's user units
+instead: by default ns, pF, kohm, V, mA, mW and MHz. Setting a `time`
+field to `1.5` from Tcl stores `1.5e-9`, and `-filter {.delay < 2}` means
+2 ns. Changing the units changes only what's shown and parsed:
+
+```cpp
+le::UserUnits units = view.user_units(); // SI per user unit: units.time == 1e-9
+units.time = 1e-12;                       // ps
+view.set_user_units(units);               // a WriteView; false (no change) for a scale <= 0
+```
+
+In Tcl: `set_user_units -time ps -capacitance fF`, `get_user_units` and
+`report_units`. The units belong to the session and aren't saved. Such a
+field must be a single value on a pooled class (not a list, not in an
+embedded struct). Its `example` is in SI.
+
 `WriteView::build_shape(owner)` builds one Shape from geometry in microns
 and creates it undoably, like `create_shape`:
 
@@ -1281,6 +1302,11 @@ The first version.
 - Computed properties (added in 0.3, without a version bump: it can't
   break an extension): `Registry::add_property<IdT>(PropertyInfo, getter)`,
   `ComputedValue`, and `ExtensionInfo::prefix`.
+- Physical quantity field types and user units (added in 0.3, without a
+  version bump: it can't break an extension): field types `time`,
+  `capacitance`, `resistance`, `voltage`, `current`, `power`, `frequency`;
+  `UserUnits`, `ReadView::user_units`, `WriteView::user_units`/
+  `set_user_units`, `PropertyValue::Unit::TIME`... and `<user_units.hpp>`.
 - Shared numeric arrays (added in 0.3, without a version bump: it can't
   break an extension): `Field(shared_array=True)` and `le::SharedArray<T>`;
   `report_properties` shortens lists of more than ten numbers.

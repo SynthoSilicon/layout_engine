@@ -1740,6 +1740,9 @@ struct LeHandle
         bool confirm_overwrite = true;
         // The GUI color theme, an index into le::kThemes (a setting).
         size_t theme = 0;
+        // The units physical quantities (time, capacitance, ...) cross Tcl,
+        // -filter and the Properties panel in; stored values stay SI.
+        le::UserUnits user_units;
         // Grid spacing (um) from a settings file read before any
         // Technology existed to convert it to dbu - applied by api.cpp once
         // one does.
