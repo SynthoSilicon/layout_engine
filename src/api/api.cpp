@@ -44,6 +44,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -263,6 +264,38 @@ namespace
                 tokens.push_back(std::move(token));
         }
         return le::PropertyValue::make_string(path.back(), le::to_tcl_list(tokens, [](const std::string &token) { return token; }));
+    }
+
+    // A plain reference field's value as a property table shows it: the
+    // token, as `format` names it in `lk`'s occurrence, or empty when unset
+    // or gone. An occurrence reference names its object in the occurrence
+    // it stores; a list is a Tcl list of its elements' tokens, without
+    // the ones that are gone.
+    template <typename IdT, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const IdT &id, Exists &&exists, Format &&format)
+    {
+        return exists(id) ? format(lk, id) : std::string();
+    }
+
+    template <typename IdT, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const le::OccurrenceOf<IdT> &ref, Exists &&exists, Format &&format)
+    {
+        if (!exists(ref.id) || !le::hierarchy::occurrence_is_valid(lk.root, ref.occurrence))
+            return {};
+        le::Occurrence outer = std::exchange(lk.occurrence, ref.occurrence);
+        std::string token = format(lk, ref.id);
+        lk.occurrence = std::move(outer);
+        return token;
+    }
+
+    template <typename T, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const std::vector<T> &list, Exists &&exists, Format &&format)
+    {
+        std::vector<std::string> tokens;
+        for (const T &item : list)
+            if (std::string token = reference_tokens(lk, item, exists, format); !token.empty())
+                tokens.push_back(std::move(token));
+        return le::to_tcl_list(tokens, [](const std::string &token) { return token; });
     }
 
     // build_<type>_properties for every readable class: its property

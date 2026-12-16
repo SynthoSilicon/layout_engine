@@ -1103,6 +1103,37 @@ the `-of` token's in a search under one (C++: the occurrence passed in
 `<Type>Query::occurrence`). Stored properties are the shared definition's
 in every occurrence.
 
+**References that keep their occurrence, and reference lists.** A
+reference field to a netlist class (Instance, Net, Port, Pin, NetBus,
+PortBus) with `occurrence=True` stores the occurrence its token named, an
+`le::OccurrenceOf<le::PinId>`; `is_list=True` on a reference field to any
+pooled class stores a `std::vector` of ids (or of occurrences, with both):
+
+```python
+Field(name="net", description="...", type="Net", occurrence=True, is_optional=True),
+Field(name="pins", description="...", type="Pin", is_list=True, occurrence=True),
+Field(name="notes", description="...", type="MyExtNote", is_list=True),
+```
+
+```cpp
+const auto pin = view.resolve_occurrence_token("pin:u_mid2/u_leaf/a").value();
+view.create_my_ext_probe({.library = lib, .pins = {{std::get<le::PinId>(pin.id), pin.occurrence}}});
+```
+
+In Tcl, `create_my_ext_probe -pins {pin:u_mid2/u_leaf/a pin:u_mid/u_leaf/a}`
+takes a list of tokens (every one must resolve), and `get_properties`
+reads each back in the occurrence it was set in (`pin:u_mid2/u_leaf/a`,
+however the current Schematic's paths would name it otherwise). A
+reference whose object, or an Instance of whose occurrence, is deleted
+reads as unset (dropped from a list). Such a field is a `-filter` and
+property path hop (`.pins.name`, `.net.name == n1`) and an `-of` axis:
+`get_my_ext_probes -of pin:u_mid2/u_leaf/a` finds the probes listing that
+pin in that placement (C++: `<Type>Query::of_<field>` and `occurrence`).
+An occurrence's path starts at the Schematic that was current when its
+token was resolved; from another current Schematic it reads as the
+object's shortest path. Both need a `persistent=False` class for now: the
+`.led` format can't store them yet.
+
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
 
@@ -1362,6 +1393,10 @@ The first version.
 - Shared numeric arrays (added in 0.3, without a version bump: it can't
   break an extension): `Field(shared_array=True)` and `le::SharedArray<T>`;
   `report_properties` shortens lists of more than ten numbers.
+- Occurrence references and reference lists (added in 0.3, without a
+  version bump: it can't break an extension): `Field(occurrence=True)`,
+  `is_list=True` on a reference field, `<Type>Query::of_<field>` for
+  each, on `persistent=False` classes.
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core

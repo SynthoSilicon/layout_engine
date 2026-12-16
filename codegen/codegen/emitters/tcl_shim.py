@@ -73,7 +73,7 @@ def create_native_body(klass) -> str:
     if reference_fields:
         add()
         for rf in reference_fields:
-            add(f"const le::{rf.type}Id {rf.name} = {rf.name}_id;")
+            add(f"const {rf.ref_value_type()} {rf.name} = {rf.name}_id;")
 
     if enum_fields:
         add()
