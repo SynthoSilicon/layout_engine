@@ -91,6 +91,14 @@ namespace le::edit
     /// follows check_report_table_create's rule.
     std::optional<std::string> check_report_table_update(const Root &root, const ReportTableData &before, const ReportTableChanges &changes);
 
+    /// @brief What's wrong with a NetParasitics network's shape
+    /// (docs/PARASITICS.md), or nullopt: paired arrays the same length,
+    /// every node index below node_count (the other net's, for
+    /// cc_other_node), locations and names one per node or none. Edits
+    /// don't enforce it, since each array updates alone; ParasiticsBuilder
+    /// (<le/parasitics.hpp>) and readers do.
+    std::optional<std::string> check_net_parasitics(const Root &root, const NetParasiticsData &data);
+
 #include "generated/api/edit_ops_decls.inc"
 
     /// @brief The Technology's dbu per micron (DATABASE MICRONS), if one

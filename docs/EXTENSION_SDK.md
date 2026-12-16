@@ -1202,6 +1202,9 @@ release without notice.
 - `<le/extension.hpp>`, `<le/extension_tcl.hpp>`, `<le/extension_gui.hpp>`,
   `<le/extension_icon.hpp>` and `<le/extension_overlay.hpp>` (with Blend2D,
   which overlays draw with), and the headers `GUI_ICONS` generates
+- `<le/parasitics.hpp>` (`le::ext::ParasiticsBuilder`) and
+  `le::edit::check_net_parasitics`, for the core parasitics classes
+  (`docs/PARASITICS.md`)
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1397,6 +1400,10 @@ The first version.
 - Shared numeric arrays (added in 0.3, without a version bump: it can't
   break an extension): `Field(shared_array=True)` and `le::SharedArray<T>`;
   `report_properties` shortens lists of more than ten numbers.
+- Parasitics (added in 0.3, without a version bump: it can't break an
+  extension): the core `RcCorner` and `NetParasitics` classes,
+  `<le/parasitics.hpp>`'s `ParasiticsBuilder` and
+  `le::edit::check_net_parasitics` (`docs/PARASITICS.md`).
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for
