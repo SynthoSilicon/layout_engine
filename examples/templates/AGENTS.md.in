@@ -263,7 +263,9 @@ same name adds its button in the mode column and `on_press`/`on_drag`/
 `on_release`/`on_cancel`/`on_hover` handlers, each given a `ModeEvent`
 (dbu and micron points, the press's start, `is_click`, modifiers). While
 it's current the core leaves the view's left button to you; edit through
-`run_tcl_command`, preview through an overlay over `with_data<T>()`.
+`run_tcl_command`, preview through an overlay over `with_data<T>()`, and
+land a Placement where core Move would with
+`read().snap_placement(id, wanted)`.
 Toolbar buttons and key bindings take `.mode = "xyz_..."` to appear only
 in it. Your own icons: `GUI_ICONS gui/icons.svg` in `le_extension.cmake`
 (`<symbol id="cad-name">` paths, like the core sheet) generates

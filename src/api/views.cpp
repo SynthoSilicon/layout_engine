@@ -340,6 +340,10 @@ namespace le
     bool ReadView::move_anchored() const { return edit::move_anchored(*handle_); }
     PlacementSnapMode ReadView::placement_snap_mode() const { return edit::placement_snap_mode(*handle_); }
     bool ReadView::placement_snap_mode_available(PlacementSnapMode mode) const { return edit::placement_snap_mode_available(*handle_, mode); }
+    std::optional<PlacementSnap> ReadView::snap_placement(PlacementId placement, Point wanted, std::optional<PlacementSnapMode> mode) const
+    {
+        return edit::snap_placement(*handle_, placement, wanted, mode);
+    }
     size_t ReadView::selected_locked_placement_count() const { return edit::selected_locked_placement_count(*handle_); }
     bool ReadView::selected_placements_all_fixed() const { return edit::selected_placements_all_fixed(*handle_); }
     uint32_t ReadView::placement_orientation_ops_enabled() const { return edit::placement_orientation_ops_enabled(*handle_); }

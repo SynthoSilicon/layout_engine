@@ -60,6 +60,14 @@ namespace le
     /// Region or rendered object selects itself.
     using SelectableObject = std::variant<ShapeId, WireId, RouteId, PhysicalPortId, RowId, PlacementId, RegionId, RenderedObject>;
 
+    /// @brief Where a Placement would land (ReadView::snap_placement):
+    /// its location (placed-bbox lower-left, dbu) and orientation.
+    struct PlacementSnap
+    {
+        Point location;
+        Orientation orientation = Orientation::N;
+    };
+
     /// @brief One ruler: a polyline of dbu points. At most one ruler is
     /// unfinished - the last - and Ruler-mode clicks append to it.
     struct Ruler

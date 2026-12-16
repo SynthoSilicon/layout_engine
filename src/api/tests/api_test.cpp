@@ -4651,6 +4651,39 @@ TEST_F(ApiFixture, PlacementRotateAndFlipAreGatedBySiteSymmetryOnlyUnderSiteSnap
     EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}"); // square cell - rotating about its center keeps the bbox
 }
 
+// snap_placement lands where core Move would, without moving anything:
+// SITE picks the row and its orientation, other modes only the location.
+TEST_F(ApiFixture, SnapPlacementLandsWhereMoveWould)
+{
+    const le::PlacementId placement_id = select_placement_between_two_rows(*this, fixture_path("testcell.lef"), 0, 0, /*sym_y=*/1);
+    ASSERT_EQ(read().placement_snap_mode(), le::PlacementSnapMode::SITE);
+
+    // 1000 dbu per micron; sites are 1 x 10 um, ROW1 (FS) starts at y = 10 um.
+    const auto snapped = read().snap_placement(placement_id, le::Point{.x = 5400, .y = 8700});
+    ASSERT_TRUE(snapped);
+    EXPECT_EQ(snapped->location, (le::Point{.x = 5000, .y = 10000}));
+    EXPECT_EQ(snapped->orientation, le::Orientation::FS);
+    EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}") << "nothing moved";
+
+    const auto free = read().snap_placement(placement_id, le::Point{.x = 5400, .y = 8700}, le::PlacementSnapMode::NONE);
+    ASSERT_TRUE(free);
+    EXPECT_EQ(free->location, (le::Point{.x = 5400, .y = 8700}));
+    EXPECT_EQ(free->orientation, le::Orientation::N);
+
+    // Core Move's own drag by (0, 9800) lands where snap_placement says.
+    const auto planned = read().snap_placement(placement_id, le::Point{.x = 2000, .y = 9800});
+    ASSERT_TRUE(planned);
+    write().arm_move();
+    click_at(*this, 15, 85); // anchor at dbu (3000,3000)
+    click_at(*this, 15, 36); // dbu (3000,12800)
+    EXPECT_EQ(planned->location, (le::Point{.x = 2000, .y = 10000}));
+    EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 10}");
+    EXPECT_EQ(planned->orientation, le::Orientation::FS);
+    EXPECT_EQ(placement_property(*this, placement_id, ".orientation"), "FS");
+
+    EXPECT_FALSE(read().snap_placement(le::PlacementId{}, le::Point{}));
+}
+
 TEST_F(ApiFixture, PlacementSiteSymmetryXYR90EnablesEveryOpUnderSiteSnapping)
 {
     select_placement_between_two_rows(*this, fixture_path("testcell.lef"), 1, 1, 1);
