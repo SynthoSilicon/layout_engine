@@ -749,6 +749,31 @@ def extend(schema):
   Tcl takes and returns a list (`report_properties` shortens one longer
   than ten numbers), and `.led` files store it like any list, so turning
   it on or off needs no `VERSION` bump.
+
+  When to use it: many objects hold the same values (a lookup table used
+  by every cell), code keeps the array after its view closes (an engine
+  reading without the lock), or the data is written once and read many
+  times. The gain comes from sharing, not length, and sharing isn't
+  automatic: build one array and pass that same value to each create.
+  ```cpp
+  const le::SharedArray<double> table{0.01, 0.05, 0.2};
+  for (const std::string &name : names)
+      view.create_my_ext_arc({.library = lib, .name = name, .delays = table}); // one copy in memory
+  ```
+  Each `std::vector` or Tcl list passed in makes its own array, even with
+  equal values. Measured with 1M objects holding 32 doubles each:
+
+  | | heap bytes per object | time to build or copy |
+  | --- | ---: | ---: |
+  | `std::vector`, each object its own array | 280 | 150 ms |
+  | `SharedArray`, each object its own array | 272 | 157 ms |
+  | `std::vector`, copies of 1000 tables | 280 | 133 ms |
+  | `SharedArray`, copies of 1000 tables | 8 | 6.8 ms |
+
+  Unshared, it saves about 8 bytes per object, at any length, and builds
+  about 5% slower. Every update stores a whole new array (there is no
+  `push_back` or element assignment), and every copy changes an atomic
+  count, so keep a plain list for data edited element by element.
 - **Session-only classes:** `Klass(..., persistent=False)` keeps a class
   out of `.led` files: `write_db` doesn't save its objects, and it isn't
   part of your schema's history, so adding or changing it needs no

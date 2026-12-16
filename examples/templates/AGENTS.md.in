@@ -178,7 +178,16 @@ update flag, `registry.add_create_check<Data>`/`add_update_check`/
 `shared_array=True` on a list of float/double/unsigned int/dbu stores an
 immutable, reference-counted `le::SharedArray<T>`: copies share it, a copy
 kept after the view closes is safe to read without the lock and never
-changes (an update stores a new array). After adding,
+changes (an update stores a new array). Use it when many objects hold the
+same values (a lookup table used by every cell), when code keeps the array
+after its view closes, or for write-once, read-many data. Sharing, not
+length, gives the gain: it isn't automatic, so build one
+`le::SharedArray<T>` and pass that same value to every `create_<type>`
+(each `std::vector` or Tcl list makes its own copy). Each object holding
+its own array saves only ~8 bytes over a plain list and builds ~5% slower;
+1M objects sharing 1000 tables of 32 doubles take 8 bytes each instead of
+280 and copy 20x faster. Changing one element copies the whole array, so
+keep plain lists for data edited element by element. After adding,
 changing or removing a persistent class or field:
 - before the version's snapshot is committed or released: delete
   `schema_history/<VERSION>.json` and rebuild to re-record it;

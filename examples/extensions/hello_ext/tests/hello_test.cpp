@@ -391,6 +391,23 @@ TEST(HelloExt, ATableHeldAfterAnUpdateIsUnchanged)
     EXPECT_EQ(session.read().root().get_hello_table(table)->values, (std::vector<double>{0.5, 1.5, 2.5}));
 }
 
+// One SharedArray passed to several creates is stored once; equal values
+// from separate vectors are not shared.
+TEST(HelloExt, TablesCreatedFromOneArrayShareIt)
+{
+    le::Session session;
+    le::ext::WriteView view = session.write();
+    const le::LibraryId library = view.create_library({.name = "lib"}).value();
+    const le::SharedArray<double> values{0.01, 0.05, 0.2};
+    const le::HelloTableId a = view.create_hello_table({.library = library, .name = "a", .values = values}).value();
+    const le::HelloTableId b = view.create_hello_table({.library = library, .name = "b", .values = values}).value();
+    const le::HelloTableId c = view.create_hello_table({.library = library, .name = "c", .values = std::vector<double>{0.01, 0.05, 0.2}}).value();
+    EXPECT_TRUE(view.root().get_hello_table(a)->values.shares(values));
+    EXPECT_TRUE(view.root().get_hello_table(b)->values.shares(values));
+    EXPECT_FALSE(view.root().get_hello_table(c)->values.shares(values));
+    EXPECT_EQ(view.root().get_hello_table(c)->values, values);
+}
+
 TEST(HelloExt, NotesRoundTripThroughANativeFile)
 {
     const std::filesystem::path path = scratch_path("notes_test.led");
