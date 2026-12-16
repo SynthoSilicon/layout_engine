@@ -1592,6 +1592,10 @@ namespace le::gui
                                     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
                                 break;
                             }
+                            // An extension mode's cursor (GuiMode::cursor, or
+                            // what its handlers set).
+                            if (extension_input.cursor)
+                                ImGui::SetMouseCursor(*extension_input.cursor);
                         }
                     }
 

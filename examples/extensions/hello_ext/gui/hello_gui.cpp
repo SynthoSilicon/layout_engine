@@ -114,7 +114,8 @@ void le_ext_hello_ext_register_gui(le::ext::GuiRegistry &registry)
                        .on_press = preview_mark,
                        .on_drag = preview_mark,
                        .on_release = add_mark,
-                       .on_cancel = clear_mark_preview});
+                       .on_cancel = clear_mark_preview,
+                       .cursor = ImGuiMouseCursor_Hand});
     // Shown only in that mode.
     registry.add_toolbar_button({.icon = le::Icon::Delete,
                                  .label = "Undo mark",
