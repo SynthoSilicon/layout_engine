@@ -94,6 +94,7 @@ int get_{{plural}}_cmd({% for op in scope.of_params %}const char *of_{{op.parent
     query.name = name_expression ? name_expression : "";
     {%- endif %}
     query.filter = filter_expression ? filter_expression : "";
+    query.occurrence = lk.occurrence;
     const std::expected<std::vector<le::{{klass.name}}Id>, std::string> found = view.get_{{plural}}(query);
     if (!found)
         return fail("get_{{plural}}: invalid -filter expression: " + found.error(), -1);

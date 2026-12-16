@@ -3404,7 +3404,7 @@ proc get_instances {args} {
 }
 register_command_help get_instances \
     "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
-    "Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing \"/\" is a hierarchical path: each part is a name or glob, and \"**\" matches any depth (e.g. \"top/a/b/**\" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf, once per place a path reaches it: a design placed twice gives two tokens." \
+    "Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing \"/\" is a hierarchical path: each part is a name or glob, and \"**\" matches any depth (e.g. \"top/a/b/**\" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf, once per place a path reaches it: a design placed twice gives two tokens. -filter {.full_name =~ */ICG*} matches each one's path." \
     $get_instances_options
 
 proc get_nets {args} {

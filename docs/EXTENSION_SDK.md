@@ -1097,7 +1097,11 @@ for (const le::OccurrenceOf<le::NetId> &n : view.get_net_occurrences_by_path({},
 `properties(id, occurrence)` names references the same way, and every
 netlist object (Instance, Net, Port, Pin and the bus classes) has a
 `full_name` property: its token without the kind (`u_mid2/u_leaf/y`).
-Stored properties are the shared definition's in every occurrence.
+`-filter {.full_name =~ */ICG*}` compares it in each candidate's own
+occurrence: per result in a path search (`get_instances ** -filter ...`),
+the `-of` token's in a search under one (C++: the occurrence passed in
+`<Type>Query::occurrence`). Stored properties are the shared definition's
+in every occurrence.
 
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
@@ -1367,8 +1371,8 @@ The first version.
   `resolve_occurrence_token` and `format_token` on both views,
   `properties`/`property` taking an occurrence, and
   `get_instance_occurrences_by_path`/`get_net_occurrences_by_path`/
-  `get_port_occurrences_by_path`; a netlist object's `full_name`
-  property. Tcl tokens below the current Schematic keep the path they
+  `get_port_occurrences_by_path`, `<Type>Query::occurrence`; a netlist
+  object's `full_name` property, usable in `-filter`. Tcl tokens below the current Schematic keep the path they
   were reached by, path searches return one token per placement, and a
   Pin's token is `pin:INSTANCE/NAME` (its name is unique within its
   Instance) instead of numeric.

@@ -115,6 +115,18 @@ check "a top-level net's full_name" n1 [get_properties net:n1 .full_name]
 check "full_name in the table" u_mid2/u_leaf/y [dict get [get_properties pin:u_mid2/u_leaf/y] full_name]
 check "an escaped name" {u_mid2/u\/slash} [get_properties {instance:u_mid2/u\/slash} .full_name]
 
+# -filter on .full_name: each candidate's name in the occurrence it was
+# reached in, as SDC's get_cells -filter {full_name =~ ...} expects.
+check "filter every occurrence by full_name" [list instance:u_mid/u_leaf instance:u_mid2/u_leaf] \
+    [get_instances ** -filter {.full_name =~ */u_leaf}]
+check "one placement's instances" [list {instance:u_mid2/u\/slash} instance:u_mid2/u_leaf] \
+    [get_instances ** -filter {.full_name =~ u_mid2/*}]
+check "a flat search's full_name is the name" instance:u_leaf [get_instances -filter {.full_name == u_leaf}]
+check "-of names candidates in its occurrence" pin:u_mid2/u_leaf/y \
+    [get_pins -of $second -filter {.full_name == u_mid2/u_leaf/y}]
+check "combined with a field" net:u_mid2/n_mid [get_nets ** -filter {.full_name =~ u_mid2/* && .name == n_mid}]
+check_error "only netlist objects have one" {get_libraries -filter {.full_name == lib}} "*full_name*"
+
 # A Design name in two Libraries: the token names its Library.
 create_design -library [create_library -name other_lib] -name leaf
 set leaf_ref [get_properties instance:u_leaf .reference_design]

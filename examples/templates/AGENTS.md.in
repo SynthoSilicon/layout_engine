@@ -228,7 +228,9 @@ when that matters (timing, per-placement results), resolve it with
 `view.resolve_occurrence_token(token)`, which also gives the
 `le::Occurrence` (the Instances walked), and pass that occurrence to
 `view.properties`/`view.property`/`view.format_token` so what it
-references is named in the same placement. A command
+references is named in the same placement. Netlist objects have a
+`full_name` (`u2/u1/A`), filterable per placement
+(`get_instances ** -filter {.full_name =~ */ICG*}`). A command
 SWIG can't express goes in `le_ext_xyz_ext_init_tcl(Tcl_Interp *)` with
 `TCL_INIT`. A script extension writes only the proc layer, calling
 existing Tcl commands.

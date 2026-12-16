@@ -175,4 +175,13 @@ TEST_F(TokenFixture, ATokensOccurrenceNamesWhatItsObjectReferences)
     const std::vector<le::OccurrenceOf<le::NetId>> expected{{n3, {{u_mid}}}, {n3, {{u_mid2}}}};
     EXPECT_EQ(*found, expected);
     EXPECT_EQ(view.get_nets_by_path({}, "*/n3").value(), std::vector<le::NetId>{n3}) << "the definition search finds it once";
+
+    // A .full_name filter sees each candidate's own occurrence.
+    const auto filtered = view.get_net_occurrences_by_path({}, "*/n3", ".full_name =~ u_mid2/*");
+    ASSERT_TRUE(filtered.has_value()) << filtered.error();
+    EXPECT_EQ(*filtered, (std::vector<le::OccurrenceOf<le::NetId>>{{n3, {{u_mid2}}}}));
+    le::PinQuery query{.of_instance = u_leaf, .filter = ".full_name == u_mid2/u_leaf/A", .occurrence = second->occurrence};
+    EXPECT_EQ(view.get_pins(query).value(), std::vector<le::PinId>{pin});
+    query.occurrence = {};
+    EXPECT_TRUE(view.get_pins(query).value().empty()) << "without the occurrence its full_name is u_mid/u_leaf/A";
 }

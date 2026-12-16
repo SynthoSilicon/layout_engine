@@ -135,6 +135,11 @@ namespace
         switch (expr.kind)
         {
         case le::FilterExpr::Kind::Comparison:
+            if (expr.path == std::vector<std::string>{"full_name"} && le::api_detail::has_full_name(root_class))
+            {
+                expr.computed = le::api_detail::kFullNameLeaf;
+                return std::nullopt;
+            }
             if (expr.path.size() == 1)
                 if (const int computed = computed_property_index(root_class, expr.path[0]); computed >= 0)
                 {
@@ -1028,7 +1033,8 @@ namespace le::edit
                 std::erase_if(found, [&](const OccurrenceOf<IdT> &item)
                               {
                                   const auto *data = get(handle.root, item.id);
-                                  return !data || !evaluate_filter(**expr, handle.root, item.id, *data, units, api_detail::ComputedLeaves{handle}); });
+                                  return !data || !evaluate_filter(**expr, handle.root, item.id, *data, units,
+                                                                   api_detail::ComputedLeaves{handle, &item.occurrence}); });
             }
             return found;
         }
@@ -1385,4 +1391,17 @@ namespace le::edit
     const std::string &db_path(const LeHandle &handle) { return handle.db_path; }
 
     bool database_is_empty(const LeHandle &handle) { return persistence::database_is_empty(handle.root); }
+}
+
+namespace le::api_detail
+{
+    std::optional<PropertyValue> full_name(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence)
+    {
+        return edit::full_name(edit::occurrence_lookup(handle, occurrence), id);
+    }
+
+    bool has_full_name(std::string_view klass)
+    {
+        return klass == "Instance" || klass == "Net" || klass == "Port" || klass == "Pin" || klass == "NetBus" || klass == "PortBus";
+    }
 }

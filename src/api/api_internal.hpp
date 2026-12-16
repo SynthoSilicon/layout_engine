@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -53,14 +54,30 @@ namespace le::api_detail
 
     /// @brief evaluate_filter's computed-property values, under the
     /// caller's lock on `handle`.
+    /// @brief The computed-leaf index validate_filter_expr gives a netlist
+    /// object's `.full_name`; no extension's list gets this long.
+    inline constexpr int kFullNameLeaf = std::numeric_limits<int>::max();
+
+    /// @brief A netlist object's (Instance, Net, Port, Pin, NetBus,
+    /// PortBus) name in `occurrence`: its token without the kind. nullopt
+    /// for another class or an object that doesn't exist.
+    std::optional<PropertyValue> full_name(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence);
+
+    /// @brief Whether `klass` (a class name) has a `.full_name`.
+    bool has_full_name(std::string_view klass);
+
     struct ComputedLeaves
     {
         const LeHandle &handle;
+        /// The occurrence the candidates were reached in; null for none.
+        const Occurrence *occurrence = nullptr;
 
         template <typename IdT>
         std::optional<PropertyValue> operator()(int index, IdT id) const
         {
             const ObjectId object = id;
+            if (index == kFullNameLeaf)
+                return full_name(handle, object, occurrence ? *occurrence : Occurrence{});
             const std::vector<ComputedProperty> &list = computed_properties(object.index());
             if (index < 0 || static_cast<size_t>(index) >= list.size())
                 return std::nullopt;
