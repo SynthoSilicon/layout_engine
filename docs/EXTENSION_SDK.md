@@ -1076,6 +1076,33 @@ int my_ext_net_fanout_cmd(const char *net_token)
 
 The untyped `resolve_token(token)` gives an `le::ObjectId`.
 
+**Occurrences.** A Design has one Schematic however often it's placed, so
+`u_mid/u_leaf` and `u_mid2/u_leaf` are one Instance. Its token still keeps
+the placement its path named: `get_instances u_mid2/u_leaf` returns
+`instance:u_mid2/u_leaf`, `get_instances **` one token per placement, and
+what that object references is named in the same placement (the `.net`
+of `pin:u_mid2/u_leaf/y` is `net:u_mid2/n_mid`; a Pin's token is its
+Instance's plus its name). In C++ an `le::Occurrence` is the Instances
+walked from the current Schematic, outermost first, and
+`le::OccurrenceOf<IdT>` an object with one:
+
+```cpp
+const auto pin = view.resolve_occurrence_token("pin:u_mid2/u_leaf/y"); // {id, occurrence}
+const auto net = view.property(pin->id, ".net", pin->occurrence);      // net:u_mid2/n_mid
+const std::string token = view.format_token(pin->id, pin->occurrence);
+for (const le::OccurrenceOf<le::NetId> &n : view.get_net_occurrences_by_path({}, "**/n_mid").value())
+    ...; // once per placement
+```
+
+`properties(id, occurrence)` names references the same way, and every
+netlist object (Instance, Net, Port, Pin and the bus classes) has a
+`full_name` property: its token without the kind (`u_mid2/u_leaf/y`).
+`-filter {.full_name =~ */ICG*}` compares it in each candidate's own
+occurrence: per result in a path search (`get_instances ** -filter ...`),
+the `-of` token's in a search under one (C++: the occurrence passed in
+`<Type>Query::occurrence`). Stored properties are the shared definition's
+in every occurrence.
+
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
 
@@ -1339,6 +1366,16 @@ The first version.
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core
   commands do.
+- Occurrences (added in 0.3, without a version bump: it can't break an
+  extension): `le::Occurrence`, `le::OccurrenceOf<IdT>`,
+  `resolve_occurrence_token` and `format_token` on both views,
+  `properties`/`property` taking an occurrence, and
+  `get_instance_occurrences_by_path`/`get_net_occurrences_by_path`/
+  `get_port_occurrences_by_path`, `<Type>Query::occurrence`; a netlist
+  object's `full_name` property, usable in `-filter`. Tcl tokens below the current Schematic keep the path they
+  were reached by, path searches return one token per placement, and a
+  Pin's token is `pin:INSTANCE/NAME` (its name is unique within its
+  Instance) instead of numeric.
 - Clearing an optional reference (changed in 0.3, without a version bump):
   `update_<type>` given an invalid id for an optional reference clears it
   instead of refusing it; Tcl's `update_<type> -<field> {}` does the same

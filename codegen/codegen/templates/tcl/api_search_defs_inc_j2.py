@@ -26,7 +26,7 @@ std::expected<std::vector<{{klass.name}}Id>, std::string> get_{{klass.tcl_plural
         if (!query.name.empty() && !filter_detail::glob_match(query.name, data->{{id_field.name}}))
             continue;
 {% endif %}
-        if (*expr && !evaluate_filter(**expr, handle->root, id, *data, filter_units, api_detail::ComputedLeaves{*handle}))
+        if (*expr && !evaluate_filter(**expr, handle->root, id, *data, filter_units, api_detail::ComputedLeaves{*handle, &query.occurrence}))
             continue;
         found.push_back(id);
     }

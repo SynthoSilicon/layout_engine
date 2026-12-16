@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.56.0",
+    version="0.57.0",
     classes=[
         Klass(
             name="Technology",
@@ -2646,9 +2646,11 @@ schema = Schema(
                 ),
                 Field(
                     name="name",
-                    description="The pin name as connected in source, e.g. the A in .A(net23)",
+                    description="The pin name as connected in source, e.g. the A in .A(net23) - unique within its instance",
                     type="str",
                     example="A",
+                    index=True,
+                    unique_per_parent=True,
                 ),
                 Field(
                     name="direction",

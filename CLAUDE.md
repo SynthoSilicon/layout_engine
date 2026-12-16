@@ -174,7 +174,14 @@ fails on a temp path that isn't unique to its process.
   and its migration), `session.cpp` (the `.led` session JSON); helpers they
   share are in `api_internal.hpp` (`le::api_detail`). Object tokens (`layer:M1`, `net:u1/n3`, `shape:12`) resolve and format
   in `object_tokens.hpp` (`le::tokens`, generated per class), shared by the
-  Tcl shim and `ReadView`/`WriteView::resolve_token`. Edits go through
+  Tcl shim and `ReadView`/`WriteView::resolve_token`. A token below the
+  current Schematic names an occurrence (`le::Occurrence`,
+  `database/occurrence.hpp`: the Instances walked): resolving one sets
+  `Lookup::occurrence`, and formatting names objects of Schematics on that
+  walk by its path, so a command's results and a property table's
+  references stay in the placement its input named (Schematics are
+  shared per Design). Path searches from the current Schematic return
+  one token per occurrence (`hierarchy::resolve_*_occurrences`). Edits go through
   `le::edit` (`edit_ops.hpp`/`edit_ops.cpp`): the generated
   create/update/delete per class (`generated/api/edit_ops_*.inc`, with
   `<Type>Changes` in `edit_types.hpp`) and the shape ops, in native types

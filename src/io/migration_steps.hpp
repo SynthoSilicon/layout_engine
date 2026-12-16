@@ -40,8 +40,14 @@ namespace le::persistence::migration_steps
     /// route Shapes.
     void copy_route_is_special_to_wiring(StepData &data);
 
+    /// @brief 0.57.0: a Pin's name is unique within its Instance. A Pin
+    /// repeating an earlier one's name on the same Instance (only invalid
+    /// Verilog, connecting a port twice, made one) becomes `NAME$dupN`.
+    void rename_duplicate_pins(StepData &data);
+
     inline constexpr std::array kSteps{
         Step{"copy_route_is_special_to_wiring", &copy_route_is_special_to_wiring, {"Route.is_special"}, {"Wire.is_special", "Shape.is_special"}},
+        Step{"rename_duplicate_pins", &rename_duplicate_pins, {}, {}},
     };
 
     /// @brief The step named `name`, or null.

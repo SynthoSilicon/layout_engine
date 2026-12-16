@@ -3404,7 +3404,7 @@ proc get_instances {args} {
 }
 register_command_help get_instances \
     "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
-    "Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing \"/\" is a hierarchical path: each part is a name or glob, and \"**\" matches any depth (e.g. \"top/a/b/**\" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf." \
+    "Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing \"/\" is a hierarchical path: each part is a name or glob, and \"**\" matches any depth (e.g. \"top/a/b/**\" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf, once per place a path reaches it: a design placed twice gives two tokens. -filter {.full_name =~ */ICG*} matches each one's path." \
     $get_instances_options
 
 proc get_nets {args} {
@@ -3439,7 +3439,7 @@ proc get_nets {args} {
 }
 register_command_help get_nets \
     "get_nets \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
-    "Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing \"/\" is a hierarchical path ending at a net: each part is a name or glob, and \"**\" matches any depth (e.g. \"u_block/u_aes/address\[7\]\", or \"top/a/b/**\" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1." \
+    "Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing \"/\" is a hierarchical path ending at a net: each part is a name or glob, and \"**\" matches any depth (e.g. \"u_block/u_aes/address\[7\]\", or \"top/a/b/**\" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens." \
     $get_nets_options
 
 proc get_ports {args} {
@@ -3474,7 +3474,7 @@ proc get_ports {args} {
 }
 register_command_help get_ports \
     "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
-    "Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing \"/\" is a hierarchical path ending at a port: each part is a name or glob, and \"**\" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a." \
+    "Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing \"/\" is a hierarchical path ending at a port: each part is a name or glob, and \"**\" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a, once per place a path reaches it: a design placed twice gives two tokens." \
     $get_ports_options
 
 # --- delete_net/update_net/update_instance: mutation side-effect

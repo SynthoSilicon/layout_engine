@@ -117,8 +117,9 @@ TEST_F(TokenFixture, AnUnknownTokenFailsWithTheCommandsMessage)
     const le::ReadView view = session.read();
     EXPECT_EQ(view.resolve_token("net:GND").error(), "unknown net \"net:GND\" - expected a net:<name> token");
     EXPECT_EQ(view.resolve_token<le::NetId>("net:GND").error(), "unknown net \"net:GND\" - expected a net:<name> token");
-    EXPECT_EQ(view.resolve_token("pin:12x").error(), "unknown pin \"pin:12x\" - expected a pin:<N> token");
-    EXPECT_EQ(view.resolve_token("pin:").error(), "unknown pin \"pin:\" - expected a pin:<N> token");
+    EXPECT_EQ(view.resolve_token("layout:12x").error(), "unknown layout \"layout:12x\" - expected a layout:<N> token");
+    EXPECT_EQ(view.resolve_token("layout:").error(), "unknown layout \"layout:\" - expected a layout:<N> token");
+    EXPECT_EQ(view.resolve_token("pin:u_mid/u_leaf/Z").error(), "unknown pin \"pin:u_mid/u_leaf/Z\" - expected a pin:<name> token");
     EXPECT_EQ(view.resolve_token("design:nowhere/TOP").error(), "unknown design \"design:nowhere/TOP\" - expected a design:<name> token");
     EXPECT_EQ(view.resolve_token("bogus:1").error(), "unknown object token \"bogus:1\" - expected <kind>:<name> or <kind>:<N>");
     EXPECT_EQ(view.resolve_token("").error(), "unknown object token \"\" - expected <kind>:<name> or <kind>:<N>");
@@ -126,9 +127,9 @@ TEST_F(TokenFixture, AnUnknownTokenFailsWithTheCommandsMessage)
 
 TEST_F(TokenFixture, ANumericTokenOfADeletedObjectIsUnknown)
 {
-    const std::string text = token(pin);
-    session.write().delete_pin(pin).value();
-    EXPECT_EQ(session.read().resolve_token(text).error(), "unknown pin \"" + text + "\" - expected a pin:<N> token");
+    const std::string text = token(layout);
+    session.write().delete_layout(layout).value();
+    EXPECT_EQ(session.read().resolve_token(text).error(), "unknown layout \"" + text + "\" - expected a layout:<N> token");
 }
 
 TEST_F(TokenFixture, NamesFollowTheCurrentSchematic)
@@ -141,4 +142,46 @@ TEST_F(TokenFixture, NamesFollowTheCurrentSchematic)
     const le::ReadView view = session.read();
     EXPECT_EQ(view.resolve_token("net:n3"), le::ObjectId(n3));
     EXPECT_FALSE(view.resolve_token("net:VDD")) << "VDD is in TOP, above the current Schematic";
+}
+
+// MID placed twice: a token keeps the placement its path names, and what
+// its object references is named in that occurrence.
+TEST_F(TokenFixture, ATokensOccurrenceNamesWhatItsObjectReferences)
+{
+    le::InstanceId u_mid2;
+    {
+        le::WriteView view = session.write();
+        u_mid2 = view.unrecorded_root().create_instance({.schematic = top_schematic, .name = "u_mid2", .reference_design = mid_design});
+    }
+    EXPECT_EQ(token(pin), "pin:u_mid/u_leaf/A") << "with no occurrence, the shortest path";
+
+    const le::ReadView view = session.read();
+    const auto second = view.resolve_occurrence_token("pin:u_mid2/u_leaf/A");
+    ASSERT_TRUE(second.has_value()) << second.error();
+    EXPECT_EQ(second->id, le::ObjectId(pin));
+    EXPECT_EQ(second->occurrence.path, std::vector<le::InstanceId>{u_mid2});
+    EXPECT_EQ(view.format_token(n3, second->occurrence), "net:u_mid2/n3");
+    EXPECT_EQ(view.format_token(vdd, second->occurrence), "net:VDD") << "an object above the occurrence";
+    EXPECT_EQ(view.property(pin, ".net", second->occurrence).value()->string_value, "net:u_mid2/n3");
+    EXPECT_EQ(view.property(pin, ".full_name", second->occurrence).value()->string_value, "u_mid2/u_leaf/A");
+    EXPECT_EQ(view.property(pin, ".full_name").value()->string_value, "u_mid/u_leaf/A");
+
+    const auto top_level = view.resolve_occurrence_token("net:VDD");
+    ASSERT_TRUE(top_level.has_value());
+    EXPECT_TRUE(top_level->occurrence.empty());
+
+    const auto found = view.get_net_occurrences_by_path({}, "*/n3");
+    ASSERT_TRUE(found.has_value()) << found.error();
+    const std::vector<le::OccurrenceOf<le::NetId>> expected{{n3, {{u_mid}}}, {n3, {{u_mid2}}}};
+    EXPECT_EQ(*found, expected);
+    EXPECT_EQ(view.get_nets_by_path({}, "*/n3").value(), std::vector<le::NetId>{n3}) << "the definition search finds it once";
+
+    // A .full_name filter sees each candidate's own occurrence.
+    const auto filtered = view.get_net_occurrences_by_path({}, "*/n3", ".full_name =~ u_mid2/*");
+    ASSERT_TRUE(filtered.has_value()) << filtered.error();
+    EXPECT_EQ(*filtered, (std::vector<le::OccurrenceOf<le::NetId>>{{n3, {{u_mid2}}}}));
+    le::PinQuery query{.of_instance = u_leaf, .filter = ".full_name == u_mid2/u_leaf/A", .occurrence = second->occurrence};
+    EXPECT_EQ(view.get_pins(query).value(), std::vector<le::PinId>{pin});
+    query.occurrence = {};
+    EXPECT_TRUE(view.get_pins(query).value().empty()) << "without the occurrence its full_name is u_mid/u_leaf/A";
 }

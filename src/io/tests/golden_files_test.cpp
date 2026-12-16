@@ -1,6 +1,7 @@
 #include "../../database/library_helpers.hpp"
 #include "codec.hpp"
 #include "native_format.hpp"
+#include "migration_steps.hpp"
 #include "generated/database/schema_version.hpp"
 #include "../../test_support/scratch_dir.hpp"
 
@@ -284,5 +285,31 @@ namespace le::persistence
         for (const std::string &warning : report.warnings)
             if (!warning.starts_with("applied"))
                 EXPECT_EQ(warning.find("is_special"), std::string::npos) << warning;
+    }
+}
+
+namespace le::persistence::migration_steps
+{
+    // An older file's Pins whose names repeat on one Instance: the first
+    // keeps its name, each later one gets a free NAME$dupN.
+    TEST(MigrationSteps, RenameDuplicatePinsKeepsTheFirstName)
+    {
+        Root root;
+        const SchematicId schematic = root.create_schematic({});
+        const InstanceId u1 = root.create_instance({.schematic = schematic, .name = "u1"});
+        const InstanceId u2 = root.create_instance({.schematic = schematic, .name = "u2"});
+        const PinId first = root.create_pin({.instance = u1, .name = "A"});
+        const PinId second = root.create_pin({.instance = u1, .name = "B"});
+        const PinId third = root.create_pin({.instance = u1, .name = "A$dup2"});
+        const PinId other = root.create_pin({.instance = u2, .name = "C"});
+        // Decoded data skips the index, so repeats are possible there.
+        root.get_pin(second)->name = "A";
+        root.get_pin(other)->name = "A";
+        StepData data{.root = root, .dropped_bools = {}};
+        rename_duplicate_pins(data);
+        EXPECT_EQ(root.get_pin(first)->name, "A");
+        EXPECT_EQ(root.get_pin(second)->name, "A$dup3") << "A$dup2 is taken";
+        EXPECT_EQ(root.get_pin(third)->name, "A$dup2");
+        EXPECT_EQ(root.get_pin(other)->name, "A") << "another Instance's Pin keeps its name";
     }
 }

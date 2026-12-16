@@ -947,7 +947,7 @@ set ref_schematic [create_schematic -design [create_design -library [create_libr
 current_schematic $ref_schematic
 set ref_net [create_net -schematic $ref_schematic -name ref_n1]
 set ref_pin [create_pin -instance [create_instance -schematic $ref_schematic -name ref_u1] -name A -net $ref_net]
-update_pin $ref_pin -name B
+set ref_pin [update_pin $ref_pin -name B]
 check "an omitted reference flag leaves it unchanged" $ref_net [get_properties $ref_pin .net]
 le_repl_eval "update_pin $ref_pin -net {}"
 check "an empty reference flag clears it" {} [get_properties $ref_pin .net]

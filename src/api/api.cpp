@@ -135,6 +135,11 @@ namespace
         switch (expr.kind)
         {
         case le::FilterExpr::Kind::Comparison:
+            if (expr.path == std::vector<std::string>{"full_name"} && le::api_detail::has_full_name(root_class))
+            {
+                expr.computed = le::api_detail::kFullNameLeaf;
+                return std::nullopt;
+            }
             if (expr.path.size() == 1)
                 if (const int computed = computed_property_index(root_class, expr.path[0]); computed >= 0)
                 {
@@ -886,11 +891,40 @@ namespace le::edit
         }
     }
 
-    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id)
+    namespace
     {
-        std::vector<PropertyValue> properties = build_object_id_properties(token_lookup(handle), id);
+        // A netlist object's name in the occurrence `lk` names it in: its
+        // token without the kind, so `u2/u1/A` for `pin:u2/u1/A`.
+        std::optional<PropertyValue> full_name(const tokens::Lookup &lk, const ObjectId &id)
+        {
+            const bool netlist = std::holds_alternative<InstanceId>(id) || std::holds_alternative<NetId>(id) || std::holds_alternative<PortId>(id) ||
+                                 std::holds_alternative<PinId>(id) || std::holds_alternative<NetBusId>(id) || std::holds_alternative<PortBusId>(id);
+            if (!netlist)
+                return std::nullopt;
+            const std::string token = tokens::format_token(lk, id);
+            const std::string name = token.substr(token.find(':') + 1);
+            if (name.empty())
+                return std::nullopt; // no such object: the token is its bare prefix
+            return PropertyValue::make_string("full_name", name);
+        }
+
+        tokens::Lookup occurrence_lookup(const LeHandle &handle, const Occurrence &occurrence)
+        {
+            tokens::Lookup lk = token_lookup(handle);
+            lk.occurrence = occurrence;
+            return lk;
+        }
+    }
+
+    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence)
+    {
+        const tokens::Lookup lk = occurrence_lookup(handle, occurrence);
+        std::vector<PropertyValue> properties = build_object_id_properties(lk, id);
         for (PropertyValue &property : properties)
             property = api_detail::in_user_units(handle, std::move(property));
+        if (!properties.empty())
+            if (std::optional<PropertyValue> name = full_name(lk, id))
+                properties.push_back(std::move(*name));
         const std::vector<ComputedProperty> &computed = computed_properties(id.index());
         if (computed.empty() || properties.empty())
             return properties;
@@ -903,11 +937,16 @@ namespace le::edit
 
     std::optional<ObjectId> object_parent(const LeHandle &handle, const ObjectId &id) { return object_id_parent(handle.root, id); }
 
-    std::expected<std::optional<PropertyValue>, std::string> object_property_path(const LeHandle &handle, const ObjectId &id, const std::string &path)
+    std::expected<std::optional<PropertyValue>, std::string> object_property_path(const LeHandle &handle, const ObjectId &id, const std::string &path,
+                                                                                  const Occurrence &occurrence)
     {
         std::expected<std::vector<std::string>, std::string> parsed = parse_property_path(path);
         if (!parsed)
             return std::unexpected(parsed.error());
+        const tokens::Lookup lk = occurrence_lookup(handle, occurrence);
+        if (*parsed == std::vector<std::string>{"full_name"})
+            if (std::optional<PropertyValue> name = full_name(lk, id))
+                return name;
         if (parsed->size() == 1)
             if (const ComputedProperty *computed = find_computed(id.index(), parsed->front()))
             {
@@ -916,7 +955,7 @@ namespace le::edit
                     return std::nullopt;
                 return display_path_value(handle.root, std::move(*value));
             }
-        std::expected<std::optional<PropertyValue>, std::string> value = object_id_property_path(token_lookup(handle), id, *parsed);
+        std::expected<std::optional<PropertyValue>, std::string> value = object_id_property_path(lk, id, *parsed);
         if (value && *value)
             **value = api_detail::in_user_units(handle, std::move(**value));
         return value;
@@ -971,6 +1010,59 @@ namespace le::edit
         return search_by_path<PortId>(handle, "Port", of, path, filter, hierarchy::resolve_ports,
                                       [](const Root &root, PortId id)
                                       { return root.get_port(id); });
+    }
+
+    namespace
+    {
+        // search_by_path, one result per occurrence (filtered on the
+        // shared definition's properties).
+        template <typename IdT, typename ResolveFn, typename GetFn>
+        std::expected<std::vector<OccurrenceOf<IdT>>, std::string> search_occurrences_by_path(const LeHandle &handle, const char *klass,
+                                                                                             SchematicId of, const std::string &path,
+                                                                                             const std::string &filter, ResolveFn &&resolve,
+                                                                                             GetFn &&get)
+        {
+            std::expected<std::optional<FilterExpr>, std::string> expr = api_detail::parse_search_filter(klass, filter);
+            if (!expr)
+                return std::unexpected(expr.error());
+            const SchematicId scope = handle.root.get_schematic(of) ? of : handle.current_schematic_id;
+            std::vector<OccurrenceOf<IdT>> found = resolve(handle.root, scope, hierarchy::split_path(path));
+            if (*expr)
+            {
+                const le::FilterUnits units = api_detail::filter_units(handle);
+                std::erase_if(found, [&](const OccurrenceOf<IdT> &item)
+                              {
+                                  const auto *data = get(handle.root, item.id);
+                                  return !data || !evaluate_filter(**expr, handle.root, item.id, *data, units,
+                                                                   api_detail::ComputedLeaves{handle, &item.occurrence}); });
+            }
+            return found;
+        }
+    }
+
+    std::expected<std::vector<OccurrenceOf<InstanceId>>, std::string> get_instance_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                                       const std::string &path,
+                                                                                                       const std::string &filter)
+    {
+        return search_occurrences_by_path<InstanceId>(handle, "Instance", of, path, filter, hierarchy::resolve_instance_occurrences,
+                                                      [](const Root &root, InstanceId id)
+                                                      { return root.get_instance(id); });
+    }
+
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_net_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                             const std::string &path, const std::string &filter)
+    {
+        return search_occurrences_by_path<NetId>(handle, "Net", of, path, filter, hierarchy::resolve_net_occurrences,
+                                                 [](const Root &root, NetId id)
+                                                 { return root.get_net(id); });
+    }
+
+    std::expected<std::vector<OccurrenceOf<PortId>>, std::string> get_port_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                               const std::string &path, const std::string &filter)
+    {
+        return search_occurrences_by_path<PortId>(handle, "Port", of, path, filter, hierarchy::resolve_port_occurrences,
+                                                  [](const Root &root, PortId id)
+                                                  { return root.get_port(id); });
     }
 
     std::expected<size_t, std::string> link_unresolved_instances(LeHandle &handle)
@@ -1299,4 +1391,17 @@ namespace le::edit
     const std::string &db_path(const LeHandle &handle) { return handle.db_path; }
 
     bool database_is_empty(const LeHandle &handle) { return persistence::database_is_empty(handle.root); }
+}
+
+namespace le::api_detail
+{
+    std::optional<PropertyValue> full_name(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence)
+    {
+        return edit::full_name(edit::occurrence_lookup(handle, occurrence), id);
+    }
+
+    bool has_full_name(std::string_view klass)
+    {
+        return klass == "Instance" || klass == "Net" || klass == "Port" || klass == "Pin" || klass == "NetBus" || klass == "PortBus";
+    }
 }

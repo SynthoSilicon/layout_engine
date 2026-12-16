@@ -9,6 +9,7 @@
 // is its packed index and generation.
 
 #include "../database/database.hpp"
+#include "../database/occurrence.hpp"
 #include "generated/api/edit_types.hpp"
 
 #include <cstddef>
@@ -28,6 +29,14 @@ namespace le::tokens
         AbstractId abstract;
         LayoutId layout;
         SchematicId schematic;
+        /// The occurrence a Schematic's objects are named in: resolving a
+        /// token below the current Schematic sets it to the Instances the
+        /// token walked (one in the current Schematic clears it), and
+        /// formatting names an object of any Schematic on that walk by
+        /// the walk's path. Other objects take their shortest path. So a
+        /// command that resolves `pin:u2/u1/A` names its net
+        /// `net:u2/...`, in the same occurrence.
+        mutable Occurrence occurrence;
 #include "generated/api/token_lookup_fields.inc"
     };
 
@@ -82,25 +91,35 @@ namespace le::tokens
     }
 
     /// @brief `name` as named from the current Schematic: itself when
-    /// `owner` is current, else its escaped Instance path from there.
+    /// `owner` is current, else its escaped Instance path from there - the
+    /// path of `lk.occurrence` when that walk reaches `owner`, else the
+    /// shortest.
     std::string schematic_token_name(const Lookup &lk, SchematicId owner, const std::string &name);
 
     /// @brief The Schematic an Instance-path token name (`u1/u2/n3`) reaches
-    /// from the current one, with `leaf` set to its last segment; invalid
-    /// for a plain name or a path that leads nowhere.
-    SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf);
+    /// from the current one, with `leaf` set to its last segment and
+    /// `walked` to the Instances on the way; invalid for a plain name or a
+    /// path that leads nowhere.
+    SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked);
 
     /// @brief An exact name in the current Schematic first, so a name that
     /// itself contains "/" still resolves, else an exact Instance path
-    /// from there.
+    /// from there. Sets `lk.occurrence` to the path walked to a found object.
     template <typename IdT, typename ByNameFn>
     IdT schematic_object_by_token_name(const Lookup &lk, const std::string &name, ByNameFn &&by_name)
     {
         if (const IdT id = by_name(lk.root, lk.schematic, name); id.valid())
+        {
+            lk.occurrence = {};
             return id;
+        }
         std::string leaf;
-        const SchematicId owner = schematic_of_token_name(lk, name, leaf);
-        return owner.valid() ? by_name(lk.root, owner, leaf) : IdT{};
+        Occurrence walked;
+        const SchematicId owner = schematic_of_token_name(lk, name, leaf, walked);
+        const IdT id = owner.valid() ? by_name(lk.root, owner, leaf) : IdT{};
+        if (id.valid())
+            lk.occurrence = std::move(walked);
+        return id;
     }
 
     /// @brief design:NAME, or design:LIB/NAME when several Libraries have a

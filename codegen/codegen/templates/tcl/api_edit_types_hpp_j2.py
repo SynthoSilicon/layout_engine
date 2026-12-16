@@ -34,6 +34,9 @@ namespace le
 {% endif %}
         /// @brief A -filter expression (lengths in microns).
         std::string filter;
+        /// @brief The occurrence the `of_` parent was named in: a netlist
+        /// object's `.full_name` in `filter` is its name there.
+        Occurrence occurrence;
     };
 
 {% endfor %}
