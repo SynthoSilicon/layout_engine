@@ -366,6 +366,48 @@ TEST(HelloExt, ClockTokensNameTheirScenario)
     EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:CLK"), clock);
 }
 
+// A shared array an extension keeps after its view closes stays as it was
+// when the field is updated; copying the object shares it.
+TEST(HelloExt, ATableHeldAfterAnUpdateIsUnchanged)
+{
+    le::Session session;
+    le::HelloTableId table;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        table = view.create_hello_table({.library = library, .name = "t1", .values = std::vector<double>{0.5, 1.5, 2.5}}).value();
+    }
+    le::SharedArray<double> held;
+    {
+        const le::ext::ReadView view = session.read();
+        held = view.root().get_hello_table(table)->values;
+        const le::HelloTableData copy = *view.root().get_hello_table(table);
+        EXPECT_TRUE(copy.values.shares(held));
+    }
+    ASSERT_TRUE(session.write("update the table").update_hello_table(table, {.values = std::vector<double>{9.0}}));
+    EXPECT_EQ(held, (std::vector<double>{0.5, 1.5, 2.5}));
+    EXPECT_EQ(session.read().root().get_hello_table(table)->values, std::vector<double>{9.0});
+    ASSERT_TRUE(session.write().undo());
+    EXPECT_EQ(session.read().root().get_hello_table(table)->values, (std::vector<double>{0.5, 1.5, 2.5}));
+}
+
+// One SharedArray passed to several creates is stored once; equal values
+// from separate vectors are not shared.
+TEST(HelloExt, TablesCreatedFromOneArrayShareIt)
+{
+    le::Session session;
+    le::ext::WriteView view = session.write();
+    const le::LibraryId library = view.create_library({.name = "lib"}).value();
+    const le::SharedArray<double> values{0.01, 0.05, 0.2};
+    const le::HelloTableId a = view.create_hello_table({.library = library, .name = "a", .values = values}).value();
+    const le::HelloTableId b = view.create_hello_table({.library = library, .name = "b", .values = values}).value();
+    const le::HelloTableId c = view.create_hello_table({.library = library, .name = "c", .values = std::vector<double>{0.01, 0.05, 0.2}}).value();
+    EXPECT_TRUE(view.root().get_hello_table(a)->values.shares(values));
+    EXPECT_TRUE(view.root().get_hello_table(b)->values.shares(values));
+    EXPECT_FALSE(view.root().get_hello_table(c)->values.shares(values));
+    EXPECT_EQ(view.root().get_hello_table(c)->values, values);
+}
+
 TEST(HelloExt, NotesRoundTripThroughANativeFile)
 {
     const std::filesystem::path path = scratch_path("notes_test.led");

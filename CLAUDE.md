@@ -443,6 +443,10 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   `Registry::add_create_check`...). Every class gets
   `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
   one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
+- `Field.shared_array=True` (a list of float/double/unsigned int/dbu)
+  stores a `SharedArray<T>` (generated `shared_array.hpp`: one pointer,
+  immutable, atomically reference-counted), stored in files as a list
+  (`codec.hpp` reads it through a `std::vector`); `SharedArrayFieldsRule`.
 - `Klass.persistent=False` keeps a class (and the embedded structs/enums
   only it uses, marked the same) out of the native format and the schema
   fingerprint, so changing it needs no version bump or migration; a

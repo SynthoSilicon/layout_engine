@@ -66,6 +66,21 @@ namespace le::persistence
     {
         using value_type = T;
     };
+    // Stored like a list; read into a std::vector first, since its
+    // elements are immutable.
+    template <class T>
+    struct IsVector<le::SharedArray<T>> : std::true_type
+    {
+        using value_type = T;
+    };
+    template <class T>
+    struct IsSharedArray : std::false_type
+    {
+    };
+    template <class T>
+    struct IsSharedArray<le::SharedArray<T>> : std::true_type
+    {
+    };
     template <class T>
     struct IsId : std::false_type
     {
@@ -411,6 +426,12 @@ namespace le::persistence
             V value{};
             decode_value(r, ft, false, false, value, ctx);
             out = std::move(value);
+        }
+        else if constexpr (IsSharedArray<T>::value)
+        {
+            std::vector<typename T::value_type> items;
+            decode_value(r, ft, presence, list, items, ctx);
+            out = T(items);
         }
         else if constexpr (IsVector<T>::value)
         {

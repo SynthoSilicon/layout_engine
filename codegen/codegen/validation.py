@@ -4,7 +4,7 @@ from abc import ABC
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from codegen.schema import TYPEMAP, UNIT_TYPES, Schema
+from codegen.schema import DBU_TYPES, SHARED_ARRAY_TYPES, TYPEMAP, UNIT_TYPES, Schema
 
 
 @dataclass
@@ -397,6 +397,33 @@ class PersistentFieldsRule(BaseRule):
         return errors
 
 
+class SharedArrayFieldsRule(BaseRule):
+    """
+    Rule that checks a shared_array=True field is a list of plain numbers
+    (float, double, unsigned int or a dbu type) owned by its class: not a
+    child list, parent or reference.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        allowed = ("double",) + SHARED_ARRAY_TYPES + DBU_TYPES
+        for klass in schema.classes:
+            for field in klass.fields:
+                if not field.shared_array:
+                    continue
+                if not field.is_list or field.is_child or field.has_parent() or field.type not in allowed:
+                    errors.append(
+                        RuleError(
+                            f"Field {field.name} in klass {klass.name}: shared_array needs a list of {', '.join(allowed)}, not a child list, parent or reference"
+                        )
+                    )
+        return errors
+
+
 class UnitFieldsRule(BaseRule):
     """
     Rule that checks a physical quantity field (time, capacitance, ...) is
@@ -503,6 +530,10 @@ class SchemaRuleSet(RuleSet):
             PersistentFieldsRule(
                 "PersistentFieldsRule",
                 "Checks persistent klasses store no non-persistent klass",
+            ),
+            SharedArrayFieldsRule(
+                "SharedArrayFieldsRule",
+                "Checks shared_array fields are lists of plain numbers",
             ),
             UnitFieldsRule(
                 "UnitFieldsRule",

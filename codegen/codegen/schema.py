@@ -84,6 +84,9 @@ UNIT_TYPES = {
 # to_dbu/to_um or to_dbu2/to_um2.
 DBU_TYPES = ("dbu", "dbu2", "dbu32")
 
+# The element types a shared_array list field may have (besides the dbu types).
+SHARED_ARRAY_TYPES = ("float", "unsigned int")
+
 # Unsigned integer types narrower than int a create/update field may use:
 # each crosses the Tcl shim as an int32_t, range-checked against its maximum.
 SMALL_UINT_MAX = {"unsigned char": 255, "unsigned short": 65535}
@@ -1519,6 +1522,11 @@ class Field:
     is_list: bool = False
     is_optional: bool = False
     index: bool = False
+    # A list of float, double, unsigned int or dbu stored as a SharedArray:
+    # immutable and reference-counted, so copying an object or holding the
+    # array is free and many objects can share one (a lookup table). An
+    # update stores a new array. Stored in files like any list.
+    shared_array: bool = False
     unique_per_parent: bool = False
     create_excluded: bool = False
     value: Optional[int] = None
@@ -1546,6 +1554,8 @@ class Field:
     def list_container(self) -> str:
         """The C++ template a list field is stored in: CompactVector for a
         class with compact_lists=True, else std::vector."""
+        if self.shared_array:
+            return "SharedArray"
         klass = getattr(self, "_klass", None)
         return "CompactVector" if klass is not None and klass.compact_lists else "std::vector"
 
@@ -1911,7 +1921,7 @@ class Field:
             return "str" if tk.is_enum else None
         if self.type == "str":
             return "str"
-        if self.type in ("int", "double", "bool") or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX:
+        if self.type in ("int", "double", "bool") + SHARED_ARRAY_TYPES or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX:
             return "number"
         return None
 
@@ -1940,7 +1950,10 @@ class Field:
         def add(text: str = "", depth: int = 0) -> None:
             lines.append(f"        {'    ' * depth}{text}" if text else "")
 
-        add(f"{self.root_value_cpp_type()} {name}_value;")
+        # A SharedArray is immutable: collect into a std::vector, which
+        # converts to one where the value is used.
+        local_type = f"std::vector<{TYPEMAP[self.type][0]}>" if self.shared_array else self.root_value_cpp_type()
+        add(f"{local_type} {name}_value;")
         guarded = mode == "update"
         if guarded:
             add(f"if (has_{name})")
@@ -1973,6 +1986,15 @@ class Field:
                 value = "item != 0.0"
             elif self.type == "double":
                 value = "item"
+            elif self.type == "float":
+                value = "static_cast<float>(item)"
+            elif self.type == "unsigned int":
+                add("    if (item != std::floor(item) || item < 0 || item > 4294967295.0)", d)
+                add("    {", d)
+                for fail_line in fail(f"-{name}: {{}} is not an integer from 0 to 4294967295", "item"):
+                    add(f"        {fail_line}", d)
+                add("    }", d)
+                value = "static_cast<unsigned int>(item)"
             else:
                 cpp_type = "int" if self.type == "int" else self.type
                 if self.type in SMALL_UINT_MAX:
@@ -2831,7 +2853,7 @@ class Field:
             return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({item}, {dbu_var}))"
         if self.type in ("float", "double", "long double"):
             return f"std::format(\"{{}}\", static_cast<double>({item}))"
-        if self.type in ("int", "bool") or self.type in SMALL_UINT_MAX:
+        if self.type in ("int", "bool", "unsigned int") or self.type in SMALL_UINT_MAX:
             return f"std::to_string(static_cast<int64_t>({item}))"
         return None
 

@@ -1142,6 +1142,28 @@ namespace le::persistence
         EXPECT_TRUE(r.at_end());
     }
 
+    // A SharedArray is stored as a list, so a std::vector field's file
+    // reads into one and back.
+    TEST(NativeCodec, SharedArrayIsStoredAsAList)
+    {
+        EncodeContext encode;
+        ByteWriter w;
+        encode_value(w, le::SharedArray<double>{0.5, 1.5, 2.5}, encode);
+        encode_value(w, std::vector<double>{4.0}, encode);
+
+        const FileType ft{.kind = FileType::Kind::Float, .name = "double", .list = true};
+        EXPECT_EQ(incompatibility<le::SharedArray<double>>(ft, false, true), "");
+        DecodeContext decode;
+        ByteReader r(w.bytes().data(), w.size(), "test");
+        std::vector<double> plain;
+        le::SharedArray<double> shared;
+        decode_value(r, ft, false, true, plain, decode);
+        decode_value(r, ft, false, true, shared, decode);
+        EXPECT_EQ(plain, (std::vector<double>{0.5, 1.5, 2.5}));
+        EXPECT_EQ(shared, std::vector<double>{4.0});
+        EXPECT_TRUE(r.at_end());
+    }
+
     TEST(NativeCodec, IntegerWidensToFloatingPointButNotBack)
     {
         EncodeContext encode;

@@ -2378,6 +2378,20 @@ register_command_help get_properties \
         {<property_names> {type str... required 0 description {A property path such as .name, or a list of them - every property if omitted}}}
     }
 
+# A property value as report_properties prints it: a list of more than
+# ten numbers shows its first ten and its length.
+proc _report_value {value} {
+    if {[catch {llength $value} count] || $count <= 10} {
+        return $value
+    }
+    foreach item $value {
+        if {![string is double -strict $item]} {
+            return $value
+        }
+    }
+    return "[lrange $value 0 9] ... ($count values)"
+}
+
 # Pretty-prints every property of every token to stdout, one block per
 # token, names padded (within that token's own block) to align values.
 proc report_properties {tokens} {
@@ -2391,14 +2405,14 @@ proc report_properties {tokens} {
             }
         }
         dict for {name value} $props {
-            puts [format "  %-*s %s" [expr {$max_len + 1}] "${name}:" $value]
+            puts [format "  %-*s %s" [expr {$max_len + 1}] "${name}:" [_report_value $value]]
         }
         puts ""
     }
 }
 register_command_help report_properties \
     "report_properties <tokens> - Pretty-prints every property of every token to stdout" \
-    "Prints every property of each object, one aligned block per object. For a value a script can use, see get_properties." \
+    "Prints every property of each object, one aligned block per object; a list of more than ten numbers shows its first ten and its length. For a value a script can use, see get_properties." \
     {
         {<tokens> {type token... required 1 description {An object's token, or a list of them}}}
     }
