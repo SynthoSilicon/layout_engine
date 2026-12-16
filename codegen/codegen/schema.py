@@ -1952,8 +1952,9 @@ class Field:
         its own create_<type>/update_<type> flag, which takes a Tcl list:
         "str" for a list of str or of an enum (crossing the Tcl shim as a
         `const std::vector<std::string> &`, an enum's values by name),
-        "number" for a list of int/double/dbu/bool (a `const double *`
-        plus count, a dbu list in microns). None for anything else,
+        "number" for a list of int/double/dbu/bool or a physical quantity
+        (a `const double *` plus count, a dbu list in microns, a quantity
+        in the session's user units). None for anything else,
         including a list of embedded structs (see list_compound_kind()).
         """
         if not self.is_list or self.has_parent() or self.is_child or self.create_excluded:
@@ -1963,7 +1964,7 @@ class Field:
             return "str" if tk.is_enum else None
         if self.type == "str":
             return "str"
-        if self.type in ("int", "double", "bool") + SHARED_ARRAY_TYPES or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX:
+        if self.type in ("int", "double", "bool") + SHARED_ARRAY_TYPES or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES:
             return "number"
         return None
 
@@ -1984,7 +1985,8 @@ class Field:
         only when `has_<field>` is set in update mode. An enum list parses
         each name, an int list refuses a fraction and a small unsigned
         type a value out of its range, a dbu list converts microns
-        (needs `dbu_per_um`, see cmd_uses_dbu()).
+        (needs `dbu_per_um`, see cmd_uses_dbu()) and a physical quantity
+        list user units (needs `user_units`).
         """
         name = self.name
         lines: List[str] = []
@@ -2028,6 +2030,8 @@ class Field:
                 value = "item != 0.0"
             elif self.type == "double":
                 value = "item"
+            elif self.type in UNIT_TYPES:
+                value = f"le::from_user_units(item, le::PropertyValue::Unit::{UNIT_TYPES[self.type]}, user_units)"
             elif self.type == "float":
                 value = "static_cast<float>(item)"
             elif self.type == "unsigned int":
@@ -2895,7 +2899,7 @@ class Field:
             return f"std::string({item})"
         if self.type in DBU_TYPES:
             return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({item}, {dbu_var}))"
-        if self.type in ("float", "double", "long double"):
+        if self.type in ("float", "double", "long double") or self.type in UNIT_TYPES:
             return f"std::format(\"{{}}\", static_cast<double>({item}))"
         if self.type in ("int", "bool", "unsigned int") or self.type in SMALL_UINT_MAX:
             return f"std::to_string(static_cast<int64_t>({item}))"
@@ -2913,7 +2917,9 @@ class Field:
         `dbu` field nested inside an embedded struct (e.g. Point.x via
         Rect.ll) converts too, so every type's embedded
         Rect/Point/Polygon/Path fields show clean microns. A list of plain
-        values shows as a Tcl list of them under its own name.
+        values shows as a Tcl list of them under its own name; a list of a
+        physical quantity is SI, tagged with its unit for the session to
+        convert, as a single value is.
         """
         name = self.name
         if self.is_list:
@@ -2924,9 +2930,10 @@ class Field:
                 return f'{namespace}::PropertyValue::make_string("{name}", std::string())'
             item = self._scalar_list_item_display_expr("item", namespace, dbu_var)
             if item is not None:
+                unit = f", {namespace}::PropertyValue::Unit::{UNIT_TYPES[self.type]}" if self.type in UNIT_TYPES else ""
                 return (
                     f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_tcl_list({code}, '
-                    f"[&](const auto &item) {{ return {item}; }}))"
+                    f"[&](const auto &item) {{ return {item}; }}){unit})"
                 )
             return f'{namespace}::PropertyValue::make_int("{name}_count", static_cast<int64_t>({code}.size()))'
 

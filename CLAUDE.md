@@ -439,8 +439,9 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   doubles tagged `PropertyValue::Unit::TIME`...; the Tcl shim converts
   from, and `object_properties`/`-filter` (`FilterUnits`) to, the
   session's `UserUnits` (`LeHandle::user_units`, `api/user_units.hpp`,
-  Tcl `set_user_units`/`report_units`). Single values on pooled classes
-  only (`UnitFieldsRule`).
+  Tcl `set_user_units`/`report_units`). Pooled classes only
+  (`UnitFieldsRule`); a list (or `shared_array`) of one converts each
+  element, its property a Tcl list tagged with the unit.
 - `Klass.undoable=False` keeps a class's edits out of undo history
   (validated and logged, never recorded; `UndoableParentsRule`);
   `tcl_create`/`tcl_update`/`tcl_delete=False` drop a generated Tcl command;
@@ -450,7 +451,8 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   `Registry::add_create_check`...). Every class gets
   `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
   one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
-- `Field.shared_array=True` (a list of float/double/unsigned int/dbu)
+- `Field.shared_array=True` (a list of float/double/unsigned int/dbu or a
+  physical quantity)
   stores a `SharedArray<T>` (generated `shared_array.hpp`: one pointer,
   immutable, atomically reference-counted), stored in files as a list
   (`codec.hpp` reads it through a `std::vector`); `SharedArrayFieldsRule`.

@@ -140,6 +140,26 @@ update_hello_delay $delay -delay 750
 set_user_units -time ns -capacitance pF
 expect "set in ps" [expr {[get_properties $delay .delay] == 0.75}] 1
 expect "the units" [dict get [get_user_units] time] ns
+
+# Lists of a physical quantity (a shared array or a plain list) convert
+# every element the same way.
+proc close_lists {got want} {
+    if {[llength $got] != [llength $want]} { return 0 }
+    foreach g $got w $want {
+        if {abs($g - $w) > 1e-9 * abs($w)} { return 0 }
+    }
+    return 1
+}
+set table [create_hello_delay -library $delay_lib -name d2 -delay 1 -slews {0.01 0.05 0.2} -loads {0.001 0.004}]
+expect "slews in ns" [close_lists [get_properties $table .slews] {0.01 0.05 0.2}] 1
+expect "loads in pF" [close_lists [dict get [get_properties $table] loads] {0.001 0.004}] 1
+set_user_units -time ps -capacitance fF
+expect "slews in ps" [close_lists [get_properties $table .slews] {10 50 200}] 1
+expect "loads in fF" [close_lists [get_properties $table .loads] {1 4}] 1
+update_hello_delay $table -slews {20 100} -loads {8}
+set_user_units -time ns -capacitance pF
+expect "slews set in ps" [close_lists [get_properties $table .slews] {0.02 0.1}] 1
+expect "loads set in fF" [close_lists [get_properties $table .loads] {0.008}] 1
 expect_error "a bad unit" {set_user_units -time furlongs} "*isn't a time unit*"
 
 # Session-managed results: checked by hello_ext, with no update_hello_run,
