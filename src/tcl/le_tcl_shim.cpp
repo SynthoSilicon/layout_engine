@@ -205,24 +205,35 @@ namespace
     // `id`'s property table, kept while Tcl reads it row by row (count,
     // then each name and value) and neither the database nor the current
     // objects its reference tokens are named from change.
-    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id)
+    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence)
     {
         struct Cache
         {
             const le::Root *root = nullptr;
             uint64_t version = 0;
             std::optional<le::ObjectId> id;
+            le::Occurrence occurrence;
             le::AbstractId abstract;
             le::LayoutId layout;
             le::SchematicId schematic;
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id ||
+        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
             cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic())
-            cache = Cache{&view.root(), view.root().mutation_version(), id, view.current_abstract(), view.current_layout(), view.current_schematic(),
-                          view.properties(id)};
+            cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
+                          view.current_schematic(), view.properties(id, occurrence)};
         return cache.rows;
+    }
+
+    // The property table of the object `token` names, in the occurrence
+    // the token names it in.
+    template <typename Resolve>
+    const std::vector<le::PropertyValue> &properties_of_token(const le::ReadView &view, const char *token, Resolve &&resolve)
+    {
+        const Lookup lk = lookup(view);
+        const le::ObjectId id(resolve(lk, token));
+        return properties_of(view, id, lk.occurrence);
     }
 
     const char *property_name_at(const std::vector<le::PropertyValue> &rows, int index)
@@ -248,9 +259,12 @@ namespace
         return failed;
     }
 
-    const char *property_at_path(const le::ReadView &view, const le::ObjectId &id, const char *path)
+    template <typename Resolve>
+    const char *property_at_path(const le::ReadView &view, const char *token, Resolve &&resolve, const char *path)
     {
-        const std::expected<std::optional<le::PropertyValue>, std::string> value = view.property(id, path ? path : "");
+        const Lookup lk = lookup(view);
+        const le::ObjectId id(resolve(lk, token));
+        const std::expected<std::optional<le::PropertyValue>, std::string> value = view.property(id, path ? path : "", lk.occurrence);
         property_path_failed_flag() = !value;
         if (!value)
             return fail_text(value.error());
@@ -412,36 +426,71 @@ int link_unresolved_instances_cmd()
 }
 
 // Hierarchical path searches: the count found (-1 for a bad -filter),
-// each read back by get_<type>_at like a flat search.
+// each read back by get_<type>_at like a flat search. From the current
+// Schematic, one token per occurrence (`u2/u1` and `u3/u1` for one
+// Instance placed twice); under another `of`, one per object.
 
 int get_instances_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression)
 {
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
-    const auto found = view.get_instances_by_path(resolve_schematic_id(lk, of_schematic), path ? path : "", filter_expression ? filter_expression : "");
+    const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (of.valid() && of != view.current_schematic())
+    {
+        const auto found = view.get_instances_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
+        if (!found)
+            return fail("get_instances: invalid -filter expression: " + found.error(), -1);
+        return keep_search_results(*found, [&](le::InstanceId id) { return format_instance_id(lk, id); });
+    }
+    const auto found = view.get_instance_occurrences_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
     if (!found)
         return fail("get_instances: invalid -filter expression: " + found.error(), -1);
-    return keep_search_results(*found, [&](le::InstanceId id) { return format_instance_id(lk, id); });
+    return keep_search_results(*found, [&](const le::OccurrenceOf<le::InstanceId> &item)
+                               {
+                                   lk.occurrence = item.occurrence;
+                                   return format_instance_id(lk, item.id); });
 }
 
 int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression)
 {
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
-    const auto found = view.get_nets_by_path(resolve_schematic_id(lk, of_schematic), path ? path : "", filter_expression ? filter_expression : "");
+    const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (of.valid() && of != view.current_schematic())
+    {
+        const auto found = view.get_nets_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
+        if (!found)
+            return fail("get_nets: invalid -filter expression: " + found.error(), -1);
+        return keep_search_results(*found, [&](le::NetId id) { return format_net_id(lk, id); });
+    }
+    const auto found = view.get_net_occurrences_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
     if (!found)
         return fail("get_nets: invalid -filter expression: " + found.error(), -1);
-    return keep_search_results(*found, [&](le::NetId id) { return format_net_id(lk, id); });
+    return keep_search_results(*found, [&](const le::OccurrenceOf<le::NetId> &item)
+                               {
+                                   lk.occurrence = item.occurrence;
+                                   return format_net_id(lk, item.id); });
 }
 
 int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression)
 {
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
-    const auto found = view.get_ports_by_path(resolve_schematic_id(lk, of_schematic), path ? path : "", filter_expression ? filter_expression : "");
+    const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (of.valid() && of != view.current_schematic())
+    {
+        const auto found = view.get_ports_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
+        if (!found)
+            return fail("get_ports: invalid -filter expression: " + found.error(), -1);
+        return keep_search_results(*found, [&](le::PortId id) { return format_port_id(lk, id); });
+    }
+    const auto found = view.get_port_occurrences_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
     if (!found)
         return fail("get_ports: invalid -filter expression: " + found.error(), -1);
-    return keep_search_results(*found, [&](le::PortId id) { return format_port_id(lk, id); });
+    return keep_search_results(*found, [&](const le::OccurrenceOf<le::PortId> &item)
+                               {
+                                   lk.occurrence = item.occurrence;
+                                   return format_port_id(lk, item.id); });
 }
 
 // Netlist edits that keep the Layout linked: le_tcl_procs.tcl's

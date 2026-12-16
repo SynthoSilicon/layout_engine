@@ -2,6 +2,7 @@
 #include "../sv_reader.hpp"
 #include "../../test_support/scratch_dir.hpp"
 #include <gtest/gtest.h>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -649,4 +650,26 @@ TEST(SVReader, ReportsTheFirstFewDiagnosticsOfAKindAndCountsTheRest)
     EXPECT_EQ(shown, 10u);
     EXPECT_EQ(summaries, 1u);
     EXPECT_EQ(root.get_schematic_instances(root.get_design_schematic(find_design_by_name(root, "top"))).size(), 30u);
+}
+
+// A Pin's name is unique within its Instance: read_rtl keeps the first of
+// two connections to one port.
+TEST(SVReader, RtlReadKeepsTheFirstOfTwoConnectionsToOnePort)
+{
+    const std::string path = le::test::scratch_path("twice_connected.v");
+    {
+        std::ofstream out(path);
+        out << "module top (input a, input b);\n  CELL u1 (.A(a), .A(b));\nendmodule\n";
+    }
+    Root root;
+    SVReader reader;
+    ASSERT_EQ(reader.read_rtl({path}, root, "test_lib"), 0);
+    const SchematicId top = root.get_design_schematic(find_design_by_name(root, "top"));
+    const InstanceId u1 = root.get_instance_by_name(top, "u1");
+    ASSERT_TRUE(u1.valid());
+    ASSERT_EQ(root.get_instance_pins(u1).size(), 1u);
+    const PinData *pin = root.get_pin(root.get_instance_pins(u1).front());
+    EXPECT_EQ(pin->name, "A");
+    EXPECT_EQ(root.get_net(pin->net)->name, "a");
+    std::filesystem::remove(path);
 }

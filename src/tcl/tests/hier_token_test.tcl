@@ -1,6 +1,6 @@
-# Tokens for objects below the current schematic carry their instance
-# path from it and resolve back to the same object; a token that names
-# nothing makes get_properties/report_properties fail.
+# Tokens for objects below the current schematic carry the instance path
+# they were reached by and resolve back to the same object; a token that
+# names nothing makes get_properties/report_properties fail.
 #
 # argv: <path to le_tcl shared module> <path to le_tcl_procs.tcl>
 #       <path to hier_netlist.v fixture>
@@ -45,15 +45,17 @@ check "nested .name" u_leaf [get_properties $nested .name]
 check "nested .reference_name" leaf [get_properties $nested .reference_name]
 check "nested pins" 2 [llength [get_pins -of $nested]]
 
-# mid has one Schematic however often it's placed: its objects take the
-# first, shortest path.
-check "second placement's path" instance:u_mid/u_leaf [get_instances u_mid2/u_leaf]
+# mid has one Schematic however often it's placed, but a path names one
+# placement: the token keeps the path it was reached by.
+check "second placement's path" instance:u_mid2/u_leaf [get_instances u_mid2/u_leaf]
+check "both placements" [list instance:u_mid/u_leaf instance:u_mid2/u_leaf] [get_instances u_mid*/u_leaf]
 
 check "top-level same-named instance" instance:u_leaf [get_instances u_leaf]
 check "top-level .reference_name" leaf [get_properties instance:u_leaf .reference_name]
 
-check "recursive search" \
-    [list instance:u_leaf instance:u_mid {instance:u_mid/u\/slash} instance:u_mid/u_leaf instance:u_mid2] \
+check "recursive search, once per occurrence" \
+    [list instance:u_leaf instance:u_mid {instance:u_mid/u\/slash} instance:u_mid/u_leaf \
+         instance:u_mid2 {instance:u_mid2/u\/slash} instance:u_mid2/u_leaf] \
     [get_instances **]
 check "escaped name resolves" u/slash [get_properties {instance:u_mid/u\/slash} .name]
 
@@ -61,6 +63,9 @@ check "nested net" net:u_mid/n_mid [get_nets u_mid/n_mid]
 check "nested net .name" n_mid [get_properties net:u_mid/n_mid .name]
 check "nested port" port:u_mid/a [get_ports u_mid/a]
 check "nested port .name" a [get_properties port:u_mid/a .name]
+check "a net in the second placement" net:u_mid2/n_mid [get_nets u_mid2/n_mid]
+check "a port in the second placement" port:u_mid2/a [get_ports u_mid2/a]
+check "every placement's n_mid" [list net:u_mid/n_mid net:u_mid2/n_mid] [get_nets **/n_mid]
 
 check "-of a schematic below the current one" \
     [list {instance:u_mid/u\/slash} instance:u_mid/u_leaf] [get_instances -of $mid]
@@ -88,6 +93,27 @@ set nested_y [get_pins -of $nested -filter {.name == y}]
 check "a nested pin's net is its get_nets token" net:u_mid/n_mid [get_properties $nested_y .net]
 check "the net token resolves" n_mid [get_properties [get_properties $nested_y .net] .name]
 check "the whole table agrees" net:u_mid/n_mid [dict get [get_properties $nested_y] net]
+
+# A Pin is named under its Instance, so it carries the occurrence too,
+# and what it references is named in that occurrence.
+set second [get_instances u_mid2/u_leaf]
+check "pins of the second placement" [list pin:u_mid2/u_leaf/a pin:u_mid2/u_leaf/y] [get_pins -of $second]
+check "a pin token resolves" y [get_properties pin:u_mid2/u_leaf/y .name]
+check "its net in the same occurrence" net:u_mid2/n_mid [get_properties pin:u_mid2/u_leaf/y .net]
+check "the whole table agrees" net:u_mid2/n_mid [dict get [get_properties pin:u_mid2/u_leaf/y] net]
+check "its instance in the same occurrence" instance:u_mid2/u_leaf [get_properties pin:u_mid2/u_leaf/y .instance]
+check "the first placement's pin" net:u_mid/n_mid [get_properties pin:u_mid/u_leaf/y .net]
+check "a top-level pin" net:n1 [get_properties pin:u_mid2/a .net]
+check_error "a pin of no such instance" {get_properties pin:u_mid3/u_leaf/y .name} \
+    {get_properties: "pin:u_mid3/u_leaf/y" names no object*}
+
+# full_name: the object's name in the occurrence its token names.
+check "an instance's full_name" u_mid2/u_leaf [get_properties instance:u_mid2/u_leaf .full_name]
+check "a pin's full_name" u_mid2/u_leaf/y [get_properties pin:u_mid2/u_leaf/y .full_name]
+check "a net's full_name" u_mid2/n_mid [get_properties net:u_mid2/n_mid .full_name]
+check "a top-level net's full_name" n1 [get_properties net:n1 .full_name]
+check "full_name in the table" u_mid2/u_leaf/y [dict get [get_properties pin:u_mid2/u_leaf/y] full_name]
+check "an escaped name" {u_mid2/u\/slash} [get_properties {instance:u_mid2/u\/slash} .full_name]
 
 # A Design name in two Libraries: the token names its Library.
 create_design -library [create_library -name other_lib] -name leaf

@@ -22,25 +22,25 @@ int {{snake}}_token_resolves(const char *id)
 int {{snake}}_property_count(const char *id)
 {
     const le::ReadView view = read_view();
-    return static_cast<int>(properties_of(view, le::ObjectId(resolve_{{snake}}_id(lookup(view), id))).size());
+    return static_cast<int>(properties_of_token(view, id, resolve_{{snake}}_id).size());
 }
 
 const char *{{snake}}_property_name(const char *id, int index)
 {
     const le::ReadView view = read_view();
-    return property_name_at(properties_of(view, le::ObjectId(resolve_{{snake}}_id(lookup(view), id))), index);
+    return property_name_at(properties_of_token(view, id, resolve_{{snake}}_id), index);
 }
 
 const char *{{snake}}_property_value(const char *id, int index)
 {
     const le::ReadView view = read_view();
-    return property_value_at(properties_of(view, le::ObjectId(resolve_{{snake}}_id(lookup(view), id))), index);
+    return property_value_at(properties_of_token(view, id, resolve_{{snake}}_id), index);
 }
 
 const char *{{snake}}_property_path(const char *id, const char *path)
 {
     const le::ReadView view = read_view();
-    return property_at_path(view, le::ObjectId(resolve_{{snake}}_id(lookup(view), id)), path);
+    return property_at_path(view, id, resolve_{{snake}}_id, path);
 }
 {% endfor %}
 

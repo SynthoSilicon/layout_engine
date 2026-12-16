@@ -31,8 +31,10 @@
 
 #include "database.hpp"
 #include "filter.hpp"
+#include "occurrence.hpp"
 
 #include <algorithm>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -362,6 +364,194 @@ namespace le::hierarchy
             [](const Root &r, SchematicId s) -> const std::vector<PortId> & { return r.get_schematic_ports(s); },
             [](const Root &r, PortId id) -> const std::string & { return r.get_port(id)->name; });
     }
+    /// @brief resolve_hierarchical_path, but one result per occurrence: a
+    /// Schematic reached through several Instances is matched once per
+    /// path, each result carrying the Instances walked from
+    /// `root_schematic`. Results come in path order (outermost Instance
+    /// first, each level in the Schematic's Instance order), objects of
+    /// one occurrence in the Schematic's own order.
+    template <typename LeafId, typename ByNameFn, typename EnumerateFn, typename NameOfFn>
+    std::vector<OccurrenceOf<LeafId>> resolve_hierarchical_occurrences(const Root &root, SchematicId root_schematic,
+                                                                       const std::vector<std::string> &segments, ByNameFn &&by_name,
+                                                                       EnumerateFn &&enumerate, NameOfFn &&name_of)
+    {
+        struct Reached
+        {
+            SchematicId schematic;
+            Occurrence occurrence;
+        };
+        if (segments.empty() || !root_schematic.valid())
+            return {};
+
+        // Every occurrence at or below `from`, `from` first. A Schematic
+        // already on the path is skipped, so malformed recursive data ends.
+        auto descendants = [&root](const Reached &from, std::vector<Reached> &out)
+        {
+            std::vector<SchematicId> on_path{from.schematic};
+            auto visit = [&](auto &&self, const Reached &at) -> void
+            {
+                out.push_back(at);
+                for (const InstanceId inst_id : root.get_schematic_instances(at.schematic))
+                {
+                    const InstanceData *inst = root.get_instance(inst_id);
+                    if (!inst || !inst->reference_design.valid())
+                        continue;
+                    const SchematicId child = root.get_design_schematic(inst->reference_design);
+                    if (!child.valid() || std::ranges::contains(on_path, child))
+                        continue;
+                    Reached next{child, at.occurrence};
+                    next.occurrence.path.push_back(inst_id);
+                    on_path.push_back(child);
+                    self(self, next);
+                    on_path.pop_back();
+                }
+            };
+            visit(visit, from);
+        };
+        // `**` twice can reach one occurrence two ways; keep the first.
+        auto unique = [](std::vector<Reached> &reached)
+        {
+            std::set<Occurrence> seen;
+            std::erase_if(reached, [&](const Reached &r) { return !seen.insert(r.occurrence).second; });
+        };
+
+        std::vector<Reached> frontier{{root_schematic, {}}};
+        for (size_t i = 0; i + 1 < segments.size(); ++i)
+        {
+            const std::string &segment = segments[i];
+            std::vector<Reached> next;
+            for (const Reached &at : frontier)
+            {
+                if (is_recursive_segment(segment))
+                {
+                    descendants(at, next);
+                    continue;
+                }
+                auto step = [&](InstanceId inst_id)
+                {
+                    const InstanceData *inst = root.get_instance(inst_id);
+                    if (!inst || !inst->reference_design.valid())
+                        return;
+                    const SchematicId child = root.get_design_schematic(inst->reference_design);
+                    if (!child.valid())
+                        return;
+                    Reached reached{child, at.occurrence};
+                    reached.occurrence.path.push_back(inst_id);
+                    next.push_back(std::move(reached));
+                };
+                if (!is_glob_segment(segment))
+                {
+                    step(root.get_instance_by_name(at.schematic, segment));
+                    continue;
+                }
+                for (const InstanceId inst_id : root.get_schematic_instances(at.schematic))
+                    if (const InstanceData *inst = root.get_instance(inst_id); inst && filter_detail::glob_match(segment, inst->name))
+                        step(inst_id);
+            }
+            unique(next);
+            frontier = std::move(next);
+            if (frontier.empty())
+                return {};
+        }
+
+        const std::string &leaf = segments.back();
+        if (is_recursive_segment(leaf))
+        {
+            std::vector<Reached> all;
+            for (const Reached &at : frontier)
+                descendants(at, all);
+            unique(all);
+            frontier = std::move(all);
+        }
+        std::vector<OccurrenceOf<LeafId>> results;
+        for (const Reached &at : frontier)
+        {
+            if (is_recursive_segment(leaf) || is_glob_segment(leaf))
+            {
+                const bool any = is_recursive_segment(leaf);
+                for (const LeafId id : enumerate(root, at.schematic))
+                    if (any || filter_detail::glob_match(leaf, name_of(root, id)))
+                        results.push_back({id, at.occurrence});
+            }
+            else if (const LeafId id = by_name(root, at.schematic, leaf); id.valid())
+                results.push_back({id, at.occurrence});
+        }
+        return results;
+    }
+
+    /// @brief resolve_hierarchical_occurrences for Instances: the form
+    /// TCL's `get_instances` uses.
+    inline std::vector<OccurrenceOf<InstanceId>> resolve_instance_occurrences(const Root &root, SchematicId root_schematic,
+                                                                            const std::vector<std::string> &segments)
+    {
+        return resolve_hierarchical_occurrences<InstanceId>(
+            root, root_schematic, segments,
+            [](const Root &r, SchematicId s, const std::string &n) { return r.get_instance_by_name(s, n); },
+            [](const Root &r, SchematicId s) -> const std::vector<InstanceId> & { return r.get_schematic_instances(s); },
+            [](const Root &r, InstanceId id) -> const std::string & { return r.get_instance(id)->name; });
+    }
+
+    /// @brief resolve_hierarchical_occurrences for Nets.
+    inline std::vector<OccurrenceOf<NetId>> resolve_net_occurrences(const Root &root, SchematicId root_schematic,
+                                                                  const std::vector<std::string> &segments)
+    {
+        return resolve_hierarchical_occurrences<NetId>(
+            root, root_schematic, segments,
+            [](const Root &r, SchematicId s, const std::string &n) { return r.get_net_by_name(s, n); },
+            [](const Root &r, SchematicId s) -> const std::vector<NetId> & { return r.get_schematic_nets(s); },
+            [](const Root &r, NetId id) -> const std::string & { return r.get_net(id)->name; });
+    }
+
+    /// @brief resolve_hierarchical_occurrences for Ports.
+    inline std::vector<OccurrenceOf<PortId>> resolve_port_occurrences(const Root &root, SchematicId root_schematic,
+                                                                    const std::vector<std::string> &segments)
+    {
+        return resolve_hierarchical_occurrences<PortId>(
+            root, root_schematic, segments,
+            [](const Root &r, SchematicId s, const std::string &n) { return r.get_port_by_name(s, n); },
+            [](const Root &r, SchematicId s) -> const std::vector<PortId> & { return r.get_schematic_ports(s); },
+            [](const Root &r, PortId id) -> const std::string & { return r.get_port(id)->name; });
+    }
+
+    /// @brief The Schematic each step of `occurrence` reaches from `start`:
+    /// `start` first, then the Schematic of each Instance's Design. Stops
+    /// before an Instance that isn't in the Schematic before it or reaches
+    /// no Schematic, so a stale occurrence yields a shorter list.
+    inline std::vector<SchematicId> occurrence_schematics(const Root &root, SchematicId start, const Occurrence &occurrence)
+    {
+        std::vector<SchematicId> reached{start};
+        for (const InstanceId id : occurrence.path)
+        {
+            const InstanceData *inst = root.get_instance(id);
+            if (!inst || inst->schematic != reached.back() || !inst->reference_design.valid())
+                break;
+            const SchematicId child = root.get_design_schematic(inst->reference_design);
+            if (!child.valid())
+                break;
+            reached.push_back(child);
+        }
+        return reached;
+    }
+
+    /// @brief descend_exact, also recording the Instances it walks.
+    inline SchematicId descend_exact(const Root &root, SchematicId start, std::span<const std::string> segments, Occurrence &walked)
+    {
+        walked.path.clear();
+        SchematicId schematic = start;
+        for (const std::string &segment : segments)
+        {
+            const InstanceId inst_id = root.get_instance_by_name(schematic, segment);
+            const InstanceData *inst = root.get_instance(inst_id);
+            if (!inst || !inst->reference_design.valid())
+                return {};
+            schematic = root.get_design_schematic(inst->reference_design);
+            if (!schematic.valid())
+                return {};
+            walked.path.push_back(inst_id);
+        }
+        return schematic;
+    }
+
     /// @brief The Schematic reached from `start` by following each of
     /// `segments` as an exact Instance name (no glob or "**"), or an
     /// invalid id when a segment doesn't match or reaches no Schematic.

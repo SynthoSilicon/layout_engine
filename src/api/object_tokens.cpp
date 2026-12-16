@@ -3,6 +3,7 @@
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <format>
 #include <span>
@@ -56,18 +57,29 @@ namespace le::tokens
     {
         if (owner == lk.schematic)
             return name;
+        if (!lk.occurrence.empty())
+        {
+            const std::vector<SchematicId> reached = hierarchy::occurrence_schematics(lk.root, lk.schematic, lk.occurrence);
+            if (const auto at = std::ranges::find(reached, owner); at != reached.end())
+            {
+                std::string path;
+                for (const InstanceId id : std::span(lk.occurrence.path).first(static_cast<size_t>(at - reached.begin())))
+                    path += hierarchy::escape_segment(lk.root.get_instance(id)->name) + "/";
+                return path + hierarchy::escape_segment(name);
+            }
+        }
         const auto &paths = schematic_paths(lk);
         const auto it = paths.find(owner);
         return it == paths.end() ? name : it->second + hierarchy::escape_segment(name);
     }
 
-    SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf)
+    SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked)
     {
         const std::vector<std::string> segments = hierarchy::split_path(name);
         if (segments.size() < 2)
             return SchematicId{};
         leaf = segments.back();
-        return hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1));
+        return hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1), walked);
     }
 
     std::string format_design_id(const Lookup &lk, DesignId id)

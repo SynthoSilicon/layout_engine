@@ -36,6 +36,18 @@ namespace le
 {
     namespace
     {
+        // A Pin's name is unique within its Instance, so a port connected
+        // twice (invalid Verilog that read_rtl still parses) keeps its first
+        // connection.
+        void create_pin_or_warn(Root &root, const PinData &data)
+        {
+            if (root.create_pin(data).valid())
+                return;
+            const InstanceData *instance = root.get_instance(data.instance);
+            spdlog::warn("instance {} connects pin {} more than once; keeping the first connection", instance ? instance->name : std::string(),
+                         data.name);
+        }
+
         // slang::DiagnosticEngine::reportAll's own report already
         // formats each diagnostic on its own line ("<file>:<line>:<col>:
         // error|warning|note: <text>", per slang's own convention) - this
@@ -688,7 +700,7 @@ namespace le
                                              .direction = direction};
                             pin_data.net = get_or_create_net(root, parent_schematic_id,
                                                              fmt::format("{}[{}]", named.symbol.name, sig_bit));
-                            root.create_pin(pin_data);
+                            create_pin_or_warn(root, pin_data);
                         }
                         continue;
                     }
@@ -696,7 +708,7 @@ namespace le
 
                 PinData pin_data{.instance = instance_id, .name = port_name, .direction = direction};
                 populate_pin_from_expression(root, parent_schematic_id, pin_data, expr, source_manager);
-                root.create_pin(pin_data);
+                create_pin_or_warn(root, pin_data);
             }
         }
 
@@ -915,7 +927,7 @@ namespace le
                 if (value_node)
                     classify_simple_connection_text(root, parent_schematic_id, pin_data,
                                                     source_text(source_manager, value_node->sourceRange()));
-                root.create_pin(pin_data);
+                create_pin_or_warn(root, pin_data);
             }
         }
     }
@@ -1244,7 +1256,7 @@ namespace le
                     if (value_node)
                         classify_simple_connection_text(root, schematic_id, pin_data,
                                                         source_text(source_manager, value_node->sourceRange()));
-                    root.create_pin(pin_data);
+                    create_pin_or_warn(root, pin_data);
                 }
             }
         }

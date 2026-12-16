@@ -2523,7 +2523,7 @@ Creates a Pin and returns its token. Pin: Logical connection point on an Instanc
 | --- | --- | --- | --- |
 | `-instance` | `token` | yes | Parent Instance token |
 | `-net` | `token` | no | The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index) |
-| `-name` | `str` | yes | The pin name as connected in source, e.g. the A in .A(net23) |
+| `-name` | `str` | yes | The pin name as connected in source, e.g. the A in .A(net23) - unique within its instance |
 | `-direction` | `SignalDirection` | no | The pin's direction, if known |
 | `-raw_expression` | `str` | no | The connection expression exactly as written in the source |
 
@@ -2650,7 +2650,7 @@ Deletes a Schematic, or a list of them, and everything they own.
 
 `get_instances [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
 
-Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing "/" is a hierarchical path: each part is a name or glob, and "**" matches any depth (e.g. "top/a/b/**" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf.
+Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing "/" is a hierarchical path: each part is a name or glob, and "**" matches any depth (e.g. "top/a/b/**" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf, once per place a path reaches it: a design placed twice gives two tokens.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2674,7 +2674,7 @@ Returns the NetBus objects matching the given names and filters, as tokens. NetB
 
 `get_nets [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
 
-Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing "/" is a hierarchical path ending at a net: each part is a name or glob, and "**" matches any depth (e.g. "u_block/u_aes/address[7]", or "top/a/b/**" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1.
+Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing "/" is a hierarchical path ending at a net: each part is a name or glob, and "**" matches any depth (e.g. "u_block/u_aes/address[7]", or "top/a/b/**" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2684,12 +2684,13 @@ Returns the nets matching the given names and filters - one net per bit of a sch
 
 ### get_pins
 
-`get_pins [-of <token>...] [-filter <expr>] [-help]`
+`get_pins [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
 
 Returns the Pin objects matching the given names and filters, as tokens. Pin: Logical connection point on an Instance (Verilog instance port connection)
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
 | `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
@@ -2709,7 +2710,7 @@ Returns the PortBus objects matching the given names and filters, as tokens. Por
 
 `get_ports [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
 
-Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing "/" is a hierarchical path ending at a port: each part is a name or glob, and "**" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a.
+Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing "/" is a hierarchical path ending at a port: each part is a name or glob, and "**" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a, once per place a path reaches it: a design placed twice gives two tokens.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2801,7 +2802,7 @@ Changes the given fields of a Pin; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-instance` | `token` | no | Move it to this Instance (token) |
 | `-net` | `token` | no | The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index); an empty value clears it |
-| `-name` | `str` | no | The pin name as connected in source, e.g. the A in .A(net23) |
+| `-name` | `str` | no | The pin name as connected in source, e.g. the A in .A(net23) - unique within its instance |
 | `-direction` | `SignalDirection` | no | The pin's direction, if known |
 | `-raw_expression` | `str` | no | The connection expression exactly as written in the source |
 

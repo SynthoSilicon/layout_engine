@@ -227,14 +227,17 @@ namespace le
 #include "generated/api/view_search_decls.inc"
         /// @brief `id`'s property table, as the Property Viewer and Tcl
         /// show it (lengths in microns); empty if it doesn't exist.
-        std::vector<PropertyValue> properties(const ObjectId &id) const;
+        /// References into a Schematic on `occurrence`'s walk are named in
+        /// that occurrence, as is a netlist object's `full_name`.
+        std::vector<PropertyValue> properties(const ObjectId &id, const Occurrence &occurrence = {}) const;
         /// @brief `id`'s owner; nullopt for a class with none or an id that doesn't exist.
         std::optional<ObjectId> parent(const ObjectId &id) const;
         /// @brief `path` (`.name`, or chained like `.terminal.name`, as in
         /// a -filter) read off `id`, in microns: nullopt if `id` doesn't
         /// exist or the path leads nowhere; an error if it doesn't parse or
-        /// names no field.
-        std::expected<std::optional<PropertyValue>, std::string> property(const ObjectId &id, const std::string &path) const;
+        /// names no field. Named in `occurrence`, as properties().
+        std::expected<std::optional<PropertyValue>, std::string> property(const ObjectId &id, const std::string &path,
+                                                                          const Occurrence &occurrence = {}) const;
         /// @brief The Instances a hierarchical `path` (`u1/u2/*`, `**` for
         /// any depth) names under `of`, or the current Schematic if `of`
         /// isn't valid, narrowed by a -filter expression.
@@ -244,12 +247,31 @@ namespace le
         std::expected<std::vector<NetId>, std::string> get_nets_by_path(SchematicId of, const std::string &path, const std::string &filter = {}) const;
         /// @brief get_instances_by_path for Ports.
         std::expected<std::vector<PortId>, std::string> get_ports_by_path(SchematicId of, const std::string &path, const std::string &filter = {}) const;
+        /// @brief get_instances_by_path, one result per occurrence: an
+        /// Instance of a Schematic placed twice is found twice, each with
+        /// the Instances walked to it from the current Schematic (give an
+        /// invalid `of` for that).
+        std::expected<std::vector<OccurrenceOf<InstanceId>>, std::string> get_instance_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                           const std::string &filter = {}) const;
+        /// @brief get_instance_occurrences_by_path for Nets.
+        std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_net_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                 const std::string &filter = {}) const;
+        /// @brief get_instance_occurrences_by_path for Ports.
+        std::expected<std::vector<OccurrenceOf<PortId>>, std::string> get_port_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                   const std::string &filter = {}) const;
         /// @brief The object a Tcl object token (`net:VDD`, `design:lib/top`,
         /// `shape:12`) names, resolved as the Tcl commands resolve it:
         /// per-parent names within the current Abstract, Layout or Schematic
         /// (a Schematic's objects also by Instance path from it). An error,
         /// worded as the commands word it, if the token names nothing.
         std::expected<ObjectId, std::string> resolve_token(std::string_view token) const;
+        /// @brief resolve_token, with the occurrence the token names: the
+        /// Instances its path walks from the current Schematic (empty for
+        /// an object not below it).
+        std::expected<OccurrenceOf<ObjectId>, std::string> resolve_occurrence_token(std::string_view token) const;
+        /// @brief `id`'s Tcl token, named from the current objects and in
+        /// `occurrence`; the bare prefix if it doesn't exist.
+        std::string format_token(const ObjectId &id, const Occurrence &occurrence = {}) const;
         /// @brief resolve_token, also failing when the token names another
         /// kind of object than `IdT`.
         template <typename IdT>
@@ -321,6 +343,13 @@ namespace le
         /// (a Schematic's objects also by Instance path from it). An error,
         /// worded as the commands word it, if the token names nothing.
         std::expected<ObjectId, std::string> resolve_token(std::string_view token) const;
+        /// @brief resolve_token, with the occurrence the token names: the
+        /// Instances its path walks from the current Schematic (empty for
+        /// an object not below it).
+        std::expected<OccurrenceOf<ObjectId>, std::string> resolve_occurrence_token(std::string_view token) const;
+        /// @brief `id`'s Tcl token, named from the current objects and in
+        /// `occurrence`; the bare prefix if it doesn't exist.
+        std::string format_token(const ObjectId &id, const Occurrence &occurrence = {}) const;
         /// @brief resolve_token, also failing when the token names another
         /// kind of object than `IdT`.
         template <typename IdT>

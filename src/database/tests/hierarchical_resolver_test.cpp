@@ -240,3 +240,54 @@ TEST(HierarchicalResolver, SchematicPathsEscapesInstanceNames)
     EXPECT_EQ(paths.at(f.b_schematic), "x\\/y/b/");
     EXPECT_EQ(descend_exact(f.root, schematic, split_path("x\\/y/b")), f.b_schematic);
 }
+
+TEST(HierarchicalResolver, OccurrencesKeepEachPlacementsPath)
+{
+    Fixture f;
+    // b and b2 both reach B: n1 is one Net found once per placement.
+    const auto found = resolve_net_occurrences(f.root, f.top_schematic, split_path("a/b*/n1"));
+    ASSERT_EQ(found.size(), 2u);
+    EXPECT_EQ(found[0], (OccurrenceOf<NetId>{f.net_n1, {{f.inst_a, f.inst_b}}}));
+    EXPECT_EQ(found[1], (OccurrenceOf<NetId>{f.net_n1, {{f.inst_a, f.inst_b2}}}));
+
+    const auto exact = resolve_instance_occurrences(f.root, f.top_schematic, split_path("a/b2/u_leaf"));
+    ASSERT_EQ(exact.size(), 1u);
+    EXPECT_EQ(exact[0], (OccurrenceOf<InstanceId>{f.inst_u_leaf, {{f.inst_a, f.inst_b2}}}));
+}
+
+TEST(HierarchicalResolver, RecursiveOccurrencesListEveryPlacementOnce)
+{
+    Fixture f;
+    const auto all = resolve_instance_occurrences(f.root, f.top_schematic, split_path("**"));
+    const std::vector<OccurrenceOf<InstanceId>> expected{
+        {f.inst_a, {}},
+        {f.inst_b, {{f.inst_a}}},
+        {f.inst_b2, {{f.inst_a}}},
+        {f.inst_u_leaf, {{f.inst_a, f.inst_b}}},
+        {f.inst_u_leaf, {{f.inst_a, f.inst_b2}}},
+    };
+    EXPECT_EQ(all, expected);
+    // "**" twice reaches each occurrence by several splits; each is kept once.
+    EXPECT_EQ(resolve_instance_occurrences(f.root, f.top_schematic, split_path("**/**/u_leaf")).size(), 2u);
+}
+
+TEST(HierarchicalResolver, OccurrenceSchematicsStopAtAStaleStep)
+{
+    Fixture f;
+    EXPECT_EQ(occurrence_schematics(f.root, f.top_schematic, {{f.inst_a, f.inst_b2}}),
+              (std::vector<SchematicId>{f.top_schematic, f.a_schematic, f.b_schematic}));
+    // inst_b isn't in TOP's Schematic, so the walk stops at the start.
+    EXPECT_EQ(occurrence_schematics(f.root, f.top_schematic, {{f.inst_b}}), (std::vector<SchematicId>{f.top_schematic}));
+    // u_leaf's Design has no Schematic: the walk ends before it.
+    EXPECT_EQ(occurrence_schematics(f.root, f.top_schematic, {{f.inst_a, f.inst_b, f.inst_u_leaf}}),
+              (std::vector<SchematicId>{f.top_schematic, f.a_schematic, f.b_schematic}));
+}
+
+TEST(HierarchicalResolver, DescendExactRecordsTheInstancesWalked)
+{
+    Fixture f;
+    Occurrence walked;
+    const std::vector<std::string> segments{"a", "b2"};
+    EXPECT_EQ(descend_exact(f.root, f.top_schematic, segments, walked), f.b_schematic);
+    EXPECT_EQ(walked.path, (std::vector<InstanceId>{f.inst_a, f.inst_b2}));
+}

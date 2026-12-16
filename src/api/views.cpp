@@ -463,11 +463,15 @@ namespace le
     std::expected<bool, std::string> WriteView::redo() { return edit::redo(*handle_); }
 
 #include "generated/api/view_search_defs.inc"
-    std::vector<PropertyValue> ReadView::properties(const ObjectId &id) const { return edit::object_properties(*handle_, id); }
-    std::optional<ObjectId> ReadView::parent(const ObjectId &id) const { return edit::object_parent(*handle_, id); }
-    std::expected<std::optional<PropertyValue>, std::string> ReadView::property(const ObjectId &id, const std::string &path) const
+    std::vector<PropertyValue> ReadView::properties(const ObjectId &id, const Occurrence &occurrence) const
     {
-        return edit::object_property_path(*handle_, id, path);
+        return edit::object_properties(*handle_, id, occurrence);
+    }
+    std::optional<ObjectId> ReadView::parent(const ObjectId &id) const { return edit::object_parent(*handle_, id); }
+    std::expected<std::optional<PropertyValue>, std::string> ReadView::property(const ObjectId &id, const std::string &path,
+                                                                                const Occurrence &occurrence) const
+    {
+        return edit::object_property_path(*handle_, id, path, occurrence);
     }
     std::expected<std::vector<InstanceId>, std::string> ReadView::get_instances_by_path(SchematicId of, const std::string &path,
                                                                                         const std::string &filter) const
@@ -482,6 +486,53 @@ namespace le
     {
         return edit::get_ports_by_path(*handle_, of, path, filter);
     }
+    std::expected<std::vector<OccurrenceOf<InstanceId>>, std::string> ReadView::get_instance_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                                 const std::string &filter) const
+    {
+        return edit::get_instance_occurrences_by_path(*handle_, of, path, filter);
+    }
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> ReadView::get_net_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                       const std::string &filter) const
+    {
+        return edit::get_net_occurrences_by_path(*handle_, of, path, filter);
+    }
+    std::expected<std::vector<OccurrenceOf<PortId>>, std::string> ReadView::get_port_occurrences_by_path(SchematicId of, const std::string &path,
+                                                                                                         const std::string &filter) const
+    {
+        return edit::get_port_occurrences_by_path(*handle_, of, path, filter);
+    }
+
+    namespace
+    {
+        template <typename View>
+        std::expected<OccurrenceOf<ObjectId>, std::string> resolve_occurrence_token_in(const View &view, std::string_view token)
+        {
+            const tokens::Lookup lk = tokens::lookup(view);
+            const std::expected<ObjectId, std::string> id = tokens::resolve_token(lk, token);
+            if (!id)
+                return std::unexpected(id.error());
+            return OccurrenceOf<ObjectId>{*id, lk.occurrence};
+        }
+
+        template <typename View>
+        std::string format_token_in(const View &view, const ObjectId &id, const Occurrence &occurrence)
+        {
+            const tokens::Lookup lk = tokens::lookup(view);
+            lk.occurrence = occurrence;
+            return tokens::format_token(lk, id);
+        }
+    }
+
+    std::expected<OccurrenceOf<ObjectId>, std::string> ReadView::resolve_occurrence_token(std::string_view token) const
+    {
+        return resolve_occurrence_token_in(*this, token);
+    }
+    std::string ReadView::format_token(const ObjectId &id, const Occurrence &occurrence) const { return format_token_in(*this, id, occurrence); }
+    std::expected<OccurrenceOf<ObjectId>, std::string> WriteView::resolve_occurrence_token(std::string_view token) const
+    {
+        return resolve_occurrence_token_in(*this, token);
+    }
+    std::string WriteView::format_token(const ObjectId &id, const Occurrence &occurrence) const { return format_token_in(*this, id, occurrence); }
     std::expected<ObjectId, std::string> ReadView::resolve_token(std::string_view token) const
     {
         return tokens::resolve_token(tokens::lookup(*this), token);

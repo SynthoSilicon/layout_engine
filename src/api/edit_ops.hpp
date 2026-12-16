@@ -339,14 +339,18 @@ namespace le::edit
 #include "generated/api/search_decls.inc"
 
     /// @brief `id`'s property table, as the Property Viewer and Tcl show it
-    /// (lengths in microns); empty if it doesn't exist.
-    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id);
+    /// (lengths in microns); empty if it doesn't exist. References into a
+    /// Schematic on `occurrence`'s walk are named in that occurrence, and
+    /// a netlist object's `full_name` is its own name there.
+    std::vector<PropertyValue> object_properties(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence = {});
     /// @brief `id`'s owner; nullopt for a class with none or an id that doesn't exist.
     std::optional<ObjectId> object_parent(const LeHandle &handle, const ObjectId &id);
     /// @brief `path` (`.name`, or chained like `.terminal.name`) read off
     /// `id`, in microns: nullopt if `id` doesn't exist or the path leads
-    /// nowhere; an error if it doesn't parse or names no field.
-    std::expected<std::optional<PropertyValue>, std::string> object_property_path(const LeHandle &handle, const ObjectId &id, const std::string &path);
+    /// nowhere; an error if it doesn't parse or names no field. Named in
+    /// `occurrence`, as object_properties.
+    std::expected<std::optional<PropertyValue>, std::string> object_property_path(const LeHandle &handle, const ObjectId &id, const std::string &path,
+                                                                                  const Occurrence &occurrence = {});
     /// @brief The Instances a hierarchical `path` (`u1/u2/*`, `**` for any
     /// depth) names under `of`, or the current Schematic if `of` doesn't
     /// exist, narrowed by a -filter expression (in microns).
@@ -358,6 +362,19 @@ namespace le::edit
     /// @brief get_instances_by_path for Ports.
     std::expected<std::vector<PortId>, std::string> get_ports_by_path(const LeHandle &handle, SchematicId of, const std::string &path,
                                                                       const std::string &filter);
+    /// @brief get_instances_by_path, one result per occurrence: an
+    /// Instance of a Schematic instantiated twice is found twice, each with
+    /// the Instances walked from the current Schematic (`of` must be it or
+    /// invalid for the occurrence to name the walk from the current one).
+    std::expected<std::vector<OccurrenceOf<InstanceId>>, std::string> get_instance_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                                       const std::string &path,
+                                                                                                       const std::string &filter);
+    /// @brief get_instance_occurrences_by_path for Nets.
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_net_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                             const std::string &path, const std::string &filter);
+    /// @brief get_instance_occurrences_by_path for Ports.
+    std::expected<std::vector<OccurrenceOf<PortId>>, std::string> get_port_occurrences_by_path(const LeHandle &handle, SchematicId of,
+                                                                                               const std::string &path, const std::string &filter);
 
     // --- Netlist edits that keep the Layout linked ---
 

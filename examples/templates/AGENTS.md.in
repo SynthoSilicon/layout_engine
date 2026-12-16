@@ -222,7 +222,13 @@ on it. `render=` needs no schema version bump.
    fails.
 
 Take objects as core-style tokens (`layer:M1`, `net:VDD`, `xyz_marker:a`)
-and resolve them with `view.resolve_token<le::NetId>(token)`. A command
+and resolve them with `view.resolve_token<le::NetId>(token)`. A netlist
+token below the current Schematic names one placement (`pin:u2/u1/A`):
+when that matters (timing, per-placement results), resolve it with
+`view.resolve_occurrence_token(token)`, which also gives the
+`le::Occurrence` (the Instances walked), and pass that occurrence to
+`view.properties`/`view.property`/`view.format_token` so what it
+references is named in the same placement. A command
 SWIG can't express goes in `le_ext_xyz_ext_init_tcl(Tcl_Interp *)` with
 `TCL_INIT`. A script extension writes only the proc layer, calling
 existing Tcl commands.
