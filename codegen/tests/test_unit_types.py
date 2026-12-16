@@ -6,7 +6,7 @@ import unittest
 
 from codegen.emitters import tcl_shim
 from codegen.schema import TYPEMAP, UNIT_TYPES, Field, Klass, Schema, tcl_help_description
-from codegen.validation import UnitFieldsRule
+from codegen.validation import SharedArrayFieldsRule, UnitFieldsRule
 
 
 def _schema(delay_list=False):
@@ -44,10 +44,28 @@ class TestUnitTypes(unittest.TestCase):
         self.assertIn("const le::UserUnits user_units = view.user_units();", tcl_shim.update_native_body(arc))
         self.assertIn("session's time unit", tcl_help_description(arc.fields[1]))
 
-    def test_a_unit_field_is_a_single_value_on_a_pooled_class(self):
+    def test_a_unit_field_is_on_a_pooled_class(self):
         self.assertEqual(UnitFieldsRule("r", "").validate(_schema()), [])
-        errors = UnitFieldsRule("r", "").validate(_schema(delay_list=True))
-        self.assertTrue(any("can't be a list" in e.message for e in errors), errors)
+        self.assertEqual(UnitFieldsRule("r", "").validate(_schema(delay_list=True)), [])
+        point = Klass(name="P", description="P", has_pool=False, fields=[Field(name="t", description="T", type="time", is_list=True)])
+        schema = Schema(name="t", description="", namespace="le", version="1.0.0", classes=[point])
+        errors = UnitFieldsRule("r", "").validate(schema)
+        self.assertTrue(any("pooled class" in e.message for e in errors), errors)
+
+    def test_a_unit_list_converts_each_element(self):
+        for shared in (False, True):
+            schema = _schema(delay_list=True)
+            arc = schema.classes[1]
+            delay = arc.fields[1]
+            delay.shared_array = shared
+            self.assertEqual(SharedArrayFieldsRule("r", "").validate(schema), [])
+            self.assertEqual(delay.scalar_list_kind(), "number")
+            body = "\n".join(delay.scalar_list_parse_lines("create", lambda message, *args: ["return 0;"]))
+            self.assertIn("le::from_user_units(item, le::PropertyValue::Unit::TIME, user_units)", body)
+            self.assertIn("const le::UserUnits user_units = view.user_units();", tcl_shim.create_native_body(arc))
+            shown = delay.wrap_with_to_display_property("data.delay", "le")
+            self.assertIn("make_string", shown)
+            self.assertTrue(shown.endswith(", le::PropertyValue::Unit::TIME)"), shown)
 
 
 if __name__ == "__main__":
