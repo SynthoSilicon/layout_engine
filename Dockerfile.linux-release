@@ -216,7 +216,8 @@ RUN mkdir -p /tmp/bundle-smoke-test \
 # archives, headers and LayoutEngineConfig.cmake, with the bundle in
 # bundle/ - from the same Release tree, which has no extensions. Smoke-
 # tested as `le install` uses it: examples/templates/command and
-# examples/extensions/parallel_ext (oneTBB through le::tbb) and
+# examples/extensions/parallel_ext (oneTBB through le::tbb, and a GUI with
+# its own GUI_ICONS sheet, so le_shell relinks with an extension GUI) and
 # parallel_client_ext (calling parallel_ext's C++) built against
 # it by a project of its own, with the extension's C++ and Tcl tests run
 # through the relinked le_shell, then its bundle installed. That bundle must
