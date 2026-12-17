@@ -553,7 +553,12 @@ plus `-g`) unless `LE_ENABLE_TRACY` says otherwise. See the
 `build-test` skill and `docs/BUILD.md` (the rootless conda-forge
 toolchain, `toolchain/pixi.toml`/`pixi.lock`, which `le toolchain` also
 uses). Docker: `docker compose run --rm
-ci` (`Dockerfile.linux-ci`); releases come from `Dockerfile.linux-release`,
+ci` (`Dockerfile.linux-ci`). GitHub CI (`.github/workflows/ci.yml`) runs it
+through `scripts/ci_docker_run.sh` (a cached ccache, 4 jobs) in two tiers:
+every PR gets the GCC Debug build and tests (and `le-integration` when a
+change can affect `le`); Clang, the Release build and `le-toolchain` run
+nightly, on demand, on a PR labelled `full-ci`, and from `release.yml`
+before a tag is released. Releases come from `Dockerfile.linux-release`,
 which packages the `bundle` install component (`cmake --install <build>
 --component bundle --prefix <dir>`: a flat, relocatable directory whose own
 files win over a build tree's - `find_resource` looks beside the executable
