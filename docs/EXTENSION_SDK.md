@@ -965,7 +965,11 @@ changes. `on_hover` fires when the mouse moves without a press, and
 `on_enter`/`on_exit` when the mode is chosen and left. Escape doesn't
 leave the mode: the mode buttons, S/E/R and `set_mode` do. Change the
 design with `run_tcl_command`, never `write()`, as everywhere in the GUI.
-Nothing snaps for you: `ModeEvent` holds the raw point.
+`ModeEvent` holds the raw point. To drop or drag a Placement where core
+Move would land it, ask `context.read().snap_placement(id, wanted)`: the
+location and orientation under the session's snap mode (SITE rows and
+their legal orientations, the fin grid or the manufacturing grid), or the
+mode you pass.
 
 `GuiMode::cursor` (an `ImGuiMouseCursor`, default the arrow) is the mouse
 cursor over the design view while the mode is current. A handler can
@@ -1224,7 +1228,7 @@ release without notice.
 - the shape operations' types: `le::shape_ops::LayerOrPurpose`,
   `le::shape_ops::ShapeParent`, `le::BooleanOp`, `le::FractureDirection`
 - the session state types: `le::SelectedObject`, `le::ShapePiece`,
-  `le::SelectableObject`, `le::Ruler`, `le::ViewState`, `le::ViewFlip`,
+  `le::SelectableObject`, `le::PlacementSnap`, `le::Ruler`, `le::ViewState`, `le::ViewFlip`,
   `le::LefLayerWriteMode`
 - the Tcl helpers `register_command_help` (with its optional attributes
   dict), `help` and `man`
@@ -1327,6 +1331,8 @@ The first version.
   `ShapeSnapMode`, `OrientationOp`, `OrientationOpError` and `ResizeAxis`.
 - Mode cursors (added in 0.3, without a version bump): `GuiMode::cursor`,
   `ExtGuiContext::set_cursor`/`reset_cursor`.
+- `ReadView::snap_placement` and `PlacementSnap` (added in 0.3, without a
+  version bump): where core Move would land a Placement.
 - The Layers panel, view options and settings on the views (added in 0.3,
   without a version bump): `layer_rows` (`LayerRow`), `purposes`,
   layer/purpose visibility and selectability, the value filters

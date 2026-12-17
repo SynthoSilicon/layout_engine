@@ -216,6 +216,12 @@ namespace le::edit
     PlacementSnapMode placement_snap_mode(const LeHandle &handle);
     /// @brief Whether the open Layout has what `mode` snaps to.
     bool placement_snap_mode_available(const LeHandle &handle, PlacementSnapMode mode);
+    /// @brief Where core Move would land `placement` if dragged so its
+    /// location (placed-bbox lower-left) were `wanted`, under `mode` (the
+    /// session's snap mode when unset): the location and orientation.
+    /// nullopt for a Placement that doesn't resolve or has no location.
+    std::optional<PlacementSnap> snap_placement(const LeHandle &handle, PlacementId placement, Point wanted,
+                                                std::optional<PlacementSnapMode> mode);
 
     /// @brief Deletes the selected shape pieces as one undo step; a Shape or
     /// Wire left with no geometry is deleted too. How many pieces it deleted.

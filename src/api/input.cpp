@@ -992,6 +992,23 @@ namespace le::edit
         return PlacementSnapper::available(handle.root, handle.current_layout(), mode);
     }
 
+    std::optional<PlacementSnap> snap_placement(const LeHandle &handle, PlacementId placement, Point wanted,
+                                                std::optional<PlacementSnapMode> mode)
+    {
+        const PlacementData *data = handle.root.get_placement(placement);
+        if (!data || !data->location)
+            return std::nullopt;
+        // The planner core Move uses, with the delta from where it is now.
+        const Point delta{.x = wanted.x - data->location->x, .y = wanted.y - data->location->y};
+        const int remaining_depth = std::max(0, handle.hierarchy_depth() - 1);
+        const PlacementId one[] = {placement};
+        const std::vector<PlacementMoveTarget> targets = plan_placement_move(handle.root, data->layout, one, Orientation::N, delta,
+                                                                             mode.value_or(handle.placement_snap_mode()), remaining_depth);
+        if (targets.empty())
+            return std::nullopt;
+        return PlacementSnap{.location = targets.front().location, .orientation = targets.front().orientation};
+    }
+
     size_t delete_selected_pieces(LeHandle &handle) { return static_cast<size_t>(delete_selected_pieces_unlocked(&handle)); }
 
     size_t selected_locked_placement_count(const LeHandle &handle) { return static_cast<size_t>(locked_placement_count_unlocked(&handle)); }

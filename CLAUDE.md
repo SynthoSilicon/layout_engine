@@ -53,7 +53,7 @@ fails on a temp path that isn't unique to its process.
   placements), `object_filters.hpp` (the Layers panel's value filters:
   Placement type/status, Route use, and a route Wire's or Shape's routing
   status/SHAPE), `session_types.hpp` (session state the SDK also names:
-  `SelectedObject`/`ShapePiece`, `Ruler`, `ViewState`/`ViewFlip`,
+  `SelectedObject`/`ShapePiece`, `PlacementSnap`, `Ruler`, `ViewState`/`ViewFlip`,
   `LefLayerWriteMode`). Code only one module uses lives in that module.
 - `src/pipelines/` — the render pipeline, one oneTBB `flow::graph`
   (`ViewRenderPipeline`, design in `plans/PIPELINE_REFACTOR.md`):

@@ -142,6 +142,14 @@ namespace le
         PlacementSnapMode placement_snap_mode() const;
         /// @brief Whether the open Layout has what `mode` snaps to.
         bool placement_snap_mode_available(PlacementSnapMode mode) const;
+        /// @brief Where core Move would land `placement` if dragged so its
+        /// location (placed-bbox lower-left, dbu) were `wanted`: the same
+        /// SITE row/orientation, fin grid or manufacturing grid snapping,
+        /// under `mode` or the session's snap mode. nullopt for a Placement
+        /// that doesn't resolve or has no location. It doesn't check that
+        /// the Placement may move (FIXED/COVER).
+        std::optional<PlacementSnap> snap_placement(PlacementId placement, Point wanted,
+                                                    std::optional<PlacementSnapMode> mode = std::nullopt) const;
         /// @brief How many selected placements are FIXED or COVER.
         size_t selected_locked_placement_count() const;
         /// @brief Whether placements are selected and every one is FIXED.
