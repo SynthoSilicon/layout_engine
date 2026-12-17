@@ -353,6 +353,36 @@ TEST(HelloExt, ProbesKeepTheirOccurrence)
     EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
 }
 
+// A list of a physical quantity: stored in SI, its property a list in the
+// session's user units. A SharedArray held from the object keeps its SI
+// values whatever the user units become.
+TEST(HelloExt, UnitListsReadInUserUnits)
+{
+    le::Session session;
+    le::HelloDelayId delay;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        delay = view.create_hello_delay({.library = library, .name = "d1", .delay = 1e-9, .slews = std::vector<double>{1e-11, 2e-10}, .loads = {3e-15}})
+                    .value();
+    }
+    const le::SharedArray<double> held = session.read().root().get_hello_delay(delay)->slews;
+    const auto shown = [&](const std::string &path) { return session.read().property(delay, path).value()->string_value; };
+    EXPECT_EQ(shown(".slews"), "0.01 0.2");
+    EXPECT_EQ(shown(".loads"), "0.003");
+
+    le::UserUnits ps;
+    ps.time = 1e-12;
+    ps.capacitance = 1e-15;
+    ASSERT_TRUE(session.write().set_user_units(ps));
+    EXPECT_EQ(shown(".slews"), "10 200");
+    EXPECT_EQ(shown(".loads"), "3");
+    ASSERT_EQ(held.size(), 2u);
+    EXPECT_EQ(held[0], 1e-11);
+    EXPECT_EQ(held[1], 2e-10);
+    EXPECT_EQ(session.read().root().get_hello_delay(delay)->loads, std::vector<double>{3e-15});
+}
+
 // Results are session-managed: never recorded, so undo after making one
 // undoes the step before it instead; never saved, so a file holding only
 // results doesn't name hello_ext.

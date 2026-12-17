@@ -121,7 +121,8 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   doubles in C++ (and in a field's `example`), but Tcl, `-filter` and
   `get_properties` use the session's user units (ns, pF, kohm, V, mA, mW,
   MHz by default; `view.set_user_units`, Tcl `set_user_units`,
-  `report_units`). They must be single values on a pooled class.
+  `report_units`). They must be on a pooled class; a list of one (also a
+  `shared_array`) converts every element.
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.
@@ -175,7 +176,8 @@ update flag, `registry.add_create_check<Data>`/`add_update_check`/
 `add_delete_check` add your own validation, and
 `view.create_<type>_batch(items)` makes many objects as one edit (one
 `ChangeOp::BULK` change-log entry).
-`shared_array=True` on a list of float/double/unsigned int/dbu stores an
+`shared_array=True` on a list of float/double/unsigned int/dbu (or a
+physical quantity type) stores an
 immutable, reference-counted `le::SharedArray<T>`: copies share it, a copy
 kept after the view closes is safe to read without the lock and never
 changes (an update stores a new array). Use it when many objects hold the

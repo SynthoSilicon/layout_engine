@@ -37,8 +37,10 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -400,7 +402,31 @@ namespace le::api_detail
     {
         if (!le::is_physical_unit(value.unit))
             return value;
-        value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
+        if (value.type == le::PropertyValue::Type::STRING)
+        {
+            // A list of SI numbers, space-separated: each one scaled, to 15
+            // significant digits so a scale's rounding (1e-11 s is
+            // 0.009999999999999998 ns) doesn't show.
+            std::string converted;
+            std::string_view rest = value.string_value;
+            while (!rest.empty())
+            {
+                const size_t start = rest.find_first_not_of(' ');
+                if (start == std::string_view::npos)
+                    break;
+                rest.remove_prefix(start);
+                const size_t end = std::min(rest.find(' '), rest.size());
+                double si = 0.0;
+                std::from_chars(rest.data(), rest.data() + end, si);
+                if (!converted.empty())
+                    converted += ' ';
+                converted += std::format("{:.15g}", le::to_user_units(si, value.unit, handle.user_units));
+                rest.remove_prefix(end);
+            }
+            value.string_value = std::move(converted);
+        }
+        else
+            value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
         value.unit = le::PropertyValue::Unit::NONE;
         return value;
     }

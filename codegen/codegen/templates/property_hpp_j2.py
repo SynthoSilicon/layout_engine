@@ -47,9 +47,10 @@ namespace {{schema.namespace}}
         double double_value = 0.0;
         Unit unit = Unit::NONE;
 
-        static PropertyValue make_string(std::string name, std::string value)
+        /// @brief A string; `unit` tags a Tcl list of numbers in that unit.
+        static PropertyValue make_string(std::string name, std::string value, Unit unit = Unit::NONE)
         {
-            return PropertyValue{.name = std::move(name), .type = Type::STRING, .string_value = std::move(value)};
+            return PropertyValue{.name = std::move(name), .type = Type::STRING, .string_value = std::move(value), .unit = unit};
         }
 
         static PropertyValue make_int(std::string name, int64_t value, Unit unit = Unit::NONE)
