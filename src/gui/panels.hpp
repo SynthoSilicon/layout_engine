@@ -169,6 +169,10 @@ namespace le::gui
             bool takes_left_button = false;
             /// @brief Escape cancelled a press; the core shouldn't act on it too.
             bool escape_consumed = false;
+            /// @brief The cursor to show over the design view (an
+            /// ImGuiMouseCursor): the mode's, or what its handlers set.
+            /// nullopt in a core mode or one with no GUI.
+            std::optional<int> cursor;
         };
         Result frame(GuiProvider &provider, LeHandle *handle, const std::string &extension_mode, const DesignViewInput &input,
                      const std::function<DesignPoint(int32_t, int32_t)> &to_design);

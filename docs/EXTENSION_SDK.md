@@ -971,6 +971,11 @@ location and orientation under the session's snap mode (SITE rows and
 their legal orientations, the fin grid or the manufacturing grid), or the
 mode you pass.
 
+`GuiMode::cursor` (an `ImGuiMouseCursor`, default the arrow) is the mouse
+cursor over the design view while the mode is current. A handler can
+change it with `ExtGuiContext::set_cursor` (a hand over something
+draggable, from `on_hover`) until `reset_cursor` or the mode is left.
+
 A mode's GUI half is refused (and logged) unless the same extension
 registered its core half.
 
@@ -1324,6 +1329,8 @@ The first version.
   `delete_selected_pieces` and `apply_placement_orientation_op`, with
   `interaction_types.hpp`'s `InteractionMode`, `Key`, `PlacementSnapMode`,
   `ShapeSnapMode`, `OrientationOp`, `OrientationOpError` and `ResizeAxis`.
+- Mode cursors (added in 0.3, without a version bump): `GuiMode::cursor`,
+  `ExtGuiContext::set_cursor`/`reset_cursor`.
 - `ReadView::snap_placement` and `PlacementSnap` (added in 0.3, without a
   version bump): where core Move would land a Placement.
 - The Layers panel, view options and settings on the views (added in 0.3,

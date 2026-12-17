@@ -221,6 +221,11 @@ namespace le::gui
         void set_mode(InteractionMode mode);
         /// @brief Queues `set_mode <name>` for an extension's mode.
         void set_extension_mode(const std::string &name);
+        /// @brief The cursor the current extension mode's handlers asked
+        /// for (an ImGuiMouseCursor, ExtGuiContext::set_cursor); nullopt
+        /// for its GuiMode::cursor.
+        std::optional<int> extension_mode_cursor() const { return extension_mode_cursor_; }
+        void set_extension_mode_cursor(std::optional<int> cursor) { extension_mode_cursor_ = cursor; }
         void deselect_all();
         void arm_move();
         void arm_resize();
@@ -313,6 +318,7 @@ namespace le::gui
     private:
         LeHandle *handle_;
         bool window_layout_reset_requested_ = false;
+        std::optional<int> extension_mode_cursor_;
         State state_;
         std::vector<LibraryEntry> libraries_;
         std::optional<uint64_t> libraries_version_; // the mutation version libraries_ was read at
