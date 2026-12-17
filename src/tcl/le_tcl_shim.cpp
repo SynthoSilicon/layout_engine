@@ -270,6 +270,37 @@ namespace
             return fail_text(value.error());
         return return_string(*value ? format_property_value(**value) : std::string());
     }
+
+    // An occurrence=True reference flag's token: the object and the
+    // occurrence the token named it in.
+    template <typename IdT, typename Resolve>
+    le::OccurrenceOf<IdT> resolve_occurrence(const Lookup &lk, const char *token, Resolve &&resolve)
+    {
+        const IdT id = resolve(lk, token);
+        return {id, id.valid() ? lk.occurrence : le::Occurrence{}};
+    }
+
+    // A list reference flag's tokens, each resolved; one that doesn't
+    // resolve stays an invalid id, which the edit refuses.
+    template <typename IdT, typename Resolve>
+    std::vector<IdT> resolve_list(const Lookup &lk, const std::vector<std::string> &tokens, Resolve &&resolve)
+    {
+        std::vector<IdT> ids;
+        ids.reserve(tokens.size());
+        for (const std::string &token : tokens)
+            ids.push_back(resolve(lk, token.c_str()));
+        return ids;
+    }
+
+    template <typename IdT, typename Resolve>
+    std::vector<le::OccurrenceOf<IdT>> resolve_occurrence_list(const Lookup &lk, const std::vector<std::string> &tokens, Resolve &&resolve)
+    {
+        std::vector<le::OccurrenceOf<IdT>> refs;
+        refs.reserve(tokens.size());
+        for (const std::string &token : tokens)
+            refs.push_back(resolve_occurrence<IdT>(lk, token.c_str(), resolve));
+        return refs;
+    }
 }
 
 LeHandle *le::ext::tcl_session()

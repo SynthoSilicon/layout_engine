@@ -1,5 +1,7 @@
 #include "hello_ext/hello.hpp"
 
+#include <le/parasitics.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -304,6 +306,154 @@ TEST(HelloExt, DelaysReadInUserUnits)
     bad.capacitance = 0.0;
     EXPECT_FALSE(session.write().set_user_units(bad));
     EXPECT_EQ(session.read().user_units().time, 1e-12);
+}
+
+// An occurrence reference and a reference list from C++: tokens resolved
+// with their occurrence, read back as the same tokens, and searched by
+// what they reference in that occurrence.
+TEST(HelloExt, ProbesKeepTheirOccurrence)
+{
+    const std::filesystem::path sv = scratch_path("probe.v");
+    std::ofstream(sv) << "module leaf(input a, output y); assign y = a; endmodule\n"
+                         "module mid(input a, output y); wire n_mid; leaf u_leaf(.a(a), .y(n_mid)); leaf u_out(.a(n_mid), .y(y)); endmodule\n"
+                         "module top(input a, output y); wire n1; mid u_mid(.a(a), .y(n1)); mid u_mid2(.a(n1), .y(y)); endmodule\n";
+    le::Session session;
+    le::HelloProbeId probe;
+    ASSERT_TRUE(session.write().read_verilog(std::vector<std::string>{sv.string()}, true, "lib"));
+    le::LibraryId library;
+    le::SchematicId top;
+    {
+        const le::ext::ReadView view = session.read();
+        library = view.get_libraries({.name = "lib"}).value().at(0);
+        const le::DesignId design = view.get_designs({.of_library = library, .name = "top"}).value().at(0);
+        top = view.get_schematics({.of_design = design}).value().at(0);
+    }
+    {
+        le::ext::WriteView view = session.write();
+        ASSERT_TRUE(view.set_current_schematic(top));
+        const auto net = view.resolve_occurrence_token("net:u_mid2/n_mid");
+        const auto pin = view.resolve_occurrence_token("pin:u_mid/u_leaf/a");
+        ASSERT_TRUE(net && pin);
+        const le::HelloNoteId note = view.create_hello_note({.library = library, .body = "b"}).value();
+        probe = view.create_hello_probe({.library = library,
+                                         .name = "p",
+                                         .net = {std::get<le::NetId>(net->id), net->occurrence},
+                                         .pins = {{std::get<le::PinId>(pin->id), pin->occurrence}},
+                                         .notes = {note}})
+                    .value();
+    }
+    std::filesystem::remove(sv);
+    const le::ext::ReadView view = session.read();
+    EXPECT_EQ(view.property(probe, ".net").value()->string_value, "net:u_mid2/n_mid");
+    EXPECT_EQ(view.property(probe, ".pins").value()->string_value, "pin:u_mid/u_leaf/a");
+    const le::HelloProbeData *data = view.root().get_hello_probe(probe);
+    ASSERT_EQ(data->net.occurrence.path.size(), 1u);
+
+    le::HelloProbeQuery query{.of_net = data->net.id, .occurrence = data->net.occurrence};
+    EXPECT_EQ(view.get_hello_probes(query).value(), std::vector<le::HelloProbeId>{probe});
+    query.occurrence = {};
+    EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
+}
+
+// A three-node RC network with a coupling capacitance to another net, built
+// through the SDK's ParasiticsBuilder and read back by token.
+TEST(HelloExt, ParasiticsBuiltThroughTheSdk)
+{
+    const std::filesystem::path sv = scratch_path("rc.v");
+    std::ofstream(sv) << "module buf1(input a, output y); assign y = a; endmodule\n"
+                         "module top(input a, output y, output z); wire n1; buf1 u1(.a(a), .y(n1)); buf1 u2(.a(n1), .y(y)); buf1 u3(.a(a), .y(z)); endmodule\n";
+    le::Session session;
+    ASSERT_TRUE(session.write().read_verilog(std::vector<std::string>{sv.string()}, true, "lib"));
+    std::filesystem::remove(sv);
+    le::SchematicId schematic;
+    {
+        const le::ext::ReadView view = session.read();
+        const le::LibraryId library = view.get_libraries({.name = "lib"}).value().at(0);
+        const le::DesignId top = view.get_designs({.of_library = library, .name = "top"}).value().at(0);
+        schematic = view.get_schematics({.of_design = top}).value().at(0);
+    }
+    ASSERT_TRUE(session.write().set_current_schematic(schematic));
+    le::NetParasiticsId victim, aggressor;
+    {
+        le::ext::WriteView view = session.write();
+        const auto occurrence = [&](std::string_view token) { return view.resolve_occurrence_token(token).value(); };
+        const auto net = [&](std::string_view token)
+        {
+            const auto ref = occurrence(token);
+            return le::OccurrenceOf<le::NetId>{std::get<le::NetId>(ref.id), ref.occurrence};
+        };
+        const auto pin = [&](std::string_view token)
+        {
+            const auto ref = occurrence(token);
+            return le::OccurrenceOf<le::PinId>{std::get<le::PinId>(ref.id), ref.occurrence};
+        };
+        const le::RcCornerId corner = view.create_rc_corner({.name = "cworst", .temperature = 125.0}).value();
+
+        le::ext::ParasiticsBuilder other;
+        other.add_pin(other.add_node(), pin("pin:u3/y"));
+        aggressor = other.create(view, corner, net("net:z"), "test").value();
+
+        le::ext::ParasiticsBuilder rc;
+        const uint32_t driver = rc.add_node(), mid = rc.add_node(), load = rc.add_node();
+        rc.add_pin(driver, pin("pin:u1/y"));
+        rc.add_pin(load, pin("pin:u2/a"));
+        rc.add_resistor(driver, mid, 10.0);
+        rc.add_resistor(mid, load, 15.0);
+        rc.add_capacitor(mid, 1e-15);
+        rc.add_capacitor(load, 2e-15);
+        rc.add_coupling(load, aggressor, 0, 0.5e-15);
+        victim = rc.create(view, corner, net("net:n1"), "test").value();
+
+        le::ext::ParasiticsBuilder bad;
+        bad.add_resistor(0, 1, 1.0);
+        EXPECT_FALSE(bad.data(view.root(), corner, net("net:n1"), "test").has_value()) << "a resistor between nodes that don't exist";
+    }
+    const le::ext::ReadView view = session.read();
+    const auto property = [&](const std::string &path) { return view.property(victim, path).value()->string_value; };
+    EXPECT_EQ(view.format_token(victim), "net_parasitics:" + std::to_string(victim.index));
+    EXPECT_EQ(property(".net"), "net:n1");
+    EXPECT_EQ(property(".node_pins"), "pin:u1/y pin:u2/a");
+    EXPECT_EQ(property(".node_pin_index"), "0 2");
+    EXPECT_EQ(property(".res_ohms"), "0.01 0.015") << "kohm, the default unit";
+    EXPECT_EQ(property(".cap_farads"), "0.001 0.002") << "pF";
+    EXPECT_EQ(property(".cc_other"), view.format_token(aggressor));
+    EXPECT_EQ(property(".cc_other.net"), "net:z");
+    EXPECT_EQ(view.property(victim, ".node_count").value()->int_value, 3);
+    EXPECT_EQ(view.get_net_parasitics({.of_net = view.root().get_net_parasitics(victim)->net.id}).value(), std::vector<le::NetParasiticsId>{victim});
+    EXPECT_EQ(view.get_net_parasitics({.of_cc_other = aggressor}).value(), std::vector<le::NetParasiticsId>{victim});
+    const le::NetParasiticsData *data = view.root().get_net_parasitics(victim);
+    EXPECT_EQ(data->res_ohms[1], 15.0) << "stored in ohms";
+    EXPECT_EQ(data->cc_farads[0], 0.5e-15);
+}
+
+// A list of a physical quantity: stored in SI, its property a list in the
+// session's user units. A SharedArray held from the object keeps its SI
+// values whatever the user units become.
+TEST(HelloExt, UnitListsReadInUserUnits)
+{
+    le::Session session;
+    le::HelloDelayId delay;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        delay = view.create_hello_delay({.library = library, .name = "d1", .delay = 1e-9, .slews = std::vector<double>{1e-11, 2e-10}, .loads = {3e-15}})
+                    .value();
+    }
+    const le::SharedArray<double> held = session.read().root().get_hello_delay(delay)->slews;
+    const auto shown = [&](const std::string &path) { return session.read().property(delay, path).value()->string_value; };
+    EXPECT_EQ(shown(".slews"), "0.01 0.2");
+    EXPECT_EQ(shown(".loads"), "0.003");
+
+    le::UserUnits ps;
+    ps.time = 1e-12;
+    ps.capacitance = 1e-15;
+    ASSERT_TRUE(session.write().set_user_units(ps));
+    EXPECT_EQ(shown(".slews"), "10 200");
+    EXPECT_EQ(shown(".loads"), "3");
+    ASSERT_EQ(held.size(), 2u);
+    EXPECT_EQ(held[0], 1e-11);
+    EXPECT_EQ(held[1], 2e-10);
+    EXPECT_EQ(session.read().root().get_hello_delay(delay)->loads, std::vector<double>{3e-15});
 }
 
 // Results are session-managed: never recorded, so undo after making one

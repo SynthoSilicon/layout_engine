@@ -135,6 +135,11 @@ fails on a temp path that isn't unique to its process.
     loading it, including the migrations it needs (`kMigrations`);
     `migrate_db` rewrites one with the current schema. Design in
     `plans/NATIVE_FILE_FORMAT_RESEARCH.md`.
+- Parasitics (`RcCorner`, `NetParasitics`, session-only; contract in
+  `docs/PARASITICS.md`): extractors write and timers read them;
+  `le::edit::check_net_parasitics` (`api/parasitics_ops.cpp`) checks a
+  network's shape, and `<le/parasitics.hpp>`'s `ParasiticsBuilder` builds
+  one for the SDK.
 - Report tables (`ReportTable`, session-only): `api/report_ops.cpp`
   (`le::edit::replace_report_table`, `delete_report_tables_by_source`,
   `report_table_csv`/`write_report_csv`), the Tcl `replace_report_table`/
@@ -439,8 +444,9 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   doubles tagged `PropertyValue::Unit::TIME`...; the Tcl shim converts
   from, and `object_properties`/`-filter` (`FilterUnits`) to, the
   session's `UserUnits` (`LeHandle::user_units`, `api/user_units.hpp`,
-  Tcl `set_user_units`/`report_units`). Single values on pooled classes
-  only (`UnitFieldsRule`).
+  Tcl `set_user_units`/`report_units`). Pooled classes only
+  (`UnitFieldsRule`); a list (or `shared_array`) of one converts each
+  element, its property a Tcl list tagged with the unit.
 - `Klass.undoable=False` keeps a class's edits out of undo history
   (validated and logged, never recorded; `UndoableParentsRule`);
   `tcl_create`/`tcl_update`/`tcl_delete=False` drop a generated Tcl command;
@@ -450,7 +456,8 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   `Registry::add_create_check`...). Every class gets
   `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
   one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
-- `Field.shared_array=True` (a list of float/double/unsigned int/dbu)
+- `Field.shared_array=True` (a list of float/double/unsigned int/dbu or a
+  physical quantity)
   stores a `SharedArray<T>` (generated `shared_array.hpp`: one pointer,
   immutable, atomically reference-counted), stored in files as a list
   (`codec.hpp` reads it through a `std::vector`); `SharedArrayFieldsRule`.
@@ -520,7 +527,12 @@ readable class's id, in schema order (`object_dispatch.inc`'s
   unrolled at codegen time, recording deepest-first for undo.
 - Plain (non-parent) references like `Shape.layer` take a token flag via
   `Field.is_plain_reference_field()`, deliberately separate from
-  `get_parent_fields()` (ownership).
+  `get_parent_fields()` (ownership). `occurrence=True` (to a netlist
+  class) stores `le::OccurrenceOf<XId>`, `is_list=True` a `std::vector`
+  of either (`Field.ref_value_type()`); both are hops, `-of` axes
+  (`OfParam.reference`, `le::edit::references`) and session-only for now
+  (`ReferenceFieldsRule`). Property tables name them with
+  `reference_tokens` (api.cpp), in the stored occurrence, empty when gone.
 - The only hand-written CRUD left is `remove_shape_rect/_polygon/_path`
   (`le::edit::remove_shape_piece`).
 - Every create field needs an `example` (a scalar, an enum value's name, a
@@ -546,7 +558,12 @@ plus `-g`) unless `LE_ENABLE_TRACY` says otherwise. See the
 `build-test` skill and `docs/BUILD.md` (the rootless conda-forge
 toolchain, `toolchain/pixi.toml`/`pixi.lock`, which `le toolchain` also
 uses). Docker: `docker compose run --rm
-ci` (`Dockerfile.linux-ci`); releases come from `Dockerfile.linux-release`,
+ci` (`Dockerfile.linux-ci`). GitHub CI (`.github/workflows/ci.yml`) runs it
+through `scripts/ci_docker_run.sh` (a cached ccache, 3 jobs) in two tiers:
+every PR gets the GCC Debug build and tests (and `le-integration` when a
+change can affect `le`); Clang, the Release build and `le-toolchain` run
+nightly, on demand, on a PR labelled `full-ci`, and from `release.yml`
+before a tag is released. Releases come from `Dockerfile.linux-release`,
 which packages the `bundle` install component (`cmake --install <build>
 --component bundle --prefix <dir>`: a flat, relocatable directory whose own
 files win over a build tree's - `find_resource` looks beside the executable

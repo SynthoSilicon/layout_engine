@@ -49,10 +49,13 @@ from codegen.schema import Field, Klass, Schema
 
 @dataclass
 class OfParam:
-    """One `-of <parent>` axis of a get_<type> command - one per parent field."""
+    """One `-of <object>` axis of a get_<type> command: one per parent
+    field, and one per list or occurrence=True plain reference field (the
+    objects referencing the `-of` object, in its occurrence)."""
 
-    parent_field: Field  # the field on `klass` naming this parent (e.g. Shape.terminal_port)
-    sibling_field: Field  # the is_child list field on the parent klass enumerating `klass` (e.g. TerminalPort.shapes)
+    parent_field: Field  # the field on `klass` naming this parent (e.g. Shape.terminal_port), or the reference field
+    sibling_field: Optional[Field]  # the is_child list field on the parent klass enumerating `klass` (e.g. TerminalPort.shapes); None for a reference
+    reference: bool = False
 
     @property
     def parent_klass(self) -> Klass:
@@ -147,6 +150,9 @@ def _of_params(klass: Klass) -> List[OfParam]:
         # Shape's own `abstract`/`in_abstract` both pointing at Abstract).
         if pf._parent_field is not None:
             params.append(OfParam(parent_field=pf, sibling_field=pf._parent_field))
+    for rf in klass.get_reference_create_fields():
+        if rf.is_list or rf.occurrence:
+            params.append(OfParam(parent_field=rf, sibling_field=None, reference=True))
     return params
 
 
@@ -318,7 +324,14 @@ def render_of_check_cpp(scope: SearchScope, of_value=None) -> str:
             lines.append(f"    if (handle->root.get_{parent_snake}(of_id))")
             lines.append("    {")
             lines.append("        of_given = true;")
-            if op.sibling_field.is_list:
+            if op.reference:
+                # Every object whose reference names the -of object, in the
+                # occurrence its token was named in.
+                lines.append(f"        for (const le::{y.name}Id item : handle->root.get_{y.to_snake_case()}_ids())")
+                lines.append(f"            if (const le::{y.name}Data *item_data = handle->root.get_{y.to_snake_case()}(item);")
+                lines.append(f"                item_data && le::edit::references(item_data->{op.parent_field.name}, of_id, query.occurrence))")
+                lines.append("                candidates.push_back(item);")
+            elif op.sibling_field.is_list:
                 lines.append(f"        const auto &items = handle->root.get_{parent_snake}_{op.sibling_field.name}(of_id);")
                 lines.append("        candidates.insert(candidates.end(), items.begin(), items.end());")
             else:

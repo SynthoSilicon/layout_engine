@@ -21,8 +21,9 @@ namespace le
 
 {% for klass in classes %}
 {% set scope = search_scopes[klass.name] %}
-    /// @brief What get_{{klass.tcl_plural_snake_case()}} finds: those of the valid `of_` parents
-    /// (together), else its default scope (the current objects'); then
+    /// @brief What get_{{klass.tcl_plural_snake_case()}} finds: those of the valid `of_` parents,
+    /// and those whose `of_` reference names that object (together), else
+    /// its default scope (the current objects'); then
     /// only those whose {{ "name matches the `name` glob and that " if klass.tcl_friendly_id_field() else "" }}pass `filter`. Empty strings match everything.
     struct {{klass.name}}Query
     {
@@ -34,7 +35,8 @@ namespace le
 {% endif %}
         /// @brief A -filter expression (lengths in microns).
         std::string filter;
-        /// @brief The occurrence the `of_` parent was named in: a netlist
+        /// @brief The occurrence the `of_` object was named in: an
+        /// occurrence reference matches it only there, and a netlist
         /// object's `.full_name` in `filter` is its name there.
         Occurrence occurrence;
     };

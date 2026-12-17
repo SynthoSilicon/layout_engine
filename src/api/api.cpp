@@ -37,13 +37,16 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -265,6 +268,38 @@ namespace
         return le::PropertyValue::make_string(path.back(), le::to_tcl_list(tokens, [](const std::string &token) { return token; }));
     }
 
+    // A plain reference field's value as a property table shows it: the
+    // token, as `format` names it in `lk`'s occurrence, or empty when unset
+    // or gone. An occurrence reference names its object in the occurrence
+    // it stores; a list is a Tcl list of its elements' tokens, without
+    // the ones that are gone.
+    template <typename IdT, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const IdT &id, Exists &&exists, Format &&format)
+    {
+        return exists(id) ? format(lk, id) : std::string();
+    }
+
+    template <typename IdT, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const le::OccurrenceOf<IdT> &ref, Exists &&exists, Format &&format)
+    {
+        if (!exists(ref.id) || !le::hierarchy::occurrence_is_valid(lk.root, ref.occurrence))
+            return {};
+        le::Occurrence outer = std::exchange(lk.occurrence, ref.occurrence);
+        std::string token = format(lk, ref.id);
+        lk.occurrence = std::move(outer);
+        return token;
+    }
+
+    template <typename T, typename Exists, typename Format>
+    std::string reference_tokens(const le::tokens::Lookup &lk, const std::vector<T> &list, Exists &&exists, Format &&format)
+    {
+        std::vector<std::string> tokens;
+        for (const T &item : list)
+            if (std::string token = reference_tokens(lk, item, exists, format); !token.empty())
+                tokens.push_back(std::move(token));
+        return le::to_tcl_list(tokens, [](const std::string &token) { return token; });
+    }
+
     // build_<type>_properties for every readable class: its property
     // table as the Property Viewer and get_properties show it.
 #include "generated/api/property_accessors_internal.inc"
@@ -367,7 +402,31 @@ namespace le::api_detail
     {
         if (!le::is_physical_unit(value.unit))
             return value;
-        value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
+        if (value.type == le::PropertyValue::Type::STRING)
+        {
+            // A list of SI numbers, space-separated: each one scaled, to 15
+            // significant digits so a scale's rounding (1e-11 s is
+            // 0.009999999999999998 ns) doesn't show.
+            std::string converted;
+            std::string_view rest = value.string_value;
+            while (!rest.empty())
+            {
+                const size_t start = rest.find_first_not_of(' ');
+                if (start == std::string_view::npos)
+                    break;
+                rest.remove_prefix(start);
+                const size_t end = std::min(rest.find(' '), rest.size());
+                double si = 0.0;
+                std::from_chars(rest.data(), rest.data() + end, si);
+                if (!converted.empty())
+                    converted += ' ';
+                converted += std::format("{:.15g}", le::to_user_units(si, value.unit, handle.user_units));
+                rest.remove_prefix(end);
+            }
+            value.string_value = std::move(converted);
+        }
+        else
+            value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
         value.unit = le::PropertyValue::Unit::NONE;
         return value;
     }

@@ -16,6 +16,8 @@ FROM ubuntu:24.04 AS base
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build git python3 python3-pip pkg-config \
+    # ccache: CI keeps its cache between runs (scripts/ci_docker_run.sh).
+    ccache \
     # clang-19: the clang-build CI job. Clang 18 can't use GCC 13's
     # libstdc++ <expected>.
     clang-19 \
@@ -69,7 +71,10 @@ FROM base AS ci
 # CPUs) OOM-kills the compiler on the ~8GB-default Docker VM. ENV (not ARG)
 # because this is read inside CMD, which runs at container-start time, not
 # image-build time - override via `docker compose run -e BUILD_JOBS=N ci`
-# on a machine with more RAM available to the Docker VM.
+# on a machine with more RAM available to the Docker VM. GitHub's 16 GB
+# runners use 3 (scripts/ci_docker_run.sh): 4 peaks at their limit.
+# LE_CI_RELEASE_BUILD=0 skips the Release build at the end: PR CI leaves
+# it to the full tier.
 ENV BUILD_JOBS=2
 WORKDIR /workspace
 # Build trees live at /build/debug and /build/release, outside the bind-
@@ -122,6 +127,8 @@ CMD ["bash", "-c", "\
     cmake -S . -B /build/debug -DCMAKE_BUILD_TYPE=Debug -DLE_EXTENSION_DIRS=\"$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/parallel_ext;$PWD/examples/extensions/parallel_client_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl\" -DLE_TEST_READLINE_DIRS=/opt/readline-8.3-unpatched/lib && \
     cmake --build /build/debug -j ${BUILD_JOBS} && \
     ctest --test-dir /build/debug --output-on-failure && \
-    cmake -S . -B /build/release -DCMAKE_BUILD_TYPE=Release && \
-    cmake --build /build/release --target api pipelines io le_shell le_tcl -j ${BUILD_JOBS} \
+    if [ \"${LE_CI_RELEASE_BUILD:-1}\" = 1 ]; then \
+        cmake -S . -B /build/release -DCMAKE_BUILD_TYPE=Release && \
+        cmake --build /build/release --target api pipelines io le_shell le_tcl -j ${BUILD_JOBS}; \
+    fi \
 "]
