@@ -3,6 +3,11 @@
 from typing import List
 
 
+
+def _exists_lambda(rf) -> str:
+    """A C++ lambda telling whether an id of reference field `rf`'s class names an object."""
+    return f"[&](le::{rf.type}Id ref) {{ return root.get_{rf._type_klass.to_snake_case()}(ref) != nullptr; }}"
+
 def create_op_body(klass) -> str:
     """
     The statement-list body of le::edit::create_<type>(LeHandle &handle,
@@ -55,9 +60,10 @@ def create_op_body(klass) -> str:
         add("}")
 
     for rf in reference_fields:
-        getter = f"root.get_{rf._type_klass.to_snake_case()}(data.{rf.name})"
-        # An optional reference may be left unset; a set one must exist.
-        condition = f"!{getter}" if rf.create_required() else f"data.{rf.name}.valid() && !{getter}"
+        # An optional reference may be left unset; a set one (every element
+        # of a list) must exist, in a valid occurrence for occurrence=True.
+        exists = f"le::edit::reference_exists(root, data.{rf.name}, {_exists_lambda(rf)})"
+        condition = f"!{exists}" if rf.create_required() else f"le::edit::reference_set(data.{rf.name}) && !{exists}"
         add(f"if ({condition})")
         add(f'    return std::unexpected("unknown {rf.name} - no such {rf.type} exists");')
 
@@ -131,10 +137,10 @@ def update_op_body(klass) -> str:
             add(f"if (changes.{single_parent.name} && *changes.{single_parent.name} != before.{single_parent.name} && {getter}(*changes.{single_parent.name}).valid())")
             add(f'    return std::unexpected("the new {single_parent.name} already has a {single_parent.parent}");')
     for rf in reference_fields:
-        getter = f"root.get_{rf._type_klass.to_snake_case()}(*changes.{rf.name})"
         # An optional reference given an invalid id is cleared; a valid id
-        # must name an object.
-        condition = f"changes.{rf.name} && !{getter}" if rf.create_required() else f"changes.{rf.name} && changes.{rf.name}->valid() && !{getter}"
+        # (every element of a list) must name an object.
+        exists = f"le::edit::reference_exists(root, *changes.{rf.name}, {_exists_lambda(rf)})"
+        condition = f"changes.{rf.name} && !{exists}" if rf.create_required() else f"changes.{rf.name} && le::edit::reference_set(*changes.{rf.name}) && !{exists}"
         add(f"if ({condition})")
         add(f'    return std::unexpected("unknown {rf.name} - no such {rf.type} exists");')
     for gf in klass.get_global_unique_fields():
@@ -331,7 +337,7 @@ def apply_snapshot_body(klass) -> str:
     if single_parent is not None:
         call_args.append(f"data.{single_parent.name}")
     for rf in klass.get_reference_create_fields():
-        call_args.append(f"std::optional<{rf.type}Id>(data.{rf.name})")
+        call_args.append(f"std::optional<{rf.ref_value_type(qualified=False)}>(data.{rf.name})")
     for f in create_fields:
         call_args.append(f"std::optional<{f.root_value_cpp_type(qualified=False)}>(data.{f.name})")
 

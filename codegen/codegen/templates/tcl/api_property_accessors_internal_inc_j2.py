@@ -17,15 +17,17 @@ std::vector<le::PropertyValue> build_{{klass.to_snake_case()}}_properties(const 
     properties.push_back(le::PropertyValue::make_int("{{child_field.name}}_count", static_cast<int64_t>(root.get_{{klass.to_snake_case()}}_{{child_field.name}}(id).size())));
     {%- endfor %}
     {%- for rf in klass.get_reference_create_fields() %}
+    {%- set target = rf._type_klass.to_snake_case() %}
     // to_properties() has no Root to resolve {{rf.name}} against, so it
-    // shows a debug string; replace it with the {{rf.type}}'s token, as
-    // get_{{rf._type_klass.to_snake_case()}}s returns it, or empty when unset.
+    // shows a debug string; replace it with the {{rf.type}}'s token{{ "s (a Tcl list)" if rf.is_list else "" }}, as
+    // get_{{target}}s returns it{{ ", in the occurrence it was set in" if rf.occurrence else "" }}, or empty when unset or gone.
     for (le::PropertyValue &property : properties)
     {
         if (property.name != "{{rf.name}}")
             continue;
         property = le::PropertyValue::make_string(
-            "{{rf.name}}", root.get_{{rf._type_klass.to_snake_case()}}(data->{{rf.name}}) ? le::tokens::format_{{rf._type_klass.to_snake_case()}}_id(lk, data->{{rf.name}}) : std::string());
+            "{{rf.name}}", reference_tokens(lk, data->{{rf.name}}, [&](le::{{rf.type}}Id ref) { return root.get_{{target}}(ref) != nullptr; },
+                                          [](const le::tokens::Lookup &at, le::{{rf.type}}Id ref) { return le::tokens::format_{{target}}_id(at, ref); }));
         break;
     }
     {%- endfor %}

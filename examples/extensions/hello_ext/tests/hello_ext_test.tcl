@@ -224,5 +224,59 @@ if {![regexp {indices:\s+0 1 2 3 4 5 6 7 8 9 \.\.\. \(40 values\)} $::_hello_rep
     error "report_properties doesn't shorten a long list: $::_hello_report"
 }
 
+# References that keep the occurrence they were named in, and lists of
+# references: `mid` is placed twice (u_mid, u_mid2), so its net n_mid has
+# two occurrences.
+set sv [file tempfile sv_path hello_probe.v]
+puts $sv {
+module leaf(input a, output y);
+  assign y = a;
+endmodule
+module mid(input a, output y);
+  wire n_mid;
+  leaf u_leaf(.a(a), .y(n_mid));
+  leaf u_out(.a(n_mid), .y(y));
+endmodule
+module top(input a, output y);
+  wire n1;
+  mid u_mid(.a(a), .y(n1));
+  mid u_mid2(.a(n1), .y(y));
+endmodule
+}
+close $sv
+read_verilog -netlist -library probe_lib $sv_path
+file delete $sv_path
+set probe_lib [get_libraries probe_lib]
+current_schematic [get_schematics -of [get_designs -of $probe_lib top]]
+set note [create_hello_note -library $probe_lib -body "check the second placement"]
+set probe [create_hello_probe -library $probe_lib -name p1 -net net:u_mid2/n_mid \
+    -pins {pin:u_mid2/u_leaf/a pin:u_mid/u_out/y} -notes [list $note]]
+expect "an occurrence reference" [get_properties $probe .net] net:u_mid2/n_mid
+expect "a list of them, in order" [get_properties $probe .pins] {pin:u_mid2/u_leaf/a pin:u_mid/u_out/y}
+expect "a plain list" [get_properties $probe .notes] $note
+expect "a chained path" [get_properties $probe .notes.body] "check the second placement"
+expect "a path through one" [get_properties $probe .net.name] n_mid
+expect "filtered through one" [get_hello_probes -of $probe_lib -filter {.net.name == n_mid}] $probe
+expect "-of its net, in that occurrence" [get_hello_probes -of net:u_mid2/n_mid] $probe
+expect "-of the other occurrence" [get_hello_probes -of net:u_mid/n_mid] {}
+expect "-of a listed pin" [get_hello_probes -of pin:u_mid/u_out/y] $probe
+expect "-of a listed note" [get_hello_probes -of $note] $probe
+expect_error "a token that names nothing" \
+    {create_hello_probe -library $probe_lib -name p2 -pins {pin:u_mid2/u_leaf/a pin:u_mid9/u_leaf/a}} "*unknown pin*u_mid9*"
+
+# Gone when its placement is: an Instance on the path deleted, the probe
+# reads unset; undo brings both back.
+delete_instance instance:u_mid2
+expect "its placement deleted" [get_properties $probe .net] {}
+expect "a listed pin's too" [get_properties $probe .pins] pin:u_mid/u_out/y
+undo
+expect "back with its placement" [get_properties $probe .net] net:u_mid2/n_mid
+
+update_hello_probe $probe -net net:n1 -pins {} -notes {}
+expect "one in the current schematic" [get_properties $probe .net] net:n1
+expect "a list emptied" [get_properties $probe .pins] {}
+update_hello_probe $probe -net {}
+expect "cleared" [get_properties $probe .net] {}
+
 puts "hello_ext Tcl test passed"
 

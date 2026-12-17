@@ -522,7 +522,12 @@ readable class's id, in schema order (`object_dispatch.inc`'s
   unrolled at codegen time, recording deepest-first for undo.
 - Plain (non-parent) references like `Shape.layer` take a token flag via
   `Field.is_plain_reference_field()`, deliberately separate from
-  `get_parent_fields()` (ownership).
+  `get_parent_fields()` (ownership). `occurrence=True` (to a netlist
+  class) stores `le::OccurrenceOf<XId>`, `is_list=True` a `std::vector`
+  of either (`Field.ref_value_type()`); both are hops, `-of` axes
+  (`OfParam.reference`, `le::edit::references`) and session-only for now
+  (`ReferenceFieldsRule`). Property tables name them with
+  `reference_tokens` (api.cpp), in the stored occurrence, empty when gone.
 - The only hand-written CRUD left is `remove_shape_rect/_polygon/_path`
   (`le::edit::remove_shape_piece`).
 - Every create field needs an `example` (a scalar, an enum value's name, a

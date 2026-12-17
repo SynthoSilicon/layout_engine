@@ -36,7 +36,7 @@ class TestObjectKinds(unittest.TestCase):
     def test_a_reference_property_is_its_objects_token(self):
         # Instance.reference is an optional reference to a Module.
         text = self.read("property_accessors_internal.inc")
-        self.assertIn("root.get_module(data->reference) ? le::tokens::format_module_id(lk, data->reference) : std::string()", text)
+        self.assertIn("reference_tokens(lk, data->reference, [&](le::ModuleId ref) { return root.get_module(ref) != nullptr; }", text)
 
 
 if __name__ == "__main__":

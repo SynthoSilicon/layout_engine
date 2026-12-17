@@ -77,7 +77,7 @@ def update_root_body(klass) -> str:
         add("}")
 
     for rf in klass.get_reference_create_fields():
-        add(f"if ({rf.name}) existing->{rf.name} = *{rf.name};")
+        add(f"if ({rf.name}) existing->{rf.name} = std::move(*{rf.name});")
 
     for f in create_fields:
         if f in global_fields:

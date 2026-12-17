@@ -897,7 +897,7 @@ class Klass:
         parts = [f"le::{pf.type}Id {pf.name}_id" for pf in self.non_owner_parent_fields()]
         if self.get_owner_fields():
             parts.append(f"le::{self.owner_type_name()} owner")
-        parts += [f"le::{rf.type}Id {rf.name}_id" for rf in self.get_reference_create_fields()]
+        parts += [f"{rf.ref_value_type()} {rf.name}_id" for rf in self.get_reference_create_fields()]
         parts += self._create_field_param_parts("create")
         return ", ".join(parts)
 
@@ -911,7 +911,7 @@ class Klass:
         parts = [f"const char *{pf.name}_id" for pf in self.non_owner_parent_fields()]
         if self.get_owner_fields():
             parts += ["const char *owner_kind", "const char *owner_id"]  # the owner option's name, and its token
-        parts += [f"const char *{rf.name}_id" for rf in self.get_reference_create_fields()]
+        parts += [f"{rf.ref_shim_c_type()}{rf.name}_id" for rf in self.get_reference_create_fields()]
         parts += self._create_field_param_parts("create")
         return ", ".join(parts)
 
@@ -927,7 +927,7 @@ class Klass:
         parts = [f"resolve_{pf._parent_klass.to_snake_case()}_id(lk, {pf.name}_id)" for pf in self.non_owner_parent_fields()]
         if self.get_owner_fields():
             parts.append(f"resolve_{self.to_snake_case()}_owner(lk, owner_kind, owner_id)")
-        parts += [f"resolve_{rf._type_klass.to_snake_case()}_id(lk, {rf.name}_id)" for rf in self.get_reference_create_fields()]
+        parts += [rf.ref_resolve_expr("lk", f"{rf.name}_id") for rf in self.get_reference_create_fields()]
         parts += self._create_field_forward_parts("create")
         return ", ".join(parts)
 
@@ -949,7 +949,11 @@ class Klass:
         exactly this reason). Empty string if this class has no
         list_compound_kind() create fields.
         """
-        lines = []
+        lines = [
+            f"%apply const std::vector<std::string> &STRING_LIST {{ const std::vector<std::string> &{rf.name}_id }};"
+            for rf in self.get_reference_create_fields()
+            if rf.is_list
+        ]
         for f in self.get_create_fields():
             if f.list_compound_kind() is not None:
                 lines.append(
@@ -998,7 +1002,7 @@ class Klass:
             parts.append(f"le::{pf.type}Id {pf.name}_id")
         for rf in self.get_reference_create_fields():
             parts.append(f"int32_t has_{rf.name}")
-            parts.append(f"le::{rf.type}Id {rf.name}_id")
+            parts.append(f"{rf.ref_value_type()} {rf.name}_id")
         parts += self._create_field_param_parts("update")
         return ", ".join(parts)
 
@@ -1016,7 +1020,7 @@ class Klass:
             parts.append(f"const char *{pf.name}_id")
         for rf in self.get_reference_create_fields():
             parts.append(f"int32_t has_{rf.name}")
-            parts.append(f"const char *{rf.name}_id")
+            parts.append(f"{rf.ref_shim_c_type()}{rf.name}_id")
         parts += self._create_field_param_parts("update")
         return ", ".join(parts)
 
@@ -1037,7 +1041,7 @@ class Klass:
             parts.append(f"resolve_{pf._parent_klass.to_snake_case()}_id(lk, {pf.name}_id)")
         for rf in self.get_reference_create_fields():
             parts.append(f"has_{rf.name}")
-            parts.append(f"resolve_{rf._type_klass.to_snake_case()}_id(lk, {rf.name}_id)")
+            parts.append(rf.ref_resolve_expr("lk", f"{rf.name}_id"))
         parts += self._create_field_forward_parts("update")
         return ", ".join(parts)
 
@@ -1097,7 +1101,7 @@ class Klass:
         if len(parent_fields) == 1:
             members.append((f"{parent_fields[0].type}Id", parent_fields[0].name))
         for rf in self.get_reference_create_fields():
-            members.append((f"{rf.type}Id", rf.name))
+            members.append((rf.ref_value_type(qualified=False), rf.name))
         for f in self.get_create_fields():
             members.append((f.root_value_cpp_type(qualified=False), f.name))
         return members
@@ -1126,7 +1130,7 @@ class Klass:
             pf = parent_fields[0]
             parts.append(f"{pf.type}Id {pf.name}")
         for rf in self.get_reference_create_fields():
-            parts.append(f"std::optional<{rf.type}Id> {rf.name}")
+            parts.append(f"std::optional<{rf.ref_value_type(qualified=False)}> {rf.name}")
         for f in self.get_create_fields():
             parts.append(f"std::optional<{f.root_value_cpp_type(qualified=False)}> {f.name}")
         return ", ".join(parts)
@@ -1502,6 +1506,12 @@ class Field:
             `create_shape -layer debug` mean `-purpose DEBUG` with no
             layer, matching the shape_* commands' own `-layer debug`.
 
+        occurrence (bool): On a plain reference (or a list of them): the
+            reference also stores the occurrence it was named in (the
+            Instances walked from the current Schematic, le::Occurrence), so
+            `pin:u_mid2/u_leaf/A` reads back as that token, not the shared
+            definition's shortest path. Stored as le::OccurrenceOf<XId>.
+
         owner (bool): Requires parent=. The field isn't stored on its own:
             every owner=True parent field of a Klass shares one generated
             `owner` member (<Klass>Owner: which of these fields is set, plus
@@ -1532,6 +1542,7 @@ class Field:
     value: Optional[int] = None
     tcl_create_aliases: Optional[Dict[str, Dict[str, str]]] = None
     owner: bool = False
+    occurrence: bool = False
     # No update_<type> flag in Tcl: set at create time (or by C++, whose
     # <Type>Changes still has it) and read-only to a user.
     read_only: bool = False
@@ -1617,6 +1628,9 @@ class Field:
         # Handle parent fields
         if self.has_parent():
             return f"{self.type}Id"
+
+        if self.is_plain_reference_field():
+            return self.ref_value_type(qualified=False)
 
         # Handle child fields
         if self.is_reference():
@@ -1705,7 +1719,6 @@ class Field:
         """
         return (
             self.is_reference()
-            and not self.is_list
             and not self.is_child
             and not self.has_parent()
             and self._type_klass is not None
@@ -1713,6 +1726,35 @@ class Field:
             and self._type_klass.has_pool
             and not self.create_excluded
         )
+
+    def ref_value_type(self, qualified: bool = True) -> str:
+        """
+        The C++ type a plain reference field (is_plain_reference_field())
+        stores and every layer passes it as: `XId`, `OccurrenceOf<XId>`
+        (occurrence=True), or a std::vector of either (is_list=True).
+        """
+        ns = "le::" if qualified else ""
+        value = f"{ns}{self.type}Id"
+        if self.occurrence:
+            value = f"{ns}OccurrenceOf<{value}>"
+        return f"std::vector<{value}>" if self.is_list else value
+
+    def ref_resolve_expr(self, lookup: str, token: str) -> str:
+        """
+        The Tcl shim's expression turning this reference field's token
+        argument (a token, or a std::vector of them for a list) into its
+        ref_value_type(): resolve_<type>_id per token, keeping the
+        occurrence each was named in for occurrence=True.
+        """
+        resolve = f"resolve_{self._type_klass.to_snake_case()}_id"
+        if not self.occurrence and not self.is_list:
+            return f"{resolve}({lookup}, {token})"
+        helper = {(True, False): "resolve_occurrence", (False, True): "resolve_list", (True, True): "resolve_occurrence_list"}[(self.occurrence, self.is_list)]
+        return f"{helper}<le::{self.type}Id>({lookup}, {token}, {resolve})"
+
+    def ref_shim_c_type(self) -> str:
+        """The Tcl shim's parameter type for this reference field's token(s)."""
+        return "const std::vector<std::string> &" if self.is_list else "const char *"
 
     def is_enum_type(self) -> bool:
         """
@@ -2222,6 +2264,8 @@ class Field:
             return False
         if self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return False
+        if self.is_list and self.is_plain_reference_field():
+            return False
         return not self.is_optional
 
     def create_needs_has_flag(self, mode: str = "create") -> bool:
@@ -2669,7 +2713,7 @@ class Field:
             code = f"{code}.value_or({self._optional_default_cpp()})"
 
         if self.is_reference():
-            return f"{namespace}::to_string({code})"
+            return f"{namespace}::to_string({code}{'.id' if self.occurrence else ''})"
 
         if self.type == "str":
             return code
@@ -2756,7 +2800,7 @@ class Field:
         if self.is_reference():
             if self._references_embedded_klass():
                 return f'"{{" + {namespace}::to_property_string({code}, {dbu_var}) + "}}"'
-            return f"{namespace}::to_string({code})"
+            return f"{namespace}::to_string({code}{'.id' if self.occurrence else ''})"
 
         if self.type == "str":
             return f"{namespace}::tcl_list_element({code})"
@@ -2825,7 +2869,7 @@ class Field:
 
         if self.is_reference():
             if not self._references_embedded_klass():
-                return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_string({value}))'
+                return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_string({value}{".id" if self.occurrence else ""}))'
             return f'{namespace}::PropertyValue::make_string("{name}", "{{" + {namespace}::to_property_string({value}, 1.0) + "}}")'
         if self.type == "str":
             return f'{namespace}::PropertyValue::make_string("{name}", {value})'
@@ -2881,6 +2925,9 @@ class Field:
         if self.is_list:
             if self.is_reference() and self._references_embedded_klass():
                 return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_property_list_string({code}, {dbu_var}))'
+            if self.is_plain_reference_field():
+                # Tokens need the Root: the property table fills them in.
+                return f'{namespace}::PropertyValue::make_string("{name}", std::string())'
             item = self._scalar_list_item_display_expr("item", namespace, dbu_var)
             if item is not None:
                 unit = f", {namespace}::PropertyValue::Unit::{UNIT_TYPES[self.type]}" if self.type in UNIT_TYPES else ""
@@ -2901,7 +2948,7 @@ class Field:
 
         if self.is_reference():
             if not self._references_embedded_klass():
-                return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_string({value}))'
+                return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_string({value}{".id" if self.occurrence else ""}))'
             return f'{namespace}::PropertyValue::make_string("{name}", "{{" + {namespace}::to_property_string({value}, {dbu_var}) + "}}")'
         if self.type == "str":
             return f'{namespace}::PropertyValue::make_string("{name}", {value})'

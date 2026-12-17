@@ -66,18 +66,18 @@ class TestEmittersOverAHierarchy(unittest.TestCase):
         body = root.update_root_body(self.klass["Instance"])
         self.assertIn("const bool reparent = module.valid() && module != existing->module;", body)
         self.assertIn("index_.module_instances[module].push_back(id);", body)
-        self.assertIn("if (reference) existing->reference = *reference;", body)
+        self.assertIn("if (reference) existing->reference = std::move(*reference);", body)
         self.assertIn("if (name) existing->name = std::move(*name);", body)
 
     def test_update_op_clears_an_optional_reference_given_an_invalid_id(self):
         body = edit_ops.update_op_body(self.klass["Instance"])
-        self.assertIn("if (changes.reference && changes.reference->valid() && !root.get_module(*changes.reference))", body)
+        self.assertIn("if (changes.reference && le::edit::reference_set(*changes.reference) && !le::edit::reference_exists(root, *changes.reference, [&](le::ModuleId ref) { return root.get_module(ref) != nullptr; }))", body)
 
     def test_update_op_refuses_a_required_reference_given_an_invalid_id(self):
         klass = copy.deepcopy(self.klass["Instance"])
         reference = next(f for f in klass.fields if f.name == "reference")
         reference.is_optional = False
-        self.assertIn("if (changes.reference && !root.get_module(*changes.reference))", edit_ops.update_op_body(klass))
+        self.assertIn("if (changes.reference && !le::edit::reference_exists(root, *changes.reference, [&](le::ModuleId ref) { return root.get_module(ref) != nullptr; }))", edit_ops.update_op_body(klass))
 
     def test_apply_snapshot_passes_every_field(self):
         self.assertEqual(

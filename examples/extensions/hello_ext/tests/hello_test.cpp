@@ -306,6 +306,53 @@ TEST(HelloExt, DelaysReadInUserUnits)
     EXPECT_EQ(session.read().user_units().time, 1e-12);
 }
 
+// An occurrence reference and a reference list from C++: tokens resolved
+// with their occurrence, read back as the same tokens, and searched by
+// what they reference in that occurrence.
+TEST(HelloExt, ProbesKeepTheirOccurrence)
+{
+    const std::filesystem::path sv = scratch_path("probe.v");
+    std::ofstream(sv) << "module leaf(input a, output y); assign y = a; endmodule\n"
+                         "module mid(input a, output y); wire n_mid; leaf u_leaf(.a(a), .y(n_mid)); leaf u_out(.a(n_mid), .y(y)); endmodule\n"
+                         "module top(input a, output y); wire n1; mid u_mid(.a(a), .y(n1)); mid u_mid2(.a(n1), .y(y)); endmodule\n";
+    le::Session session;
+    le::HelloProbeId probe;
+    ASSERT_TRUE(session.write().read_verilog(std::vector<std::string>{sv.string()}, true, "lib"));
+    le::LibraryId library;
+    le::SchematicId top;
+    {
+        const le::ext::ReadView view = session.read();
+        library = view.get_libraries({.name = "lib"}).value().at(0);
+        const le::DesignId design = view.get_designs({.of_library = library, .name = "top"}).value().at(0);
+        top = view.get_schematics({.of_design = design}).value().at(0);
+    }
+    {
+        le::ext::WriteView view = session.write();
+        ASSERT_TRUE(view.set_current_schematic(top));
+        const auto net = view.resolve_occurrence_token("net:u_mid2/n_mid");
+        const auto pin = view.resolve_occurrence_token("pin:u_mid/u_leaf/a");
+        ASSERT_TRUE(net && pin);
+        const le::HelloNoteId note = view.create_hello_note({.library = library, .body = "b"}).value();
+        probe = view.create_hello_probe({.library = library,
+                                         .name = "p",
+                                         .net = {std::get<le::NetId>(net->id), net->occurrence},
+                                         .pins = {{std::get<le::PinId>(pin->id), pin->occurrence}},
+                                         .notes = {note}})
+                    .value();
+    }
+    std::filesystem::remove(sv);
+    const le::ext::ReadView view = session.read();
+    EXPECT_EQ(view.property(probe, ".net").value()->string_value, "net:u_mid2/n_mid");
+    EXPECT_EQ(view.property(probe, ".pins").value()->string_value, "pin:u_mid/u_leaf/a");
+    const le::HelloProbeData *data = view.root().get_hello_probe(probe);
+    ASSERT_EQ(data->net.occurrence.path.size(), 1u);
+
+    le::HelloProbeQuery query{.of_net = data->net.id, .occurrence = data->net.occurrence};
+    EXPECT_EQ(view.get_hello_probes(query).value(), std::vector<le::HelloProbeId>{probe});
+    query.occurrence = {};
+    EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
+}
+
 // A list of a physical quantity: stored in SI, its property a list in the
 // session's user units. A SharedArray held from the object keeps its SI
 // values whatever the user units become.
