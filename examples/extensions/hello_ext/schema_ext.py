@@ -164,6 +164,67 @@ def extend(schema):
                     example=2e-15,
                     is_optional=True,
                 ),
+                Field(
+                    name="slews",
+                    description="The input slews it was measured at",
+                    type="time",
+                    is_list=True,
+                    shared_array=True,
+                    example=5e-11,
+                ),
+                Field(
+                    name="loads",
+                    description="The loads it was measured at",
+                    type="capacitance",
+                    is_list=True,
+                    example=1e-15,
+                ),
+            ],
+        )
+    )
+    # References that keep the occurrence they were named in
+    # (occurrence=True: `pin:u_mid2/u_leaf/A` reads back as that token), and
+    # lists of references. Session-only (persistent=False), as both need for
+    # now, so no VERSION bump.
+    schema.classes.append(
+        Klass(
+            name="HelloProbe",
+            description="A probe on nets and pins, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="library",
+                    description="The library the probe belongs to",
+                    type="Library",
+                    parent="hello_probes",
+                ),
+                Field(
+                    name="name",
+                    description="The probe's name",
+                    type="str",
+                    example="p1",
+                    index=True,
+                ),
+                Field(
+                    name="net",
+                    description="The net it probes, in one placement",
+                    type="Net",
+                    occurrence=True,
+                    is_optional=True,
+                ),
+                Field(
+                    name="pins",
+                    description="The pins it probes, each in one placement",
+                    type="Pin",
+                    is_list=True,
+                    occurrence=True,
+                ),
+                Field(
+                    name="notes",
+                    description="Notes about it",
+                    type="HelloNote",
+                    is_list=True,
+                ),
             ],
         )
     )

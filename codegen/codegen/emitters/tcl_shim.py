@@ -7,6 +7,19 @@ from typing import List
 from codegen.schema import SMALL_UINT_MAX, UNIT_TYPES
 
 
+
+def _lengths_given(dbu_fields) -> str:
+    """
+    The rest of the "no Technology" condition: when every length field is a
+    list of numbers (NetParasitics.node_x), only a non-empty one needs the
+    scale, so a class whose lengths are optional extras can be made before
+    a Technology is read. Empty (always needed) otherwise.
+    """
+    if not all(f.scalar_list_kind() == "number" for f in dbu_fields):
+        return ""
+    counts = " || ".join(f"{f.scalar_list_c_param_names()[1]} > 0" for f in dbu_fields)
+    return f" && ({counts})"
+
 def _fail(message: str, args: str = "") -> List[str]:
     """The statement returning `message` (a std::format string over
     `args`) as the body's error."""
@@ -73,7 +86,7 @@ def create_native_body(klass) -> str:
     if reference_fields:
         add()
         for rf in reference_fields:
-            add(f"const le::{rf.type}Id {rf.name} = {rf.name}_id;")
+            add(f"const {rf.ref_value_type()} {rf.name} = {rf.name}_id;")
 
     if enum_fields:
         add()
@@ -109,7 +122,7 @@ def create_native_body(klass) -> str:
             add_fail("database_units_microns must be positive (needed for micron-to-dbu conversion)")
         else:
             add("const std::optional<double> dbu_per_um = units_dbu_per_um(view);")
-            add("if (!dbu_per_um)")
+            add(f"if (!dbu_per_um{_lengths_given(dbu_fields)})")
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
@@ -219,7 +232,7 @@ def update_native_body(klass) -> str:
             add_fail("database_units_microns must be positive (needed for micron-to-dbu conversion)")
         else:
             add("const std::optional<double> dbu_per_um = units_dbu_per_um(view);")
-            add("if (!dbu_per_um)")
+            add(f"if (!dbu_per_um{_lengths_given(dbu_fields)})")
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")

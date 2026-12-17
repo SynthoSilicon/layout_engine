@@ -162,8 +162,10 @@ moves it to the branch's latest commit.
 `tests/integration_test.py <source dir>` builds a real project, then runs a
 script-only project on a signed bundle of that build (ctest
 `le_package_manager_integration`, with `-DLE_TEST_PACKAGE_MANAGER=ON`). CI
-runs it in its own job (`le-integration`), only when a change touches what
-`le` depends on, plus nightly and on demand.
+runs it in its own job (`le-integration`) when a change touches what `le`
+depends on, and in the full tier (nightly, on demand, on a PR labelled
+`full-ci`, before a release) also on stock Rocky Linux 8 with `le
+toolchain` (`le-toolchain`).
 
 The `le` executable is built with `-DLE_BUILD_LE_BINARY=ON` (needs
 PyInstaller for CMake's Python), which installs it into the bundle; the
