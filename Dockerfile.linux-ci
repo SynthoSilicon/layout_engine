@@ -72,8 +72,9 @@ FROM base AS ci
 # because this is read inside CMD, which runs at container-start time, not
 # image-build time - override via `docker compose run -e BUILD_JOBS=N ci`
 # on a machine with more RAM available to the Docker VM. GitHub's 16 GB
-# runners use 4 (scripts/ci_docker_run.sh). LE_CI_RELEASE_BUILD=0 skips
-# the Release build at the end: PR CI leaves it to the full tier.
+# runners use 3 (scripts/ci_docker_run.sh): 4 peaks at their limit.
+# LE_CI_RELEASE_BUILD=0 skips the Release build at the end: PR CI leaves
+# it to the full tier.
 ENV BUILD_JOBS=2
 WORKDIR /workspace
 # Build trees live at /build/debug and /build/release, outside the bind-

@@ -41,7 +41,7 @@ on:
         default: true
 
 env:
-  BUILD_JOBS: "4"
+  BUILD_JOBS: "3"
 
 jobs:
   # Which tier this run is. Adding a label other than full-ci runs nothing;

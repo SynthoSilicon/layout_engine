@@ -554,7 +554,7 @@ plus `-g`) unless `LE_ENABLE_TRACY` says otherwise. See the
 toolchain, `toolchain/pixi.toml`/`pixi.lock`, which `le toolchain` also
 uses). Docker: `docker compose run --rm
 ci` (`Dockerfile.linux-ci`). GitHub CI (`.github/workflows/ci.yml`) runs it
-through `scripts/ci_docker_run.sh` (a cached ccache, 4 jobs) in two tiers:
+through `scripts/ci_docker_run.sh` (a cached ccache, 3 jobs) in two tiers:
 every PR gets the GCC Debug build and tests (and `le-integration` when a
 change can affect `le`); Clang, the Release build and `le-toolchain` run
 nightly, on demand, on a PR labelled `full-ci`, and from `release.yml`
