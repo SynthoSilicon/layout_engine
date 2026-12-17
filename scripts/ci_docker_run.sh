@@ -9,7 +9,7 @@
 # /ccache. CMAKE_<LANG>_COMPILER_LAUNCHER puts ccache in front of every
 # compiler a fresh CMake tree uses (CI_COMPILER_LAUNCHER=0 leaves it out),
 # and `le` uses ccache whenever it's on PATH (or in `le toolchain`'s
-# environment). BUILD_JOBS (default 4) caps the build's jobs. CCACHE_BASEDIR=/ with
+# environment). BUILD_JOBS (default 3) caps the build's jobs. CCACHE_BASEDIR=/ with
 # CCACHE_NOHASHDIR hashes paths relative to the build directory, so a tree
 # under a fresh temporary directory (le's integration test) still hits.
 set -euo pipefail
@@ -20,7 +20,7 @@ mkdir -p "${ccache_dir}"
 cache_env=(-v "${ccache_dir}:/ccache"
            -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2G}"
            -e CCACHE_BASEDIR=/ -e CCACHE_NOHASHDIR=1
-           -e BUILD_JOBS="${BUILD_JOBS:-4}" -e LE_BUILD_JOBS="${BUILD_JOBS:-4}")
+           -e BUILD_JOBS="${BUILD_JOBS:-3}" -e LE_BUILD_JOBS="${BUILD_JOBS:-3}")
 # Only where ccache is on the image's PATH: on a bare image `le toolchain`
 # brings its own, which `le` passes to CMake itself.
 if [[ ${CI_COMPILER_LAUNCHER:-1} == 1 ]]; then
