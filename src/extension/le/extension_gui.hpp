@@ -77,6 +77,15 @@ namespace le::ext
         /// default font if it isn't loaded (its file is missing).
         ImFont *font(const std::string &name) const;
 
+        /// @brief The mouse cursor over the design view while this
+        /// extension's mode is current, from now until it's set again or
+        /// the mode is left (GuiMode::cursor until then). Call it from a
+        /// mode's handlers, e.g. on_hover for a hand over something
+        /// draggable.
+        void set_cursor(ImGuiMouseCursor cursor);
+        /// @brief Back to GuiMode::cursor.
+        void reset_cursor();
+
     private:
         gui::GuiProvider &provider_;
         LeHandle *handle_;
@@ -202,6 +211,9 @@ namespace le::ext
         void (*on_cancel)(ExtGuiContext &) = nullptr;
         /// @brief The mouse moved over the design view with no button held.
         void (*on_hover)(ExtGuiContext &, const ModeEvent &) = nullptr;
+        /// @brief The mouse cursor over the design view while the mode is
+        /// current; a handler can change it (ExtGuiContext::set_cursor).
+        ImGuiMouseCursor cursor = ImGuiMouseCursor_Arrow;
     };
 
     /// @brief One extension's GUI registrations, passed to its

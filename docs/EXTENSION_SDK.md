@@ -967,6 +967,11 @@ leave the mode: the mode buttons, S/E/R and `set_mode` do. Change the
 design with `run_tcl_command`, never `write()`, as everywhere in the GUI.
 Nothing snaps for you: `ModeEvent` holds the raw point.
 
+`GuiMode::cursor` (an `ImGuiMouseCursor`, default the arrow) is the mouse
+cursor over the design view while the mode is current. A handler can
+change it with `ExtGuiContext::set_cursor` (a hand over something
+draggable, from `on_hover`) until `reset_cursor` or the mode is left.
+
 A mode's GUI half is refused (and logged) unless the same extension
 registered its core half.
 
@@ -1320,6 +1325,8 @@ The first version.
   `delete_selected_pieces` and `apply_placement_orientation_op`, with
   `interaction_types.hpp`'s `InteractionMode`, `Key`, `PlacementSnapMode`,
   `ShapeSnapMode`, `OrientationOp`, `OrientationOpError` and `ResizeAxis`.
+- Mode cursors (added in 0.3, without a version bump): `GuiMode::cursor`,
+  `ExtGuiContext::set_cursor`/`reset_cursor`.
 - The Layers panel, view options and settings on the views (added in 0.3,
   without a version bump): `layer_rows` (`LayerRow`), `purposes`,
   layer/purpose visibility and selectability, the value filters

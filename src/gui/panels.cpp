@@ -256,6 +256,7 @@ namespace le::gui
             current_ = extension_mode;
             pressing_ = false;
             has_last_ = false;
+            provider.set_extension_mode_cursor(std::nullopt);
             if (const ExtensionMode *entered = find_extension_mode(current_); entered && entered->mode.on_enter)
             {
                 ext::ExtGuiContext context(provider, handle, entered->extension);
@@ -272,6 +273,12 @@ namespace le::gui
             return result;
         const ext::GuiMode &mode = registered->mode;
         ext::ExtGuiContext context(provider, handle, registered->extension);
+        // Read once the handlers have run: they may change it.
+        const auto finish = [&]
+        {
+            result.cursor = provider.extension_mode_cursor().value_or(mode.cursor);
+            return result;
+        };
         const auto event_at = [&](const DesignPoint &start)
         {
             const DesignPoint here = to_design(input.x_px, input.y_px);
@@ -300,7 +307,7 @@ namespace le::gui
             result.escape_consumed = true;
             if (mode.on_cancel)
                 mode.on_cancel(context);
-            return result;
+            return finish();
         }
         if (pressing_)
         {
@@ -332,7 +339,7 @@ namespace le::gui
             const DesignPoint here = to_design(input.x_px, input.y_px);
             mode.on_hover(context, event_at(here));
         }
-        return result;
+        return finish();
     }
 
     const std::vector<ExtensionToolbarButton> &extension_toolbar_buttons() { return toolbar_storage(); }
@@ -454,6 +461,10 @@ namespace le::ext
         : provider_(provider), handle_(handle), extension_(handle, extension_name), extension_name_(extension_name)
     {
     }
+
+    void ExtGuiContext::set_cursor(ImGuiMouseCursor cursor) { provider_.set_extension_mode_cursor(cursor); }
+
+    void ExtGuiContext::reset_cursor() { provider_.set_extension_mode_cursor(std::nullopt); }
 
     std::expected<ExtGuiContext, std::string> ExtGuiContext::other(std::string_view extension) const
     {

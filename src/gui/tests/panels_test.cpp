@@ -497,6 +497,39 @@ TEST(ExtensionGui, ModeInputCallsTheCurrentModesHandlers)
     le::gui::clear_extension_gui_registrations();
 }
 
+// A mode's cursor over the design view: its GuiMode::cursor, else what its
+// handlers set, until they reset it or the mode is left.
+TEST(ExtensionGui, ModeCursorsFollowTheModeAndItsHandlers)
+{
+    register_core_modes();
+    le::gui::clear_extension_gui_registrations();
+    le::ext::GuiRegistry gui("acme");
+    gui.add_mode({.name = "acme_region",
+                  .on_hover = [](le::ext::ExtGuiContext &context, const le::ext::ModeEvent &event)
+                  {
+                      if (event.dbu.x > 100)
+                          context.set_cursor(ImGuiMouseCursor_ResizeAll);
+                      else
+                          context.reset_cursor();
+                  },
+                  .cursor = ImGuiMouseCursor_Hand});
+    gui.add_mode({.name = "acme_other"});
+    Session session;
+    le::gui::GuiProvider provider(session.handle);
+    le::gui::ExtensionModeInput input;
+    const auto cursor = [&](const std::string &mode, int32_t x)
+    { return input.frame(provider, session.handle, mode, hover_at(x, 1), ten_dbu_per_pixel).cursor; };
+
+    EXPECT_EQ(cursor("", 1), std::nullopt) << "a core mode's cursor is the core's";
+    EXPECT_EQ(cursor("acme_region", 1), ImGuiMouseCursor_Hand);
+    EXPECT_EQ(cursor("acme_region", 20), ImGuiMouseCursor_ResizeAll) << "set by on_hover";
+    EXPECT_EQ(cursor("acme_region", 20), ImGuiMouseCursor_ResizeAll) << "kept while the mouse is still";
+    EXPECT_EQ(cursor("acme_region", 2), ImGuiMouseCursor_Hand) << "reset by on_hover";
+    cursor("acme_region", 20);
+    EXPECT_EQ(cursor("acme_other", 20), ImGuiMouseCursor_Arrow) << "another mode starts from its own";
+    le::gui::clear_extension_gui_registrations();
+}
+
 TEST(ExtensionGui, FontsLoadIntoTheAtlasAndAreFoundByName)
 {
     le::gui::clear_extension_gui_registrations();
