@@ -1,5 +1,7 @@
 #include "hello_ext/hello.hpp"
 
+#include <le/parasitics.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -351,6 +353,77 @@ TEST(HelloExt, ProbesKeepTheirOccurrence)
     EXPECT_EQ(view.get_hello_probes(query).value(), std::vector<le::HelloProbeId>{probe});
     query.occurrence = {};
     EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
+}
+
+// A three-node RC network with a coupling capacitance to another net, built
+// through the SDK's ParasiticsBuilder and read back by token.
+TEST(HelloExt, ParasiticsBuiltThroughTheSdk)
+{
+    const std::filesystem::path sv = scratch_path("rc.v");
+    std::ofstream(sv) << "module buf1(input a, output y); assign y = a; endmodule\n"
+                         "module top(input a, output y, output z); wire n1; buf1 u1(.a(a), .y(n1)); buf1 u2(.a(n1), .y(y)); buf1 u3(.a(a), .y(z)); endmodule\n";
+    le::Session session;
+    ASSERT_TRUE(session.write().read_verilog(std::vector<std::string>{sv.string()}, true, "lib"));
+    std::filesystem::remove(sv);
+    le::SchematicId schematic;
+    {
+        const le::ext::ReadView view = session.read();
+        const le::LibraryId library = view.get_libraries({.name = "lib"}).value().at(0);
+        const le::DesignId top = view.get_designs({.of_library = library, .name = "top"}).value().at(0);
+        schematic = view.get_schematics({.of_design = top}).value().at(0);
+    }
+    ASSERT_TRUE(session.write().set_current_schematic(schematic));
+    le::NetParasiticsId victim, aggressor;
+    {
+        le::ext::WriteView view = session.write();
+        const auto occurrence = [&](std::string_view token) { return view.resolve_occurrence_token(token).value(); };
+        const auto net = [&](std::string_view token)
+        {
+            const auto ref = occurrence(token);
+            return le::OccurrenceOf<le::NetId>{std::get<le::NetId>(ref.id), ref.occurrence};
+        };
+        const auto pin = [&](std::string_view token)
+        {
+            const auto ref = occurrence(token);
+            return le::OccurrenceOf<le::PinId>{std::get<le::PinId>(ref.id), ref.occurrence};
+        };
+        const le::RcCornerId corner = view.create_rc_corner({.name = "cworst", .temperature = 125.0}).value();
+
+        le::ext::ParasiticsBuilder other;
+        other.add_pin(other.add_node(), pin("pin:u3/y"));
+        aggressor = other.create(view, corner, net("net:z"), "test").value();
+
+        le::ext::ParasiticsBuilder rc;
+        const uint32_t driver = rc.add_node(), mid = rc.add_node(), load = rc.add_node();
+        rc.add_pin(driver, pin("pin:u1/y"));
+        rc.add_pin(load, pin("pin:u2/a"));
+        rc.add_resistor(driver, mid, 10.0);
+        rc.add_resistor(mid, load, 15.0);
+        rc.add_capacitor(mid, 1e-15);
+        rc.add_capacitor(load, 2e-15);
+        rc.add_coupling(load, aggressor, 0, 0.5e-15);
+        victim = rc.create(view, corner, net("net:n1"), "test").value();
+
+        le::ext::ParasiticsBuilder bad;
+        bad.add_resistor(0, 1, 1.0);
+        EXPECT_FALSE(bad.data(view.root(), corner, net("net:n1"), "test").has_value()) << "a resistor between nodes that don't exist";
+    }
+    const le::ext::ReadView view = session.read();
+    const auto property = [&](const std::string &path) { return view.property(victim, path).value()->string_value; };
+    EXPECT_EQ(view.format_token(victim), "net_parasitics:" + std::to_string(victim.index));
+    EXPECT_EQ(property(".net"), "net:n1");
+    EXPECT_EQ(property(".node_pins"), "pin:u1/y pin:u2/a");
+    EXPECT_EQ(property(".node_pin_index"), "0 2");
+    EXPECT_EQ(property(".res_ohms"), "0.01 0.015") << "kohm, the default unit";
+    EXPECT_EQ(property(".cap_farads"), "0.001 0.002") << "pF";
+    EXPECT_EQ(property(".cc_other"), view.format_token(aggressor));
+    EXPECT_EQ(property(".cc_other.net"), "net:z");
+    EXPECT_EQ(view.property(victim, ".node_count").value()->int_value, 3);
+    EXPECT_EQ(view.get_net_parasitics({.of_net = view.root().get_net_parasitics(victim)->net.id}).value(), std::vector<le::NetParasiticsId>{victim});
+    EXPECT_EQ(view.get_net_parasitics({.of_cc_other = aggressor}).value(), std::vector<le::NetParasiticsId>{victim});
+    const le::NetParasiticsData *data = view.root().get_net_parasitics(victim);
+    EXPECT_EQ(data->res_ohms[1], 15.0) << "stored in ohms";
+    EXPECT_EQ(data->cc_farads[0], 0.5e-15);
 }
 
 // A list of a physical quantity: stored in SI, its property a list in the

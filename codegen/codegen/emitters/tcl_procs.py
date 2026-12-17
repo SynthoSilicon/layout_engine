@@ -431,6 +431,9 @@ def tcl_help_type_label(field) -> str:
     label = {"dbu": "um", "dbu2": "um2", "dbu32": "um"}.get(field.type, field.type)
     if field.type in SMALL_UINT_MAX:
         label = "int"
+    # One word: the label is a value in the help options dict.
+    if field.type == "unsigned int":
+        label = "uint"
     return f"{label}..." if field.is_list else label
 
 

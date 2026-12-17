@@ -489,6 +489,9 @@ class Klass:
     # The section of the Tcl command reference (docs/TCL_COMMANDS.md) this
     # class's generated commands appear under: one of TCL_CATEGORIES.
     tcl_category: Optional[str] = None
+    # The plural its search is named by (get_<plural>), for a name the
+    # simple rule in tcl_plural_snake_case gets wrong (NetParasitics).
+    tcl_plural: Optional[str] = None
 
     # Draws this class in the Layout view (see Render). Only an extension's
     # classes use it so far.
@@ -664,6 +667,8 @@ class Klass:
         schema; extend here if a future class name needs an irregular
         plural codegen doesn't already know how to form.
         """
+        if self.tcl_plural:
+            return self.tcl_plural
         snake = self.to_snake_case()
         if len(snake) >= 2 and snake[-1] == "y" and snake[-2] not in "aeiou":
             return snake[:-1] + "ies"

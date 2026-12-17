@@ -126,6 +126,12 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.
+  Parasitics live in the core `RcCorner` and `NetParasitics` classes
+  (Layout Engine's `docs/PARASITICS.md`), which extractors write and
+  timers read: don't define your own. Build one with `<le/parasitics.hpp>`'s
+  `le::ext::ParasiticsBuilder` (`add_node`, `add_pin`/`add_port`,
+  `add_resistor`, `add_capacitor`, `add_coupling`, then `create(view, ...)`
+  or `data(...)` for a batch).
 - **Compile options.** Every target compiles with `-Werror=return-type`.
   The core library (`CORE_SOURCES`) must not depend on Tcl or the GUI.
 - **Tests** are written with the code they cover, not after, and

@@ -135,6 +135,11 @@ fails on a temp path that isn't unique to its process.
     loading it, including the migrations it needs (`kMigrations`);
     `migrate_db` rewrites one with the current schema. Design in
     `plans/NATIVE_FILE_FORMAT_RESEARCH.md`.
+- Parasitics (`RcCorner`, `NetParasitics`, session-only; contract in
+  `docs/PARASITICS.md`): extractors write and timers read them;
+  `le::edit::check_net_parasitics` (`api/parasitics_ops.cpp`) checks a
+  network's shape, and `<le/parasitics.hpp>`'s `ParasiticsBuilder` builds
+  one for the SDK.
 - Report tables (`ReportTable`, session-only): `api/report_ops.cpp`
   (`le::edit::replace_report_table`, `delete_report_tables_by_source`,
   `report_table_csv`/`write_report_csv`), the Tcl `replace_report_table`/

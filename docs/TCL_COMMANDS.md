@@ -11,7 +11,7 @@ A command that raises an error changes nothing: everything it did is rolled back
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (54 commands)
-- [Schematic](#schematic) (32 commands)
+- [Schematic](#schematic) (40 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2467,7 +2467,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_schematics`](#get_schematics), [`link`](#link), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_schematic`](#update_schematic), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2513,6 +2513,38 @@ Creates a NetBus and returns its token. NetBus: A multi-bit bus grouping of a Sc
 | `-msb` | `int` | yes | Most-significant bit index (Verilog [msb:lsb]) |
 | `-lsb` | `int` | yes | Least-significant bit index |
 
+### create_net_parasitics
+
+`create_net_parasitics -rc_corner <token> -net <token> [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] -source <str> -node_count <int> [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+
+Creates a NetParasitics and returns its token. NetParasitics: The RC network of one net placement at one RC corner, as an extractor, a SPEF file or an estimate gives it: nodes, resistors between them, ground capacitances and coupling capacitances to other nets' nodes. Parasitics are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-rc_corner` | `token` | yes | Parent RcCorner token |
+| `-net` | `token` | yes | The net, in the placement it was extracted for |
+| `-node_pins` | `token...` | no | The pins that are nodes, each in its placement |
+| `-node_ports` | `token...` | no | The ports that are nodes, each in its placement |
+| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance |
+| `-source` | `str` | yes | What made it: an extractor's name, spef:<file> or sta_estimate |
+| `-node_count` | `int` | yes | How many nodes the network has, numbered from 0 |
+| `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
+| `-node_port_index` | `uint...` | no | The node each of node_ports sits on |
+| `-node_x` | `um...` | no | Each node's x location, in microns; empty if not known |
+| `-node_y` | `um...` | no | Each node's y location, in microns; empty if not known |
+| `-node_names` | `str...` | no | Each node's name, as SPEF gives it; empty if not known |
+| `-res_a` | `uint...` | no | Each resistor's first node |
+| `-res_b` | `uint...` | no | Each resistor's second node |
+| `-res_ohms` | `resistance...` | no | Each resistor's resistance (in the session's resistance unit: report_units) |
+| `-cap_node` | `uint...` | no | The node each ground capacitance is on |
+| `-cap_farads` | `capacitance...` | no | Each ground capacitance (in the session's capacitance unit: report_units) |
+| `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
+| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
+| `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units) |
+| `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units) |
+| `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units) |
+
 ### create_pin
 
 `create_pin -instance <token> [-net <token>] -name <str> [-direction <SignalDirection>] [-raw_expression <str>] [-help]`
@@ -2555,6 +2587,20 @@ Creates a PortBus and returns its token. PortBus: A multi-bit bus grouping of a 
 | `-name` | `str` | yes | The bus's own base name (without a bit index) - unique within its schematic |
 | `-msb` | `int` | yes | Most-significant bit index (Verilog [msb:lsb]) |
 | `-lsb` | `int` | yes | Least-significant bit index |
+
+### create_rc_corner
+
+`create_rc_corner -name <str> [-temperature <double>] [-resistance_scale <double>] [-capacitance_scale <double>] [-coupling_scale <double>] [-help]`
+
+Creates a RcCorner and returns its token. RcCorner: An RC extraction corner: the conditions one set of net parasitics was extracted at, and the scale factors readers apply to them. Parasitics are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-name` | `str` | yes | The corner's name, unique among RC corners |
+| `-temperature` | `double` | no | The temperature it was extracted at, in degrees Celsius |
+| `-resistance_scale` | `double` | no | The factor readers multiply its resistances by; unset is 1 |
+| `-capacitance_scale` | `double` | no | The factor readers multiply its ground capacitances by; unset is 1 |
+| `-coupling_scale` | `double` | no | The factor readers multiply its coupling capacitances by; unset is 1 |
 
 ### create_schematic
 
@@ -2606,6 +2652,16 @@ Deletes a NetBus, or a list of them, and everything they own.
 | --- | --- | --- | --- |
 | `<ids>` | `token` | yes | Token of the NetBus to delete, or a list of them |
 
+### delete_net_parasitics
+
+`delete_net_parasitics <ids> [-help]`
+
+Deletes a NetParasitics, or a list of them, and everything they own.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<ids>` | `token` | yes | Token of the NetParasitics to delete, or a list of them |
+
 ### delete_pin
 
 `delete_pin <ids> [-help]`
@@ -2635,6 +2691,16 @@ Deletes a PortBus, or a list of them, and everything they own.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<ids>` | `token` | yes | Token of the PortBus to delete, or a list of them |
+
+### delete_rc_corner
+
+`delete_rc_corner <ids> [-help]`
+
+Deletes a RcCorner, or a list of them, and everything they own.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<ids>` | `token` | yes | Token of the RcCorner to delete, or a list of them |
 
 ### delete_schematic
 
@@ -2667,6 +2733,17 @@ Returns the NetBus objects matching the given names and filters, as tokens. NetB
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_net_parasitics
+
+`get_net_parasitics [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the NetParasitics objects matching the given names and filters, as tokens. NetParasitics: The RC network of one net placement at one RC corner, as an extractor, a SPEF file or an estimate gives it: nodes, resistors between them, ground capacitances and coupling capacitances to other nets' nodes. Parasitics are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
 | `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
@@ -2716,6 +2793,17 @@ Returns the ports matching the given names and filters - one port per bit of a s
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_rc_corners
+
+`get_rc_corners [<name-expr>...] [-filter <expr>] [-help]`
+
+Returns the RcCorner objects matching the given names and filters, as tokens. RcCorner: An RC extraction corner: the conditions one set of net parasitics was extracted at, and the scale factors readers apply to them. Parasitics are not saved by write_db
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
 
 ### get_schematics
@@ -2792,6 +2880,38 @@ Changes the given fields of a NetBus; omitted flags leave a field unchanged.
 | `-msb` | `int` | no | Most-significant bit index (Verilog [msb:lsb]) |
 | `-lsb` | `int` | no | Least-significant bit index |
 
+### update_net_parasitics
+
+`update_net_parasitics <id> [-rc_corner <token>] [-net <token>] [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-source <str>] [-node_count <int>] [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+
+Changes the given fields of a NetParasitics; omitted flags leave a field unchanged.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-rc_corner` | `token` | no | Move it to this RcCorner (token) |
+| `-net` | `token` | no | The net, in the placement it was extracted for |
+| `-node_pins` | `token...` | no | The pins that are nodes, each in its placement; an empty value clears it |
+| `-node_ports` | `token...` | no | The ports that are nodes, each in its placement; an empty value clears it |
+| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; an empty value clears it |
+| `-source` | `str` | no | What made it: an extractor's name, spef:<file> or sta_estimate |
+| `-node_count` | `int` | no | How many nodes the network has, numbered from 0 |
+| `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
+| `-node_port_index` | `uint...` | no | The node each of node_ports sits on |
+| `-node_x` | `um...` | no | Each node's x location, in microns; empty if not known |
+| `-node_y` | `um...` | no | Each node's y location, in microns; empty if not known |
+| `-node_names` | `str...` | no | Each node's name, as SPEF gives it; empty if not known |
+| `-res_a` | `uint...` | no | Each resistor's first node |
+| `-res_b` | `uint...` | no | Each resistor's second node |
+| `-res_ohms` | `resistance...` | no | Each resistor's resistance (in the session's resistance unit: report_units) |
+| `-cap_node` | `uint...` | no | The node each ground capacitance is on |
+| `-cap_farads` | `capacitance...` | no | Each ground capacitance (in the session's capacitance unit: report_units) |
+| `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
+| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
+| `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units) |
+| `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units) |
+| `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units) |
+
 ### update_pin
 
 `update_pin <id> [-instance <token>] [-net <token>] [-name <str>] [-direction <SignalDirection>] [-raw_expression <str>] [-help]`
@@ -2834,6 +2954,20 @@ Changes the given fields of a PortBus; omitted flags leave a field unchanged.
 | `-name` | `str` | no | The bus's own base name (without a bit index) - unique within its schematic |
 | `-msb` | `int` | no | Most-significant bit index (Verilog [msb:lsb]) |
 | `-lsb` | `int` | no | Least-significant bit index |
+
+### update_rc_corner
+
+`update_rc_corner <id> [-name <str>] [-temperature <double>] [-resistance_scale <double>] [-capacitance_scale <double>] [-coupling_scale <double>] [-help]`
+
+Changes the given fields of a RcCorner; omitted flags leave a field unchanged.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-name` | `str` | no | The corner's name, unique among RC corners |
+| `-temperature` | `double` | no | The temperature it was extracted at, in degrees Celsius |
+| `-resistance_scale` | `double` | no | The factor readers multiply its resistances by; unset is 1 |
+| `-capacitance_scale` | `double` | no | The factor readers multiply its ground capacitances by; unset is 1 |
+| `-coupling_scale` | `double` | no | The factor readers multiply its coupling capacitances by; unset is 1 |
 
 ### update_schematic
 
