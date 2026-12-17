@@ -164,6 +164,21 @@ def extend(schema):
                     example=2e-15,
                     is_optional=True,
                 ),
+                Field(
+                    name="slews",
+                    description="The input slews it was measured at",
+                    type="time",
+                    is_list=True,
+                    shared_array=True,
+                    example=5e-11,
+                ),
+                Field(
+                    name="loads",
+                    description="The loads it was measured at",
+                    type="capacitance",
+                    is_list=True,
+                    example=1e-15,
+                ),
             ],
         )
     )

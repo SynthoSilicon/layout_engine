@@ -368,8 +368,11 @@ view.set_user_units(units);               // a WriteView; false (no change) for 
 
 In Tcl: `set_user_units -time ps -capacitance fF`, `get_user_units` and
 `report_units`. The units belong to the session and aren't saved. Such a
-field must be a single value on a pooled class (not a list, not in an
-embedded struct). Its `example` is in SI.
+field must be on a pooled class (not in an embedded struct). It may be a
+list (`is_list=True`, also with `shared_array=True`, a
+`le::SharedArray<double>`): Tcl takes and returns every element in user
+units (`-slews {0.01 0.05 0.2}` in ns). `-filter` can't compare a list, as
+for any list. Its `example` (one element, for a list) is in SI.
 
 `WriteView::build_shape(owner)` builds one Shape from geometry in microns
 and creates it undoably, like `create_shape`:
@@ -738,7 +741,8 @@ def extend(schema):
   `per_layer` columns keep their layer's color, but take `fill_pattern`.
   The user's color from the Layers panel still overrides yours.
 - **Shared numeric arrays:** `Field(..., is_list=True, shared_array=True)`
-  on a list of `float`, `double`, `unsigned int` or `dbu` stores it as a
+  on a list of `float`, `double`, `unsigned int`, `dbu` or a physical
+  quantity (`time`, `capacitance`, ...) stores it as a
   `le::SharedArray<T>`: one pointer, immutable and reference-counted.
   Copying the object, or the array, shares the elements, so a table many
   objects use lives once in memory, and a copy you keep after your view
@@ -1362,6 +1366,11 @@ The first version.
 - Shared numeric arrays (added in 0.3, without a version bump: it can't
   break an extension): `Field(shared_array=True)` and `le::SharedArray<T>`;
   `report_properties` shortens lists of more than ten numbers.
+- Lists of physical quantities (added in 0.3, without a version bump: it
+  can't break an extension): `is_list=True` (and `shared_array=True`) on
+  `time`, `capacitance` and the other quantity types, in user units in
+  Tcl; `PropertyValue::make_string`'s `unit`, which tags a list of SI
+  numbers.
 - Object tokens (added in 0.3, without a version bump: it can't break an
   extension): `resolve_token(token)` and `resolve_token<IdT>(token)` on
   `ReadView` and `WriteView` resolve a Tcl object token as the core
