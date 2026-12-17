@@ -134,4 +134,18 @@ check "an ambiguous design's token" design:lib/leaf $leaf_ref
 check "it is get_designs' token" 1 [expr {$leaf_ref in [get_designs]}]
 check "it resolves" lib [get_properties $leaf_ref .library.name]
 
+# Parasitics: a net placement's RC network at a corner, its resistances
+# and capacitances in the session's units (kohm, pF).
+set corner [create_rc_corner -name cworst -temperature 125]
+check "a corner's token" rc_corner:cworst $corner
+set rc [create_net_parasitics -rc_corner $corner -net net:u_mid2/n_mid -source spef:top.spef \
+    -node_count 2 -node_pins {pin:u_mid2/u_leaf/y} -node_pin_index {0} \
+    -res_a {0} -res_b {1} -res_ohms {0.012} -cap_node {1} -cap_farads {0.002}]
+check "its net, in that placement" net:u_mid2/n_mid [get_properties $rc .net]
+check "its pins" pin:u_mid2/u_leaf/y [get_properties $rc .node_pins]
+check "resistances in kohm" 0.012 [get_properties $rc .res_ohms]
+check "found from its net placement" $rc [get_net_parasitics -of net:u_mid2/n_mid]
+check "not from the other placement" {} [get_net_parasitics -of net:u_mid/n_mid]
+check "found from its corner" $rc [get_net_parasitics -of $corner]
+
 puts "PASS"

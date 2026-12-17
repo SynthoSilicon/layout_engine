@@ -7,6 +7,7 @@
 
 #include "database.hpp"
 #include "edit_checks.hpp"
+#include "hierarchical_resolver.hpp"
 #include "generated/api/edit_types.hpp"
 #include "../database/wire_helpers.hpp"
 #include "../core/session_types.hpp"
@@ -14,6 +15,7 @@
 #include "interaction_types.hpp"
 #include "generated/pipelines/view_layer_purpose.hpp"
 
+#include <algorithm>
 #include <array>
 #include <expected>
 #include <optional>
@@ -26,6 +28,49 @@ struct LeHandle;
 
 namespace le::edit
 {
+    // A plain reference field's value (Field.ref_value_type: an id, an
+    // occurrence of one, or a list of either), as the generated edit ops
+    // and searches check it. `exists` tells whether an id names an object.
+
+    /// @brief Whether a reference is set: a valid id; a list always is
+    /// (empty is the unset list).
+    template <typename IdT>
+    bool reference_set(const IdT &id) { return id.valid(); }
+    template <typename IdT>
+    bool reference_set(const OccurrenceOf<IdT> &ref) { return ref.id.valid(); }
+    template <typename T>
+    bool reference_set(const std::vector<T> &) { return true; }
+
+    /// @brief Whether a set reference names objects that exist, each in an
+    /// occurrence a token could still name.
+    template <typename IdT, typename Exists>
+    bool reference_exists(const Root &, const IdT &id, Exists &&exists) { return exists(id); }
+    template <typename IdT, typename Exists>
+    bool reference_exists(const Root &root, const OccurrenceOf<IdT> &ref, Exists &&exists)
+    {
+        return exists(ref.id) && hierarchy::occurrence_is_valid(root, ref.occurrence);
+    }
+    template <typename T, typename Exists>
+    bool reference_exists(const Root &root, const std::vector<T> &list, Exists &&exists)
+    {
+        return std::ranges::all_of(list, [&](const T &item) { return reference_exists(root, item, exists); });
+    }
+
+    /// @brief Whether a reference names `id` (in `occurrence`, for an
+    /// occurrence reference): what get_<type> -of matches.
+    template <typename IdT>
+    bool references(const IdT &stored, const IdT &id, const Occurrence &) { return stored == id; }
+    template <typename IdT>
+    bool references(const OccurrenceOf<IdT> &stored, const IdT &id, const Occurrence &occurrence)
+    {
+        return stored.id == id && stored.occurrence == occurrence;
+    }
+    template <typename T, typename IdT>
+    bool references(const std::vector<T> &list, const IdT &id, const Occurrence &occurrence)
+    {
+        return std::ranges::any_of(list, [&](const T &item) { return references(item, id, occurrence); });
+    }
+
     /// @brief update_placement's check (Klass.update_check): a FIXED or
     /// COVER placement's location and orientation can't change unless the
     /// same update unlocks it.
@@ -45,6 +90,14 @@ namespace le::edit
     /// @brief update_report_table's check (Klass.update_check): a new name
     /// follows check_report_table_create's rule.
     std::optional<std::string> check_report_table_update(const Root &root, const ReportTableData &before, const ReportTableChanges &changes);
+
+    /// @brief What's wrong with a NetParasitics network's shape
+    /// (docs/PARASITICS.md), or nullopt: paired arrays the same length,
+    /// every node index below node_count (the other net's, for
+    /// cc_other_node), locations and names one per node or none. Edits
+    /// don't enforce it, since each array updates alone; ParasiticsBuilder
+    /// (<le/parasitics.hpp>) and readers do.
+    std::optional<std::string> check_net_parasitics(const Root &root, const NetParasiticsData &data);
 
 #include "generated/api/edit_ops_decls.inc"
 

@@ -86,7 +86,10 @@ GitHub then marks tags signed with it as Verified. The tagger email (your
    git push origin vX.Y.Z
    ```
 
-3. **Watch the workflow** (`gh run watch`, or the Actions tab). It checks the
+3. **Watch the workflow** (`gh run watch`, or the Actions tab). It runs the
+   full CI suite first (`ci.yml`'s full tier: GCC and Clang, the Release
+   build, both `le` end-to-end tests), so a tag that fails it isn't
+   released. Then it checks the
    tag against the project version, builds and smoke-tests the bundle, signs
    it, verifies the signature against `assets/keys/allowed_signers`, and only
    then publishes `layout_engine-linux-x86_64-vX.Y.Z.tar.gz`, the prebuilt SDK

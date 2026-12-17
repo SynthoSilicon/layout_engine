@@ -533,6 +533,17 @@ namespace le::hierarchy
         return reached;
     }
 
+    /// @brief Whether every Instance of `occurrence` exists and each lives in
+    /// the Schematic the one before it places (the first anywhere): a path
+    /// a token could still name. An empty occurrence is valid.
+    inline bool occurrence_is_valid(const Root &root, const Occurrence &occurrence)
+    {
+        if (occurrence.empty())
+            return true;
+        const InstanceData *first = root.get_instance(occurrence.path.front());
+        return first && occurrence_schematics(root, first->schematic, occurrence).size() == occurrence.path.size() + 1;
+    }
+
     /// @brief descend_exact, also recording the Instances it walks.
     inline SchematicId descend_exact(const Root &root, SchematicId start, std::span<const std::string> segments, Occurrence &walked)
     {

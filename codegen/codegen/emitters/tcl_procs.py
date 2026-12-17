@@ -104,6 +104,11 @@ def create_tcl_aliases(klass) -> str:
     return "\n".join(lines)
 
 
+def _reference_help_type(rf) -> str:
+    """A reference flag's help type: one token, or a list of them."""
+    return "token..." if rf.is_list else "token"
+
+
 def tcl_reference_token_checks(klass, command: str) -> str:
     """
     Generated Tcl statements for create_<type>/update_<type>: a
@@ -117,6 +122,13 @@ def tcl_reference_token_checks(klass, command: str) -> str:
     for rf in klass.get_reference_create_fields():
         snake = rf._type_klass.to_snake_case()
         example = "<name>" if rf._type_klass.tcl_id_is_name() else "<N>"
+        if rf.is_list:
+            lines.append(f"    foreach token $opts(-{rf.name}) {{")
+            lines.append(f"        if {{![{snake}_token_resolves $token]}} {{")
+            lines.append(f"            error \"{command}: unknown {snake} \\\"$token\\\" in -{rf.name} - expected {snake}:{example} tokens\"")
+            lines.append("        }")
+            lines.append("    }")
+            continue
         lines.append(f"    if {{$opts(-{rf.name}) ne {{}} && ![{snake}_token_resolves $opts(-{rf.name})]}} {{")
         lines.append(f"        error \"{command}: unknown {snake} \\\"$opts(-{rf.name})\\\" - expected a {snake}:{example} token\"")
         lines.append("    }")
@@ -247,7 +259,7 @@ def create_tcl_usage(klass) -> str:
         frag = f"-{pf.name} <token>"
         parts.append(frag if single_parent else f"\\[{frag}\\]")
     for rf in klass.get_reference_create_fields():
-        frag = f"-{rf.name} <token>"
+        frag = f"-{rf.name} <{'token...' if rf.is_list else 'token'}>"
         parts.append(frag if rf.create_required() else f"\\[{frag}\\]")
     for f in klass.get_create_fields():
         frag = f"-{f.name} <{tcl_help_type_label(f)}>"
@@ -297,7 +309,7 @@ def create_tcl_help_options(klass) -> str:
     for rf in klass.get_reference_create_fields():
         required = 1 if rf.create_required() else 0
         parts.append(
-            f"{{-{rf.name} {{type token required {required} description {{{tcl_brace_escape(rf.description)}}}}}}}"
+            f"{{-{rf.name} {{type {_reference_help_type(rf)} required {required} description {{{tcl_brace_escape(rf.description)}}}}}}}"
         )
     for f in klass.get_create_fields():
         required = 1 if f.create_required() else 0
@@ -325,7 +337,7 @@ def update_tcl_usage(klass) -> str:
         parts.append(f"\\[-{parent_fields[0].name} <token>\\]")
     for rf in klass.get_reference_create_fields():
         if not rf.read_only:
-            parts.append(f"\\[-{rf.name} <token>\\]")
+            parts.append(f"\\[-{rf.name} <{'token...' if rf.is_list else 'token'}>\\]")
     for f in klass.get_create_fields():
         if not f.read_only:
             parts.append(f"\\[-{f.name} <{tcl_help_type_label(f)}>\\]")
@@ -353,7 +365,7 @@ def update_tcl_help_options(klass) -> str:
             continue
         desc = rf.description if rf.create_required() else f"{rf.description}; an empty value clears it"
         parts.append(
-            f"{{-{rf.name} {{type token required 0 description {{{tcl_brace_escape(desc)}}}}}}}"
+            f"{{-{rf.name} {{type {_reference_help_type(rf)} required 0 description {{{tcl_brace_escape(desc)}}}}}}}"
         )
     for f in klass.get_create_fields():
         if f.read_only:
@@ -419,6 +431,9 @@ def tcl_help_type_label(field) -> str:
     label = {"dbu": "um", "dbu2": "um2", "dbu32": "um"}.get(field.type, field.type)
     if field.type in SMALL_UINT_MAX:
         label = "int"
+    # One word: the label is a value in the help options dict.
+    if field.type == "unsigned int":
+        label = "uint"
     return f"{label}..." if field.is_list else label
 
 

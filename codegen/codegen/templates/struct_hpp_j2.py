@@ -7,6 +7,9 @@ TEMPLATE = """
 #include <vector>
 
 #include "compact_vector.hpp"
+{%- if klass.fields | selectattr("occurrence") | list %}
+#include "occurrence.hpp"
+{%- endif %}
 #include "shared_array.hpp"
 #include "ids.hpp"
 #include "property.hpp"
@@ -221,14 +224,21 @@ namespace {{schema.namespace}}
             auto child_id = root.get_{{klass.to_snake_case()}}_{{field.name}}(id);
             const auto* target = root.get_{{field._type_klass.to_snake_case()}}(child_id);
             return target != nullptr && matcher(child_id, *target);
+        {%- elif field.is_list and field._type_klass.has_pool %}
+            for (const auto& item : d.{{field.name}}) {
+                const auto target_id = item{{ ".id" if field.occurrence else "" }};
+                const auto* target = root.get_{{field._type_klass.to_snake_case()}}(target_id);
+                if (target != nullptr && matcher(target_id, *target)) return true;
+            }
+            return false;
         {%- elif field.is_list %}
             for (const auto& item : d.{{field.name}}) {
                 if (matcher(item)) return true;
             }
             return false;
         {%- elif field._type_klass.has_pool %}
-            const auto* target = root.get_{{field._type_klass.to_snake_case()}}(d.{{field.name}});
-            return target != nullptr && matcher(d.{{field.name}}, *target);
+            const auto* target = root.get_{{field._type_klass.to_snake_case()}}(d.{{field.name}}{{ ".id" if field.occurrence else "" }});
+            return target != nullptr && matcher(d.{{field.name}}{{ ".id" if field.occurrence else "" }}, *target);
         {%- elif field.is_optional %}
             return d.{{field.name}}.has_value() && matcher(*d.{{field.name}});
         {%- else %}

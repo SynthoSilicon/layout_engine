@@ -1,22 +1,23 @@
 name: CI
 
-# Regular push/PR build+test (le_shell/le_tcl included), via
-# Dockerfile.linux-ci - the same `docker compose run --rm ci` used
-# locally. Separate from .github/workflows/release.yml (tag-
-# triggered, Dockerfile.linux-release, a from-scratch Rocky Linux 8
-# release build) - this one runs on every push/PR instead, against the
-# lighter Ubuntu-based dev image.
+# Build and test through Dockerfile.linux-ci, the same `docker compose run
+# --rm ci` used locally (a bind-mounted source tree, so not
+# docker/build-push-action). release.yml's from-scratch Rocky Linux 8
+# release build is separate, and calls this workflow first.
 #
-# Dockerfile.linux-ci is designed around a *bind-mounted* build (source
-# mounted at container *run* time, not COPY'd in - see its own header
-# comment), unlike Dockerfile.linux-release's one-shot COPY build, so this
-# mirrors the existing local-dev command (`docker compose run --rm ci`)
-# directly rather than going through docker/build-push-action.
+# Two tiers, so a PR gets an answer in minutes rather than an hour:
+# - every PR and push to main: build-test (GCC Debug, the example
+#   extensions, ctest), plus le-integration when a change can affect `le`.
+# - the full suite adds clang-build, le-toolchain (stock Rocky Linux 8 with
+#   `le toolchain`) and the Release build: nightly, on demand
+#   (workflow_dispatch), on a PR labelled `full-ci`, and from release.yml
+#   before a tag is released.
 #
-# The `le` package manager's end-to-end test builds Layout Engine a second
-# time, so it has its own jobs - with the image's toolchain, and on a stock
-# Rocky Linux 8 with `le toolchain` - run only when a change can affect them,
-# nightly, and on demand.
+# Every job keeps a ccache directory between runs (actions/cache, mounted
+# by scripts/ci_docker_run.sh, which also logs the runner's peak memory).
+# Caches saved on main are visible to every PR; a PR's own only to it, so
+# only the PR tier's jobs save one from a PR (each is up to 2 GB, and the
+# repository's cache holds 10 GB).
 
 # Pushes to main only: a PR branch is built by its pull_request run, so
 # building its pushes too would run every commit twice.
@@ -24,30 +25,121 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   schedule:
     - cron: "0 3 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run the full suite
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
+
+env:
+  BUILD_JOBS: "3"
 
 jobs:
+  # Which tier this run is. Adding a label other than full-ci runs nothing;
+  # adding full-ci runs only the full tier's extra jobs, since the PR tier
+  # already ran on this commit.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      pr_tier: ${{ steps.scope.outputs.pr_tier }}
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          FULL_INPUT: ${{ inputs.full }}
+          HAS_FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          set -euo pipefail
+          pr_tier=true
+          full=false
+          if [[ "${FULL_INPUT}" == true || "${EVENT}" == schedule ]]; then
+            full=true
+          elif [[ "${EVENT}" == pull_request ]]; then
+            [[ "${HAS_FULL_LABEL}" == true ]] && full=true
+            if [[ "${ACTION}" == labeled ]]; then
+              pr_tier=false
+              [[ "${LABEL}" == full-ci ]] || full=false
+            fi
+          fi
+          echo "pr_tier=${pr_tier}" >> "$GITHUB_OUTPUT"
+          echo "full=${full}" >> "$GITHUB_OUTPUT"
+          echo "PR tier: ${pr_tier}, full tier: ${full}"
+
   build-test:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.pr_tier == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-build-test-${{ github.run_id }}
+          restore-keys: ccache-build-test-
       - name: Build and test (le_shell/le_tcl included)
-        run: docker compose run --rm ci
+        run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
+          docker compose run --rm -e LE_CI_RELEASE_BUILD=0 ci
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-build-test-${{ github.run_id }}
+
+  # The Release build of the libraries and front ends, so the tree keeps
+  # building optimized.
+  release-build:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-release-build-${{ github.run_id }}
+          restore-keys: ccache-release-build-
+      - name: Release build
+        run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
+          docker compose run --rm ci bash -c '
+          python3 -m pip install --no-cache-dir --break-system-packages ./codegen &&
+          cmake -S . -B /build/release -DCMAKE_BUILD_TYPE=Release &&
+          cmake --build /build/release --target api pipelines io le_shell le_tcl -j "$BUILD_JOBS"'
+      - if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-release-build-${{ github.run_id }}
 
   # The same Debug build and tests with Clang, so the tree keeps building
   # with it (the coverage target needs Clang).
   clang-build:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-clang-build-${{ github.run_id }}
+          restore-keys: ccache-clang-build-
       - name: Build and test with Clang 19
         run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
           docker compose run --rm ci bash -c '
           python3 -m pip install --no-cache-dir --break-system-packages ./codegen &&
           cmake -S . -B /build/clang -DCMAKE_BUILD_TYPE=Debug
@@ -56,9 +148,16 @@ jobs:
           -DLE_TEST_READLINE_DIRS=/opt/readline-8.3-unpatched/lib &&
           cmake --build /build/clang -j "$BUILD_JOBS" &&
           ctest --test-dir /build/clang --output-on-failure'
+      - if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-clang-build-${{ github.run_id }}
 
   # Whether this change touches anything the `le` end-to-end test depends on.
   changes:
+    needs: scope
+    if: needs.scope.outputs.pr_tier == 'true'
     runs-on: ubuntu-latest
     outputs:
       le: ${{ steps.diff.outputs.le }}
@@ -71,17 +170,22 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          FULL: ${{ needs.scope.outputs.full }}
         run: |
           set -euo pipefail
+          if [[ "${FULL}" == true ]]; then
+            echo "le=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "${EVENT}" == pull_request ]]; then
             base="${PR_BASE}"
           elif [[ "${EVENT}" == push && -n "${PUSH_BEFORE}" && "${PUSH_BEFORE}" != 0000000000000000000000000000000000000000 ]]; then
             base="${PUSH_BEFORE}"
           else
-            echo "le=true" >> "$GITHUB_OUTPUT"   # schedule, manual run, or a new branch
+            echo "le=true" >> "$GITHUB_OUTPUT"   # a new branch
             exit 0
           fi
-          if git diff --name-only "${base}" HEAD | grep -qE '^(tools/le/|toolchain/|cmake/|examples/|CMakeLists\.txt$|codegen/codegen/extension_manifest\.py$|src/extension/|src/api/extension\.cpp$|src/tcl/(le_shell\.cpp|le_shell_launcher\.sh|extension_index\.hpp|le_api\.i)$|Dockerfile\.linux-ci$|docker-compose\.yml$|\.github/workflows/ci\.yml$)'; then
+          if git diff --name-only "${base}" HEAD | grep -qE '^(tools/le/|toolchain/|cmake/|examples/|CMakeLists\.txt$|codegen/codegen/extension_manifest\.py$|src/extension/|src/api/extension\.cpp$|src/tcl/(le_shell\.cpp|le_shell_launcher\.sh|extension_index\.hpp|le_api\.i)$|Dockerfile\.linux-ci$|docker-compose\.yml$|scripts/ci_docker_run\.sh$|\.github/workflows/ci\.yml$)'; then
             echo "le=true" >> "$GITHUB_OUTPUT"
           else
             echo "le=false" >> "$GITHUB_OUTPUT"
@@ -96,29 +200,51 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-le-integration-${{ github.run_id }}
+          restore-keys: ccache-le-integration-
       - name: le end-to-end test
         run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
           docker compose run --rm ci
           python3 tools/le/tests/integration_test.py /workspace
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-le-integration-${{ github.run_id }}
 
   # The same test on a stock Rocky Linux 8 with no compilers or development
-  # packages: `le toolchain` provides everything the source builds need, and
-  # le its own ssh-keygen (Rocky 8's OpenSSH 8.0 can't check signatures).
-  # Only le's own prerequisites (Python 3.11, git, tar, ssh-keygen) are
-  # installed.
+  # packages: `le toolchain` provides everything the source builds need
+  # (ccache included), and le its own ssh-keygen (Rocky 8's OpenSSH 8.0
+  # can't check signatures). Only le's own prerequisites (Python 3.11, git,
+  # tar, ssh-keygen) are installed.
   le-toolchain:
-    needs: changes
-    if: needs.changes.outputs.le == 'true'
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-le-toolchain-${{ github.run_id }}
+          restore-keys: ccache-le-toolchain-
       - name: le end-to-end test with le toolchain, on stock Rocky Linux 8
+        env:
+          CI_COMPILER_LAUNCHER: "0"
         run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
           docker run --rm -v "$PWD:/workspace" -w /workspace
-          -e LE_INTEGRATION_TOOLCHAIN=1 -e LE_BUILD_JOBS=4
+          -e LE_INTEGRATION_TOOLCHAIN=1
           rockylinux:8 bash -c
           "dnf install -y -q python3.11 git openssh-clients tar > /dev/null &&
           git config --global --add safe.directory '*' &&
           python3.11 tools/le/tests/integration_test.py /workspace"
+      - if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-le-toolchain-${{ github.run_id }}

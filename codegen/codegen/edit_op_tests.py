@@ -168,6 +168,14 @@ def _snake(klass: Klass) -> str:
     return klass.to_snake_case()
 
 
+def _reference_cpp(rf: Field, made: str) -> str:
+    """A value of reference field `rf` naming the object `made` creates:
+    in no occurrence (its own Schematic) for occurrence=True, the one
+    element of a list."""
+    value = f"le::OccurrenceOf<le::{rf.type}Id>{{{made}, {{}}}}" if rf.occurrence else made
+    return f"{rf.ref_value_type()}{{{value}}}" if rf.is_list else value
+
+
 def _maker(klass: Klass) -> List[str]:
     snake = _snake(klass)
     lines = [f"le::{klass.name}Data data_{snake}(LeHandle &handle)", "{", f"    le::{klass.name}Data data{{}};"]
@@ -181,7 +189,7 @@ def _maker(klass: Klass) -> List[str]:
         lines.append(f"    data.owner = le::{klass.owner_type_name()}::{of.name}(make_{_snake(of._parent_klass)}(handle));")
     for rf in klass.get_reference_create_fields():
         if rf.create_required():
-            lines.append(f"    data.{rf.name} = make_{_snake(rf._type_klass)}(handle);")
+            lines.append(f"    data.{rf.name} = {_reference_cpp(rf, f'make_{_snake(rf._type_klass)}(handle)')};")
     global_unique = {f.name for f in klass.get_global_unique_fields()}
     for f in changeable_fields(klass):
         if not f.create_required():
@@ -329,7 +337,8 @@ def _read_test(klass: Klass, scope) -> List[str]:
         f"    const le::{klass.name}Data data = *handle.root.get_{snake}(id);",
         f"    le::{klass.name}Query query;",
     ]
-    for op in scope.of_params:
+    parent_ops = [op for op in scope.of_params if not op.reference]
+    for op in parent_ops:
         lines.append(f"    query.of_{op.parent_field.name} = data.{op.parent_field.accessor};")
     id_field = klass.tcl_friendly_id_field()
     if id_field:
@@ -338,7 +347,7 @@ def _read_test(klass: Klass, scope) -> List[str]:
         f"    const auto found = le::edit::get_{plural}(handle, query);",
         "    ASSERT_TRUE(found.has_value()) << found.error();",
     ]
-    if scope.of_params or type(scope.default_case).__name__ == "RootScope":
+    if parent_ops or type(scope.default_case).__name__ == "RootScope":
         lines.append("    EXPECT_NE(std::find(found->begin(), found->end(), id), found->end());")
     lines += [
         "    EXPECT_FALSE(le::edit::object_properties(handle, le::ObjectId(id)).empty());",
@@ -444,7 +453,7 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
             pf = parents[0]
             lines += _update_test(klass, pf.name, f"make_{_snake(pf._parent_klass)}(handle)")
         for rf in klass.get_reference_create_fields():
-            lines += _update_test(klass, rf.name, f"make_{_snake(rf._type_klass)}(handle)")
+            lines += _update_test(klass, rf.name, _reference_cpp(rf, f"make_{_snake(rf._type_klass)}(handle)"))
         for f in changeable_fields(klass):
             value = _other(f.type, f._type_klass, f.example) if f.create_required() else f.example
             lines += _update_test(klass, f.name, _field_cpp(f, value))

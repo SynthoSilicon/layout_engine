@@ -400,8 +400,8 @@ class PersistentFieldsRule(BaseRule):
 class SharedArrayFieldsRule(BaseRule):
     """
     Rule that checks a shared_array=True field is a list of plain numbers
-    (float, double, unsigned int or a dbu type) owned by its class: not a
-    child list, parent or reference.
+    (float, double, unsigned int, a dbu type or a physical quantity) owned
+    by its class: not a child list, parent or reference.
 
     Attributes:
         name: The name of the rule
@@ -410,7 +410,7 @@ class SharedArrayFieldsRule(BaseRule):
 
     def validate(self, schema) -> List[RuleError]:
         errors = []
-        allowed = ("double",) + SHARED_ARRAY_TYPES + DBU_TYPES
+        allowed = ("double",) + SHARED_ARRAY_TYPES + DBU_TYPES + tuple(UNIT_TYPES)
         for klass in schema.classes:
             for field in klass.fields:
                 if not field.shared_array:
@@ -426,9 +426,9 @@ class SharedArrayFieldsRule(BaseRule):
 
 class UnitFieldsRule(BaseRule):
     """
-    Rule that checks a physical quantity field (time, capacitance, ...) is
-    a single value on a pooled class: only those convert to and from the
-    session's user units.
+    Rule that checks a physical quantity field (time, capacitance, ...),
+    a single value or a list, is on a pooled class: only those convert to
+    and from the session's user units.
 
     Attributes:
         name: The name of the rule
@@ -441,10 +441,47 @@ class UnitFieldsRule(BaseRule):
             for field in klass.fields:
                 if field.type not in UNIT_TYPES:
                     continue
-                if field.is_list:
-                    errors.append(RuleError(f"Field {field.name} in klass {klass.name}: a {field.type} field can't be a list"))
-                elif not klass.has_pool:
+                if not klass.has_pool:
                     errors.append(RuleError(f"Field {field.name} in klass {klass.name}: a {field.type} field must be on a pooled class, not an embedded one"))
+        return errors
+
+
+# The classes an occurrence names: what a Schematic owns, and Pins.
+OCCURRENCE_CLASSES = ("Instance", "Net", "Port", "Pin", "NetBus", "PortBus")
+
+
+class ReferenceFieldsRule(BaseRule):
+    """
+    Rule that checks occurrence=True is on a plain reference (or list of
+    them) to a netlist class, and that an occurrence or list reference is
+    on a session-only (persistent=False) class: the native format has no
+    encoding for either yet.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        classes = {klass.name: klass for klass in schema.classes}
+        for klass in schema.classes:
+            for field in klass.fields:
+                where = f"Field {field.name} in klass {klass.name}"
+                target = classes.get(field.type)
+                plain_reference = (
+                    target is not None
+                    and not target.is_enum
+                    and target.has_pool
+                    and not field.is_child
+                    and not field.has_parent()
+                    and not field.create_excluded
+                )
+                if field.occurrence and (not plain_reference or field.type not in OCCURRENCE_CLASSES):
+                    errors.append(RuleError(f"{where}: occurrence=True needs a reference to one of {', '.join(OCCURRENCE_CLASSES)}"))
+                    continue
+                if (field.occurrence or field.is_list) and plain_reference and klass.persistent:
+                    errors.append(RuleError(f"{where}: an occurrence or list reference needs a persistent=False class"))
         return errors
 
 
@@ -537,7 +574,11 @@ class SchemaRuleSet(RuleSet):
             ),
             UnitFieldsRule(
                 "UnitFieldsRule",
-                "Checks physical quantity fields are single values on pooled klasses",
+                "Checks physical quantity fields are on pooled klasses",
+            ),
+            ReferenceFieldsRule(
+                "ReferenceFieldsRule",
+                "Checks occurrence=True and list references",
             ),
             UndoableParentsRule(
                 "UndoableParentsRule",
