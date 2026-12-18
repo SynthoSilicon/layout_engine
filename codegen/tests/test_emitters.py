@@ -206,6 +206,10 @@ class TestScalarListFields(unittest.TestCase):
         prop = self.fields["widths"].wrap_with_to_display_property("value.widths", "t")
         self.assertIn("t::format_coordinate_um(t::to_um(item, dbu_per_um))", prop)
 
+    def test_property_row_names(self):
+        # Every list of plain values is a row under its own name.
+        self.assertEqual(self.klass.property_row_names(), ["tags", "widths", "counts", "colors", "hidden"])
+
     def test_nested_property_string_is_one_list_element(self):
         # Inside an embedded struct's property string a list of plain values
         # is one braced element holding every value, not its count.

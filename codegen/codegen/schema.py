@@ -659,6 +659,16 @@ class Klass:
             or self.tcl_id_parent_field() is not None
         )
 
+    def property_row_names(self) -> List[str]:
+        """
+        The names of this class's property-table rows (the Tcl property
+        accessors' build_<x>_properties): to_properties()' rows plus a
+        `<name>_count` per child list, each once, in order.
+        """
+        names = [f.property_row_name() for f in self.get_property_fields()]
+        names += [f"{f.name}_count" for f in self.tcl_child_list_fields()]
+        return list(dict.fromkeys(names))
+
     def tcl_child_list_fields(self) -> List["Field"]:
         """
         This class's own is_child list fields (e.g. Technology.layers) -
@@ -2869,7 +2879,7 @@ class Field:
         if self.is_list:
             if self.is_reference() and self._references_embedded_klass():
                 return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_property_list_string({code}, 1.0))'
-            return f'{namespace}::PropertyValue::make_int("{name}_count", static_cast<int64_t>({code}.size()))'
+            return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
         if self._optional_enum_needs_unset_guard():
             return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
@@ -2921,6 +2931,20 @@ class Field:
             return f"std::to_string(static_cast<int64_t>({item}))"
         return None
 
+    def property_row_name(self) -> str:
+        """
+        The name of this field's to_properties() row: its own, or
+        `<name>_count` for a list shown only by its length.
+        """
+        if (
+            self.is_list
+            and not (self.is_reference() and self._references_embedded_klass())
+            and not self.is_plain_reference_field()
+            and self._scalar_list_item_display_expr("item", "le", "dbu_per_um") is None
+        ):
+            return f"{self.name}_count"
+        return self.name
+
     def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um") -> str:
         """
         The to_properties()-facing sibling of wrap_with_to_property(),
@@ -2951,7 +2975,7 @@ class Field:
                     f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_tcl_list({code}, '
                     f"[&](const auto &item) {{ return {item}; }}){unit})"
                 )
-            return f'{namespace}::PropertyValue::make_int("{name}_count", static_cast<int64_t>({code}.size()))'
+            return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
         if self._optional_enum_needs_unset_guard():
             return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'

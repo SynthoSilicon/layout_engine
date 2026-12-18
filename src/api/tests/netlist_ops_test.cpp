@@ -180,6 +180,7 @@ TEST_F(NetlistFixture, PropertyPathsThroughListsGiveEveryValue)
     EXPECT_EQ(text(schematic, ".instances.pins.net"), "net:n1"); // still the objects, each once
     EXPECT_EQ(text(route, ".wires.segments"), "");               // a list field, no wires
     EXPECT_EQ(view.property(schematic, ".instances.colour").error(), "unknown field 'colour' on Instance");
+    EXPECT_EQ(view.property(route, ".wires.colour").error(), "unknown field 'colour' on Wire"); // no wires to read it off
 }
 
 TEST(PropertyText, DoublesReadBackExactly)

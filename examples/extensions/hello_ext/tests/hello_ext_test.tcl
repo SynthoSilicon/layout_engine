@@ -233,6 +233,8 @@ expect "through nested list hops" [get_properties library:timing_lib .hello_scen
 expect "in user units through a hop" [get_properties $delay_lib .hello_delays.delay] {0.75 1}
 expect "a unit list per object" [close_lists [lindex [get_properties $delay_lib .hello_delays.slews] 1] {0.02 0.1}] 1
 expect_error "an unknown field after a hop" {get_properties $table_lib .hello_tables.nope} "*unknown field 'nope' on HelloTable*"
+expect_error "one when the hop reaches nothing" {get_properties $delay_lib .hello_tables.nope} "*unknown field 'nope' on HelloTable*"
+expect "a list field when the hop reaches nothing" [get_properties $delay_lib .hello_tables.values] {}
 set precise [create_hello_result -run $run -slack 1.5e-11 -note met]
 expect "a double" [get_properties $precise .slack] 1.5e-11
 expect "a double through a hop" [lindex [get_properties $run .results.slack] end] 1.5e-11

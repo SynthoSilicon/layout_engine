@@ -65,6 +65,7 @@ namespace
     {
         std::unordered_set<std::string> leaf_fields;
         std::unordered_map<std::string, std::string> hops; // hop name -> target class name
+        std::unordered_set<std::string> properties;        // its property table's row names
     };
 
     const std::unordered_map<std::string, FilterFieldTable> &filter_field_tables()
@@ -111,11 +112,11 @@ namespace
         return std::string("empty field path");
     }
 
-    // The table of the class `path` reaches from root_class when every
+    // The class `path` reaches from root_class, with its table, when every
     // segment is a hop and the last lands on objects (a class with its own
     // table) rather than values such as a Rect or a WireSegment; nullptr
     // otherwise. An empty path gives root_class's own.
-    const FilterFieldTable *path_target_table(const std::string &root_class, const std::vector<std::string> &path)
+    const std::pair<const std::string, FilterFieldTable> *path_target_table(const std::string &root_class, const std::vector<std::string> &path)
     {
         auto table_it = filter_field_tables().find(root_class);
         for (const std::string &segment : path)
@@ -127,7 +128,7 @@ namespace
                 return nullptr;
             table_it = filter_field_tables().find(hop_it->second);
         }
-        return table_it == filter_field_tables().end() ? nullptr : &table_it->second;
+        return table_it == filter_field_tables().end() ? nullptr : &*table_it;
     }
 
     // Whether every segment of `path` is a hop landing on objects.
@@ -1030,15 +1031,21 @@ namespace le::edit
             return value;
         }
 
-        // Leaf `field` read off every object of `objects` (each once, in
-        // order): a filterable field as -filter reads it, anything else
-        // (a list, a computed property) as a one-segment path does. One
-        // object gives its value; several a Tcl list of them, an unset
-        // one as an empty element.
+        // Leaf `field` of class `target` read off every object of
+        // `objects` (each once, in order): a filterable field as -filter
+        // reads it, anything else (a list, a computed property) as a
+        // one-segment path does. One object gives its value; several a
+        // Tcl list of them, an unset one as an empty element. An error if
+        // `target` has no such field, whether or not there are objects.
         std::expected<std::optional<PropertyValue>, std::string> fanned_out_path(const LeHandle &handle, const tokens::Lookup &lk,
-                                                                                 const std::vector<ObjectId> &objects, const FilterFieldTable &target,
+                                                                                 const std::vector<ObjectId> &objects,
+                                                                                 const std::pair<const std::string, FilterFieldTable> &target_class,
                                                                                  const std::string &field)
         {
+            const auto &[klass, target] = target_class;
+            if (!target.leaf_fields.contains(field) && !target.properties.contains(field) && !target.hops.contains(field) &&
+                computed_property_index(klass, field) < 0 && !(field == "full_name" && api_detail::has_full_name(klass)))
+                return std::unexpected(fmt::format("unknown field '{}' on {}", field, klass));
             std::vector<ObjectId> unique;
             std::unordered_set<ObjectId> seen;
             for (const ObjectId &object : objects)
@@ -1082,7 +1089,7 @@ namespace le::edit
         {
             const std::string klass = kObjectKinds[id.index()].klass;
             const std::vector<std::string> hops(parsed->begin(), parsed->end() - 1);
-            if (const FilterFieldTable *target = path_target_table(klass, hops); target && !is_object_path(klass, *parsed))
+            if (const auto *target = path_target_table(klass, hops); target && !is_object_path(klass, *parsed))
             {
                 std::optional<std::vector<ObjectId>> objects = object_id_path_objects(handle.root, id, hops);
                 if (!objects)
