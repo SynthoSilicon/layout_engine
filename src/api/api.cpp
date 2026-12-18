@@ -65,6 +65,7 @@ namespace
     {
         std::unordered_set<std::string> leaf_fields;
         std::unordered_map<std::string, std::string> hops; // hop name -> target class name
+        std::unordered_set<std::string> properties;        // its property table's row names
     };
 
     const std::unordered_map<std::string, FilterFieldTable> &filter_field_tables()
@@ -111,23 +112,29 @@ namespace
         return std::string("empty field path");
     }
 
-    // Whether every segment of `path` is a hop, starting from root_class,
-    // and the last lands on objects (a class with its own table) rather
-    // than values such as a Rect or a WireSegment.
-    bool is_object_path(const std::string &root_class, const std::vector<std::string> &path)
+    // The class `path` reaches from root_class, with its table, when every
+    // segment is a hop and the last lands on objects (a class with its own
+    // table) rather than values such as a Rect or a WireSegment; nullptr
+    // otherwise. An empty path gives root_class's own.
+    const std::pair<const std::string, FilterFieldTable> *path_target_table(const std::string &root_class, const std::vector<std::string> &path)
     {
-        std::string current_class = root_class;
+        auto table_it = filter_field_tables().find(root_class);
         for (const std::string &segment : path)
         {
-            const auto table_it = filter_field_tables().find(current_class);
             if (table_it == filter_field_tables().end())
-                return false;
+                return nullptr;
             const auto hop_it = table_it->second.hops.find(segment);
             if (hop_it == table_it->second.hops.end())
-                return false;
-            current_class = hop_it->second;
+                return nullptr;
+            table_it = filter_field_tables().find(hop_it->second);
         }
-        return !path.empty() && filter_field_tables().contains(current_class);
+        return table_it == filter_field_tables().end() ? nullptr : &*table_it;
+    }
+
+    // Whether every segment of `path` is a hop landing on objects.
+    bool is_object_path(const std::string &root_class, const std::vector<std::string> &path)
+    {
+        return !path.empty() && path_target_table(root_class, path);
     }
 
     // Recurses through a parsed FilterExpr's And/Or tree, validating every
@@ -426,7 +433,12 @@ namespace le::api_detail
             value.string_value = std::move(converted);
         }
         else
-            value.double_value = le::to_user_units(value.double_value, value.unit, handle.user_units);
+        {
+            // Rounded to 15 significant digits too, so the shortest text
+            // that reads it back is as clean.
+            const std::string rounded = std::format("{:.15g}", le::to_user_units(value.double_value, value.unit, handle.user_units));
+            std::from_chars(rounded.data(), rounded.data() + rounded.size(), value.double_value);
+        }
         value.unit = le::PropertyValue::Unit::NONE;
         return value;
     }
@@ -996,6 +1008,74 @@ namespace le::edit
 
     std::optional<ObjectId> object_parent(const LeHandle &handle, const ObjectId &id) { return object_id_parent(handle.root, id); }
 
+    namespace
+    {
+        // `path` read off one object, in user units.
+        std::expected<std::optional<PropertyValue>, std::string> single_object_path(const LeHandle &handle, const tokens::Lookup &lk, const ObjectId &id,
+                                                                                    const std::vector<std::string> &path)
+        {
+            if (path == std::vector<std::string>{"full_name"})
+                if (std::optional<PropertyValue> name = full_name(lk, id))
+                    return name;
+            if (path.size() == 1)
+                if (const ComputedProperty *computed = find_computed(id.index(), path.front()))
+                {
+                    std::optional<PropertyValue> value = computed_value(api_detail::borrow_read_view(handle), *computed, id);
+                    if (!value)
+                        return std::nullopt;
+                    return display_path_value(handle.root, std::move(*value));
+                }
+            std::expected<std::optional<PropertyValue>, std::string> value = object_id_property_path(lk, id, path);
+            if (value && *value)
+                **value = api_detail::in_user_units(handle, std::move(**value));
+            return value;
+        }
+
+        // Leaf `field` of class `target` read off every object of
+        // `objects` (each once, in order): a filterable field as -filter
+        // reads it, anything else (a list, a computed property) as a
+        // one-segment path does. One object gives its value; several a
+        // Tcl list of them, an unset one as an empty element. An error if
+        // `target` has no such field, whether or not there are objects.
+        std::expected<std::optional<PropertyValue>, std::string> fanned_out_path(const LeHandle &handle, const tokens::Lookup &lk,
+                                                                                 const std::vector<ObjectId> &objects,
+                                                                                 const std::pair<const std::string, FilterFieldTable> &target_class,
+                                                                                 const std::string &field)
+        {
+            const auto &[klass, target] = target_class;
+            if (!target.leaf_fields.contains(field) && !target.properties.contains(field) && !target.hops.contains(field) &&
+                computed_property_index(klass, field) < 0 && !(field == "full_name" && api_detail::has_full_name(klass)))
+                return std::unexpected(fmt::format("unknown field '{}' on {}", field, klass));
+            std::vector<ObjectId> unique;
+            std::unordered_set<ObjectId> seen;
+            for (const ObjectId &object : objects)
+                if (seen.insert(object).second)
+                    unique.push_back(object);
+            const bool filter_field = target.leaf_fields.contains(field);
+            std::vector<std::optional<PropertyValue>> values;
+            values.reserve(unique.size());
+            for (const ObjectId &object : unique)
+            {
+                if (filter_field)
+                {
+                    std::optional<PropertyValue> value = object_id_filter_field(handle.root, object, field);
+                    if (value)
+                        value = api_detail::in_user_units(handle, display_path_value(handle.root, std::move(*value)));
+                    values.push_back(std::move(value));
+                    continue;
+                }
+                std::expected<std::optional<PropertyValue>, std::string> value = single_object_path(handle, lk, object, {field});
+                if (!value)
+                    return std::unexpected(value.error());
+                values.push_back(std::move(*value));
+            }
+            if (values.size() == 1)
+                return std::move(values.front());
+            return PropertyValue::make_string(field, to_tcl_list(values, [](const std::optional<PropertyValue> &value)
+                                                                 { return value ? format_property_text(*value) : std::string(); }));
+        }
+    }
+
     std::expected<std::optional<PropertyValue>, std::string> object_property_path(const LeHandle &handle, const ObjectId &id, const std::string &path,
                                                                                   const Occurrence &occurrence)
     {
@@ -1003,21 +1083,21 @@ namespace le::edit
         if (!parsed)
             return std::unexpected(parsed.error());
         const tokens::Lookup lk = occurrence_lookup(handle, occurrence);
-        if (*parsed == std::vector<std::string>{"full_name"})
-            if (std::optional<PropertyValue> name = full_name(lk, id))
-                return name;
-        if (parsed->size() == 1)
-            if (const ComputedProperty *computed = find_computed(id.index(), parsed->front()))
+        // A field after hops: every object the hops reach (a list hop fans
+        // out), then the field off each.
+        if (parsed->size() > 1)
+        {
+            const std::string klass = kObjectKinds[id.index()].klass;
+            const std::vector<std::string> hops(parsed->begin(), parsed->end() - 1);
+            if (const auto *target = path_target_table(klass, hops); target && !is_object_path(klass, *parsed))
             {
-                std::optional<PropertyValue> value = computed_value(api_detail::borrow_read_view(handle), *computed, id);
-                if (!value)
+                std::optional<std::vector<ObjectId>> objects = object_id_path_objects(handle.root, id, hops);
+                if (!objects)
                     return std::nullopt;
-                return display_path_value(handle.root, std::move(*value));
+                return fanned_out_path(handle, lk, *objects, *target, parsed->back());
             }
-        std::expected<std::optional<PropertyValue>, std::string> value = object_id_property_path(lk, id, *parsed);
-        if (value && *value)
-            **value = api_detail::in_user_units(handle, std::move(**value));
-        return value;
+        }
+        return single_object_path(handle, lk, id, *parsed);
     }
 
     namespace

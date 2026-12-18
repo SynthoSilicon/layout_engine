@@ -156,7 +156,38 @@ TEST_F(NetlistFixture, PropertyPathsEndingOnObjectsGiveTokens)
     EXPECT_EQ(tokens(route, ".wires"), "");
 
     EXPECT_EQ(view.property(placement, ".instance.pins.colour").error(), "unknown field 'colour' on Pin");
-    EXPECT_EQ(view.property(route, ".wires.segments").error(), "'segments' on Wire is a reference or list, not a field");
+}
+
+TEST_F(NetlistFixture, PropertyPathsThroughListsGiveEveryValue)
+{
+    {
+        le::WriteView view = session.write();
+        le::Root &root = view.unrecorded_root();
+        const le::InstanceId u2 = root.create_instance({.schematic = schematic, .name = "u2", .reference_design = root.get_instance(instance)->reference_design});
+        root.create_pin({.instance = u2, .name = "B"});
+    }
+    const le::ReadView view = session.read();
+    const auto text = [&](auto id, const char *path) -> std::string
+    {
+        const auto value = view.property(id, path);
+        EXPECT_TRUE(value && *value) << path << ": " << (value ? "no value" : value.error());
+        return value && *value ? le::format_property_text(**value) : "";
+    };
+
+    EXPECT_EQ(text(schematic, ".instances.name"), "u1 u2");     // a field through a list hop
+    EXPECT_EQ(text(schematic, ".instances.pins.name"), "A B");  // through nested list hops
+    EXPECT_EQ(text(pin, ".instance.name"), "u1");               // one object: its value
+    EXPECT_EQ(text(schematic, ".instances.pins.net"), "net:n1"); // still the objects, each once
+    EXPECT_EQ(text(route, ".wires.segments"), "");               // a list field, no wires
+    EXPECT_EQ(view.property(schematic, ".instances.colour").error(), "unknown field 'colour' on Instance");
+    EXPECT_EQ(view.property(route, ".wires.colour").error(), "unknown field 'colour' on Wire"); // no wires to read it off
+}
+
+TEST(PropertyText, DoublesReadBackExactly)
+{
+    EXPECT_EQ(le::format_property_text(le::PropertyValue::make_double("v", 1.5e-11)), "1.5e-11");
+    EXPECT_EQ(le::format_property_text(le::PropertyValue::make_double("v", 0.1)), "0.1");
+    EXPECT_EQ(le::format_property_text(le::PropertyValue::make_double("v", 2.0)), "2");
 }
 
 TEST_F(NetlistFixture, PathSearchesFindAndFilter)

@@ -224,6 +224,21 @@ if {![regexp {indices:\s+0 1 2 3 4 5 6 7 8 9 \.\.\. \(40 values\)} $::_hello_rep
     error "report_properties doesn't shorten a long list: $::_hello_report"
 }
 
+# A path through a list gives a value per object reached, a list field a
+# list per object; doubles read back exactly.
+create_hello_table -library $table_lib -name t2 -values {1.5e-11} -indices {7}
+expect "a field through a list hop" [get_properties $table_lib .hello_tables.name] {t1 t2}
+expect "a list field per object" [get_properties $table_lib .hello_tables.values] {{0.5 1.5} 1.5e-11}
+expect "through nested list hops" [get_properties library:timing_lib .hello_scenarios.clocks.name] {CLK CLK}
+expect "in user units through a hop" [get_properties $delay_lib .hello_delays.delay] {0.75 1}
+expect "a unit list per object" [close_lists [lindex [get_properties $delay_lib .hello_delays.slews] 1] {0.02 0.1}] 1
+expect_error "an unknown field after a hop" {get_properties $table_lib .hello_tables.nope} "*unknown field 'nope' on HelloTable*"
+expect_error "one when the hop reaches nothing" {get_properties $delay_lib .hello_tables.nope} "*unknown field 'nope' on HelloTable*"
+expect "a list field when the hop reaches nothing" [get_properties $delay_lib .hello_tables.values] {}
+set precise [create_hello_result -run $run -slack 1.5e-11 -note met]
+expect "a double" [get_properties $precise .slack] 1.5e-11
+expect "a double through a hop" [lindex [get_properties $run .results.slack] end] 1.5e-11
+
 # References that keep the occurrence they were named in, and lists of
 # references: `mid` is placed twice (u_mid, u_mid2), so its net n_mid has
 # two occurrences.

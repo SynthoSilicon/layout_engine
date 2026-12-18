@@ -46,23 +46,7 @@ namespace le::gui
                               id);
         }
 
-        std::string format_value(const PropertyValue &property)
-        {
-            switch (property.type)
-            {
-            case PropertyValue::Type::DOUBLE:
-            {
-                char buf[64];
-                std::snprintf(buf, sizeof(buf), "%.3f", property.double_value);
-                return buf;
-            }
-            case PropertyValue::Type::STRING:
-                return property.string_value;
-            case PropertyValue::Type::INT:
-                return std::to_string(property.int_value);
-            }
-            return "";
-        }
+        std::string format_value(const PropertyValue &property) { return format_property_text(property); }
 
         // The ancestor-chain box above the properties table - always
         // fully expanded (a single chain, never branching, so nothing to

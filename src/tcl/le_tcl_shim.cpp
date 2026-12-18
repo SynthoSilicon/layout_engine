@@ -127,19 +127,7 @@ namespace
 
     // Tcl is "everything is a string" (`expr {$v + 1}` works on a numeric
     // string), so every property value crosses as text.
-    std::string format_property_value(const le::PropertyValue &prop)
-    {
-        switch (prop.type)
-        {
-        case le::PropertyValue::Type::STRING:
-            return prop.string_value;
-        case le::PropertyValue::Type::INT:
-            return std::to_string(prop.int_value);
-        case le::PropertyValue::Type::DOUBLE:
-            return std::to_string(prop.double_value);
-        }
-        return "";
-    }
+    std::string format_property_value(const le::PropertyValue &prop) { return le::format_property_text(prop); }
 
     // `failure`, keeping `reason` for last_error_cmd.
     template <typename T>

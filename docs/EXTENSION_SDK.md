@@ -1469,3 +1469,9 @@ The first version.
   `Registry::add_create_check`/`add_update_check`/`add_delete_check`,
   `WriteView::create_<type>_batch` and `ChangeOp::BULK` in
   `MutationEvent::changes`.
+- Property paths through lists (changed in 0.3, without a version bump):
+  `property(id, path)` and `get_properties` read a field after hops off
+  every object the hops reach (`.arcs.tables.kind`), one value per object
+  as a Tcl list, and a list field after hops too (`.hello_tables.values`);
+  doubles show the shortest text that reads back exactly
+  (`format_property_text`) instead of six decimals.
