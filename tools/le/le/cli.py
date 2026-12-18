@@ -253,8 +253,20 @@ def cmd_check(args) -> int:
     return authoring.check(_installed_shell(root), Path(args.file))
 
 
+class _VersionAction(argparse.Action):
+    """`--version`: like argparse's own, but reads the version only when asked, and exits before a subcommand is required."""
+
+    def __init__(self, option_strings, dest, help=None):
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, help=help)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(f"le {installer.own_layout_engine_version()}")
+        parser.exit()
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="le", description="The Layout Engine package manager.")
+    p.add_argument("--version", action=_VersionAction, help="print le's version and exit")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("init", help="create le_project.toml in a directory")
