@@ -403,6 +403,17 @@ class Schema:
         """
         return [klass for klass in self.classes if klass.has_pool and not klass.is_enum]
 
+    @staticmethod
+    def scalar_storage_kinds() -> List[tuple]:
+        """
+        Every TYPEMAP type name with how the native format stores its
+        values: "Str", "Bool", "Float" or "Int", from its Python type. A
+        file's descriptor names a scalar field by this schema type
+        ("time", "dbu"), so the reader looks its kind up here.
+        """
+        kinds = {str: "Str", bool: "Bool", float: "Float", int: "Int"}
+        return [(name, kinds[python_type]) for name, (_, python_type) in TYPEMAP.items()]
+
     def get_persistent_pool_classes(self) -> List["Klass"]:
         """
         The pooled classes the native file format saves, in schema order.

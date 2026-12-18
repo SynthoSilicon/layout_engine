@@ -31,7 +31,7 @@ namespace
     const std::filesystem::path kGoldenDir = std::filesystem::path(__FILE__).parent_path() / "golden";
 
     // schema_ext.py's VERSION: the golden directory a new file goes in.
-    constexpr const char *kSchemaVersion = "0.7.0";
+    constexpr const char *kSchemaVersion = "0.8.0";
 
     le::ext::ExtensionContext context(le::Session &session) { return le::ext::ExtensionContext(session.handle(), "hello_ext"); }
 
@@ -653,6 +653,36 @@ TEST(HelloExt, NotesRoundTripThroughANativeFile)
     std::filesystem::remove(path);
 }
 
+// Physical quantities are saved as the SI doubles they hold: a single value,
+// an optional one, a shared array and a list.
+TEST(HelloExt, DelaysRoundTripThroughANativeFile)
+{
+    const std::filesystem::path path = scratch_path("delays.led");
+    {
+        le::Session session;
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        view.create_hello_delay({.library = library, .name = "d1", .delay = 1.5e-9, .load = 2e-15, .slews = std::vector<double>{5e-11, 1e-10}, .loads = {1e-15, 4e-15}})
+            .value();
+        view.create_hello_delay({.library = library, .name = "d2", .delay = -3e-12}).value();
+        ASSERT_TRUE(view.write_db(path, true));
+    }
+    le::Session session;
+    ASSERT_TRUE(session.write().read_db(path, true));
+    std::filesystem::remove(path);
+    const le::ext::ReadView view = session.read();
+    const le::HelloDelayData *d1 = view.root().get_hello_delay(view.get_hello_delays({.name = "d1"}).value().at(0));
+    EXPECT_EQ(d1->delay, 1.5e-9);
+    EXPECT_EQ(d1->load, 2e-15);
+    EXPECT_EQ(d1->slews, (std::vector<double>{5e-11, 1e-10}));
+    EXPECT_EQ(d1->loads, (std::vector<double>{1e-15, 4e-15}));
+    const le::HelloDelayData *d2 = view.root().get_hello_delay(view.get_hello_delays({.name = "d2"}).value().at(0));
+    EXPECT_EQ(d2->delay, -3e-12);
+    EXPECT_EQ(d2->load, std::nullopt);
+    EXPECT_TRUE(d2->slews.empty());
+    EXPECT_DOUBLE_EQ(view.property(view.get_hello_delays({.name = "d1"}).value().at(0), ".delay").value()->double_value, 1.5); // ns
+}
+
 // Deleting a net (Tcl's delete_net) deletes a HelloNetNote on it, and one on
 // a route of that net with the route; one undo brings both back.
 TEST(HelloExt, DeletingANetDeletesItsNotesAndItsRoutesNotes)
@@ -726,6 +756,15 @@ TEST(HelloExt, EverySchemaVersionsGoldenFileStillLoads)
             ASSERT_EQ(data->pins.size(), 1u) << file;
             EXPECT_EQ(data->pins[0].occurrence.path, data->net.occurrence.path) << file;
         }
+        // From 0.8.0, a delay with each kind of physical quantity field.
+        for (const le::HelloDelayId delay : view.root().get_hello_delay_ids())
+        {
+            const le::HelloDelayData *data = view.root().get_hello_delay(delay);
+            EXPECT_EQ(data->delay, 1.5e-9) << file;
+            EXPECT_EQ(data->load, 2e-15) << file;
+            EXPECT_EQ(data->slews, (std::vector<double>{5e-11, 1e-10})) << file;
+            EXPECT_EQ(data->loads, std::vector<double>{1e-15}) << file;
+        }
         ++loaded;
     }
     EXPECT_GE(loaded, 1);
@@ -744,6 +783,7 @@ TEST(HelloExt, AnOlderFileListsItsMigrationsAndMigrateDbRunsThem)
     EXPECT_NE(info.find("hello_ext 0.5.0: marker names unique per layout"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.6.0: HelloNetNote added, on a Net or a Route"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.7.0: HelloProbe saved, with its occurrence references"), std::string::npos) << info;
+    EXPECT_NE(info.find("hello_ext 0.8.0: HelloDelay saved, with its physical quantities"), std::string::npos) << info;
 
     const std::string path = scratch_path("migrated.led").string();
     const std::expected<std::string, std::string> summary = le::migrate_db(oldest, path);
@@ -795,6 +835,13 @@ TEST(HelloExt, DISABLED_WriteGoldenFileForThisSchemaVersion)
         const le::PinId pin = view.create_pin({.instance = u_leaf, .name = "a"}).value();
         const le::NetId net = view.create_net({.schematic = mid_schematic, .name = "n"}).value();
         view.create_hello_probe({.library = library, .name = "p", .net = {net, {{u_mid}}}, .pins = {{pin, {{u_mid}}}}}).value();
+    }
+    {
+        // And a HelloDelay with each kind of physical quantity field.
+        le::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "delays"}).value();
+        view.create_hello_delay({.library = library, .name = "d", .delay = 1.5e-9, .load = 2e-15, .slews = std::vector<double>{5e-11, 1e-10}, .loads = {1e-15}})
+            .value();
     }
     std::filesystem::create_directories(kGoldenDir / kSchemaVersion);
     ASSERT_TRUE(session.write().write_db(kGoldenDir / kSchemaVersion / "notes.led", true));

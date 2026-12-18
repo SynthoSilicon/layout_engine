@@ -309,15 +309,24 @@ namespace le::persistence
             std::map<std::string, std::unique_ptr<FileStruct>> structs; // pooled classes and embedded structs, core and extensions'
         };
 
+        // A name no build has defined can't be decoded safely: reading a
+        // double as an integer, or the reverse, misreads the whole column.
         FileType::Kind scalar_kind(const std::string &type)
         {
-            if (type == "str" || type == "char*" || type == "signed char*" || type == "unsigned char*")
-                return FileType::Kind::Str;
-            if (type == "bool")
-                return FileType::Kind::Bool;
-            if (type == "float" || type == "double" || type == "long double")
-                return FileType::Kind::Float;
-            return FileType::Kind::Int; // every other TYPEMAP type is an integer (int, dbu, dbu2, ...)
+            for (const auto &[name, kind] : nt::kScalarKinds)
+                if (name == type)
+                    switch (kind)
+                    {
+                    case nt::ScalarKind::Str:
+                        return FileType::Kind::Str;
+                    case nt::ScalarKind::Bool:
+                        return FileType::Kind::Bool;
+                    case nt::ScalarKind::Float:
+                        return FileType::Kind::Float;
+                    case nt::ScalarKind::Int:
+                        return FileType::Kind::Int;
+                    }
+            throw FormatError("unknown scalar type " + type);
         }
 
         // A struct containing itself, directly or through other structs,
