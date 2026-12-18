@@ -67,9 +67,10 @@ std::optional<le::ObjectId> object_id_parent(const le::Root &root, const le::Obj
 }
 
 // Every object `path` (all hops, see is_object_path) reaches from `id`, in
-// the order reached, a list hop fanning out to each element; nullopt if
-// `id` doesn't exist.
-std::optional<std::vector<le::ObjectId>> object_id_path_objects(const le::Root &root, const le::ObjectId &id, const std::vector<std::string> &path)
+// the order reached, a list hop fanning out to each element, each with the
+// occurrence an occurrence reference on the way stores; nullopt if `id`
+// doesn't exist.
+std::optional<std::vector<PathObject>> object_id_path_objects(const le::Root &root, const le::ObjectId &id, const std::vector<std::string> &path)
 {
     switch (id.index())
     {
@@ -80,8 +81,8 @@ std::optional<std::vector<le::ObjectId>> object_id_path_objects(const le::Root &
         const le::{{klass.name}}Data *data = root.get_{{klass.to_snake_case()}}(typed_id);
         if (!data)
             return std::nullopt;
-        std::vector<le::ObjectId> objects;
-        collect_path_objects(root, typed_id, *data, path, 0, objects);
+        std::vector<PathObject> objects;
+        collect_path_objects(root, typed_id, *data, path, 0, nullptr, objects);
         return objects;
     }
 {% endfor %}

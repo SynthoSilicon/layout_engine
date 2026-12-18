@@ -22,6 +22,7 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -52,8 +53,6 @@ namespace le::api_detail
     /// nullopt for an empty one.
     std::expected<std::optional<le::FilterExpr>, std::string> parse_search_filter(const std::string &root_class, const std::string &filter);
 
-    /// @brief evaluate_filter's computed-property values, under the
-    /// caller's lock on `handle`.
     /// @brief The computed-leaf index validate_filter_expr gives a netlist
     /// object's `.full_name`; no extension's list gets this long.
     inline constexpr int kFullNameLeaf = std::numeric_limits<int>::max();
@@ -66,6 +65,8 @@ namespace le::api_detail
     /// @brief Whether `klass` (a class name) has a `.full_name`.
     bool has_full_name(std::string_view klass);
 
+    /// @brief evaluate_filter's computed-property values, under the
+    /// caller's lock on `handle`.
     struct ComputedLeaves
     {
         const LeHandle &handle;
@@ -82,6 +83,20 @@ namespace le::api_detail
             if (index < 0 || static_cast<size_t>(index) >= list.size())
                 return std::nullopt;
             return computed_value(borrow_read_view(handle), list[static_cast<size_t>(index)], object);
+        }
+
+        /// An object a filter path's hops reached: only `full_name` is read
+        /// there, in `reached` (an occurrence reference's on the way), else
+        /// in the candidate's.
+        template <typename IdT>
+        std::optional<PropertyValue> operator()(int index, IdT id, const Occurrence *reached) const
+        {
+            if constexpr (std::is_constructible_v<ObjectId, IdT>)
+            {
+                if (index == kFullNameLeaf)
+                    return full_name(handle, ObjectId(id), reached ? *reached : occurrence ? *occurrence : Occurrence{});
+            }
+            return std::nullopt;
         }
     };
 

@@ -247,9 +247,10 @@ references is named in the same placement. Netlist objects have a
 per-placement reference, give the field `occurrence=True` (a netlist
 class; stored as `le::OccurrenceOf<le::PinId>`, read back as the token it
 was set with); `is_list=True` on a reference field stores a list of them
-(Tcl takes a list of tokens). Both are `-filter`/property-path hops and
-`-of` axes (`get_xyz_probes -of pin:u2/u1/A`), and are saved in `.led`
-files. A command
+(Tcl takes a list of tokens). Both are `-filter`/property-path hops
+(what a path reaches past one is named in the occurrence it stores:
+`.pins.instance.full_name`) and `-of` axes (`get_xyz_probes -of
+pin:u2/u1/A`), and are saved in `.led` files. A command
 SWIG can't express goes in `le_ext_xyz_ext_init_tcl(Tcl_Interp *)` with
 `TCL_INIT`. A script extension writes only the proc layer, calling
 existing Tcl commands.
