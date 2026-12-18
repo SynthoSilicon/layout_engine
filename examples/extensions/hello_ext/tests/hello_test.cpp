@@ -31,7 +31,7 @@ namespace
     const std::filesystem::path kGoldenDir = std::filesystem::path(__FILE__).parent_path() / "golden";
 
     // schema_ext.py's VERSION: the golden directory a new file goes in.
-    constexpr const char *kSchemaVersion = "0.6.0";
+    constexpr const char *kSchemaVersion = "0.7.0";
 
     le::ext::ExtensionContext context(le::Session &session) { return le::ext::ExtensionContext(session.handle(), "hello_ext"); }
 
@@ -308,9 +308,18 @@ TEST(HelloExt, DelaysReadInUserUnits)
     EXPECT_EQ(session.read().user_units().time, 1e-12);
 }
 
+// The Schematic of library "lib"'s design "top".
+static le::SchematicId top_schematic(le::Session &session)
+{
+    const le::ext::ReadView view = session.read();
+    const le::LibraryId library = view.get_libraries({.name = "lib"}).value().at(0);
+    const le::DesignId design = view.get_designs({.of_library = library, .name = "top"}).value().at(0);
+    return view.get_schematics({.of_design = design}).value().at(0);
+}
+
 // An occurrence reference and a reference list from C++: tokens resolved
-// with their occurrence, read back as the same tokens, and searched by
-// what they reference in that occurrence.
+// with their occurrence, read back as the same tokens, searched by what they
+// reference in that occurrence, and saved and reloaded in that occurrence.
 TEST(HelloExt, ProbesKeepTheirOccurrence)
 {
     const std::filesystem::path sv = scratch_path("probe.v");
@@ -343,16 +352,83 @@ TEST(HelloExt, ProbesKeepTheirOccurrence)
                     .value();
     }
     std::filesystem::remove(sv);
-    const le::ext::ReadView view = session.read();
-    EXPECT_EQ(view.property(probe, ".net").value()->string_value, "net:u_mid2/n_mid");
-    EXPECT_EQ(view.property(probe, ".pins").value()->string_value, "pin:u_mid/u_leaf/a");
-    const le::HelloProbeData *data = view.root().get_hello_probe(probe);
-    ASSERT_EQ(data->net.occurrence.path.size(), 1u);
+    {
+        const le::ext::ReadView view = session.read();
+        EXPECT_EQ(view.property(probe, ".net").value()->string_value, "net:u_mid2/n_mid");
+        EXPECT_EQ(view.property(probe, ".pins").value()->string_value, "pin:u_mid/u_leaf/a");
+        const le::HelloProbeData *data = view.root().get_hello_probe(probe);
+        ASSERT_EQ(data->net.occurrence.path.size(), 1u);
 
-    le::HelloProbeQuery query{.of_net = data->net.id, .occurrence = data->net.occurrence};
-    EXPECT_EQ(view.get_hello_probes(query).value(), std::vector<le::HelloProbeId>{probe});
-    query.occurrence = {};
-    EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
+        le::HelloProbeQuery query{.of_net = data->net.id, .occurrence = data->net.occurrence};
+        EXPECT_EQ(view.get_hello_probes(query).value(), std::vector<le::HelloProbeId>{probe});
+        query.occurrence = {};
+        EXPECT_TRUE(view.get_hello_probes(query).value().empty()) << "the net's other placement";
+    }
+
+    const std::filesystem::path path = scratch_path("probes.led");
+    ASSERT_TRUE(session.write().write_db(path, true));
+    le::Session reloaded;
+    ASSERT_TRUE(reloaded.write().read_db(path, true));
+    std::filesystem::remove(path);
+    const le::SchematicId reloaded_top = top_schematic(reloaded);
+    ASSERT_TRUE(reloaded.write().set_current_schematic(reloaded_top));
+    const le::ext::ReadView view = reloaded.read();
+    const le::HelloProbeId saved = view.get_hello_probes({.name = "p"}).value().at(0);
+    EXPECT_EQ(view.property(saved, ".net").value()->string_value, "net:u_mid2/n_mid");
+    EXPECT_EQ(view.property(saved, ".pins").value()->string_value, "pin:u_mid/u_leaf/a");
+    EXPECT_EQ(view.root().get_hello_probe(saved)->notes.size(), 1u);
+}
+
+// An occurrence reference through an Instance that's gone is saved as unset;
+// the probe's other references are kept.
+TEST(HelloExt, AProbeThroughADeletedInstanceIsSavedUnset)
+{
+    const std::filesystem::path sv = scratch_path("stale_probe.v");
+    std::ofstream(sv) << "module leaf(input a, output y); assign y = a; endmodule\n"
+                         "module mid(input a, output y); leaf u_leaf(.a(a), .y(y)); endmodule\n"
+                         "module top(input a, output y); wire n1; mid u_mid(.a(a), .y(n1)); mid u_mid2(.a(n1), .y(y)); endmodule\n";
+    le::Session session;
+    ASSERT_TRUE(session.write().read_verilog(std::vector<std::string>{sv.string()}, true, "lib"));
+    std::filesystem::remove(sv);
+    const le::SchematicId top = top_schematic(session);
+    le::LibraryId library;
+    le::InstanceId u_mid;
+    {
+        const le::ext::ReadView view = session.read();
+        library = view.get_libraries({.name = "lib"}).value().at(0);
+        u_mid = view.get_instances({.of_schematic = top, .name = "u_mid"}).value().at(0);
+    }
+    {
+        le::ext::WriteView view = session.write();
+        ASSERT_TRUE(view.set_current_schematic(top));
+        const auto via_u_mid = view.resolve_occurrence_token("pin:u_mid/u_leaf/a");
+        const auto via_u_mid2 = view.resolve_occurrence_token("pin:u_mid2/u_leaf/a");
+        const auto net = view.resolve_occurrence_token("net:n1");
+        ASSERT_TRUE(via_u_mid && via_u_mid2 && net);
+        ASSERT_EQ(via_u_mid->occurrence.path.size(), 1u);
+        view.create_hello_probe({.library = library,
+                                 .name = "p",
+                                 .net = {std::get<le::NetId>(net->id), net->occurrence},
+                                 .pins = {{std::get<le::PinId>(via_u_mid->id), via_u_mid->occurrence},
+                                          {std::get<le::PinId>(via_u_mid2->id), via_u_mid2->occurrence}}})
+            .value();
+        ASSERT_TRUE(view.delete_instance(u_mid)); // the pin itself is mid's, and stays
+    }
+    const std::filesystem::path path = scratch_path("stale_probe.led");
+    ASSERT_TRUE(session.write().write_db(path, true));
+    le::Session reloaded;
+    ASSERT_TRUE(reloaded.write().read_db(path, true));
+    std::filesystem::remove(path);
+    const le::SchematicId reloaded_top = top_schematic(reloaded);
+    ASSERT_TRUE(reloaded.write().set_current_schematic(reloaded_top));
+    const le::ext::ReadView view = reloaded.read();
+    const le::HelloProbeId probe = view.get_hello_probes({.name = "p"}).value().at(0);
+    const le::HelloProbeData *data = view.root().get_hello_probe(probe);
+    ASSERT_EQ(data->pins.size(), 2u);
+    EXPECT_FALSE(data->pins[0].id.valid());
+    EXPECT_TRUE(data->pins[0].occurrence.empty());
+    EXPECT_EQ(view.property(probe, ".net").value()->string_value, "net:n1");
+    EXPECT_EQ(view.property(probe, ".pins").value()->string_value, "pin:u_mid2/u_leaf/a");
 }
 
 // A three-node RC network with a coupling capacitance to another net, built
@@ -641,6 +717,15 @@ TEST(HelloExt, EverySchemaVersionsGoldenFileStillLoads)
         ASSERT_TRUE(session.write().read_db(file, true)) << file;
         le::ext::ExtensionContext ctx = context(session);
         EXPECT_EQ(hello::notes_on(ctx, "lib1"), (std::vector<std::string>{"route the clock first", "then the resets"})) << file;
+        // From 0.7.0, a probe whose references keep their placement.
+        const le::ext::ReadView view = session.read();
+        for (const le::HelloProbeId probe : view.root().get_hello_probe_ids())
+        {
+            const le::HelloProbeData *data = view.root().get_hello_probe(probe);
+            EXPECT_EQ(data->net.occurrence.path.size(), 1u) << file;
+            ASSERT_EQ(data->pins.size(), 1u) << file;
+            EXPECT_EQ(data->pins[0].occurrence.path, data->net.occurrence.path) << file;
+        }
         ++loaded;
     }
     EXPECT_GE(loaded, 1);
@@ -658,6 +743,7 @@ TEST(HelloExt, AnOlderFileListsItsMigrationsAndMigrateDbRunsThem)
     EXPECT_NE(info.find("hello_ext 0.4.0: HelloPin added, owning Shapes"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.5.0: marker names unique per layout"), std::string::npos) << info;
     EXPECT_NE(info.find("hello_ext 0.6.0: HelloNetNote added, on a Net or a Route"), std::string::npos) << info;
+    EXPECT_NE(info.find("hello_ext 0.7.0: HelloProbe saved, with its occurrence references"), std::string::npos) << info;
 
     const std::string path = scratch_path("migrated.led").string();
     const std::expected<std::string, std::string> summary = le::migrate_db(oldest, path);
@@ -693,6 +779,22 @@ TEST(HelloExt, DISABLED_WriteGoldenFileForThisSchemaVersion)
         const le::SchematicId schematic = view.create_schematic({.design = design}).value();
         const le::NetId net = view.create_net({.schematic = schematic, .name = "clk"}).value();
         view.create_hello_net_note({.net = net, .body = "keep it short"}).value();
+    }
+    {
+        // And a HelloProbe on a pin two levels down, and on a net.
+        le::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "probes"}).value();
+        const le::DesignId leaf = view.create_design({.library = library, .name = "leaf"}).value();
+        view.create_schematic({.design = leaf}).value();
+        const le::DesignId mid = view.create_design({.library = library, .name = "mid"}).value();
+        const le::SchematicId mid_schematic = view.create_schematic({.design = mid}).value();
+        const le::InstanceId u_leaf = view.create_instance({.schematic = mid_schematic, .name = "u_leaf", .reference_design = leaf}).value();
+        const le::DesignId top = view.create_design({.library = library, .name = "top"}).value();
+        const le::SchematicId top_schematic = view.create_schematic({.design = top}).value();
+        const le::InstanceId u_mid = view.create_instance({.schematic = top_schematic, .name = "u_mid", .reference_design = mid}).value();
+        const le::PinId pin = view.create_pin({.instance = u_leaf, .name = "a"}).value();
+        const le::NetId net = view.create_net({.schematic = mid_schematic, .name = "n"}).value();
+        view.create_hello_probe({.library = library, .name = "p", .net = {net, {{u_mid}}}, .pins = {{pin, {{u_mid}}}}}).value();
     }
     std::filesystem::create_directories(kGoldenDir / kSchemaVersion);
     ASSERT_TRUE(session.write().write_db(kGoldenDir / kSchemaVersion / "notes.led", true));

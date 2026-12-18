@@ -453,9 +453,7 @@ OCCURRENCE_CLASSES = ("Instance", "Net", "Port", "Pin", "NetBus", "PortBus")
 class ReferenceFieldsRule(BaseRule):
     """
     Rule that checks occurrence=True is on a plain reference (or list of
-    them) to a netlist class, and that an occurrence or list reference is
-    on a session-only (persistent=False) class: the native format has no
-    encoding for either yet.
+    them) to a netlist class.
 
     Attributes:
         name: The name of the rule
@@ -479,9 +477,6 @@ class ReferenceFieldsRule(BaseRule):
                 )
                 if field.occurrence and (not plain_reference or field.type not in OCCURRENCE_CLASSES):
                     errors.append(RuleError(f"{where}: occurrence=True needs a reference to one of {', '.join(OCCURRENCE_CLASSES)}"))
-                    continue
-                if (field.occurrence or field.is_list) and plain_reference and klass.persistent:
-                    errors.append(RuleError(f"{where}: an occurrence or list reference needs a persistent=False class"))
         return errors
 
 

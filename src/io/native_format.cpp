@@ -422,6 +422,8 @@ namespace le::persistence
                             f.type.list = field.value("list", false);
                             if (field_kind == "parent" || field_kind == "ref")
                                 f.type.kind = FileType::Kind::Ref;
+                            else if (field_kind == "occurrence")
+                                f.type.kind = FileType::Kind::Occurrence;
                             else if (field_kind == "enum")
                                 f.type.kind = FileType::Kind::Enum;
                             else if (field_kind == "struct")
@@ -1309,6 +1311,11 @@ namespace le::persistence
         case FileType::Kind::Enum:
         case FileType::Kind::Ref:
             r.varint();
+            break;
+        case FileType::Kind::Occurrence:
+            for (uint64_t n = r.count(); n > 0; --n)
+                r.varint(); // path Instance row
+            r.varint();     // the object's row
             break;
         case FileType::Kind::Struct:
             for (const FileField &field : ft.structure->fields)
