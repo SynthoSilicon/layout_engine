@@ -1225,6 +1225,66 @@ namespace le::persistence
         EXPECT_THROW(decode_value(r, FileType{.kind = FileType::Kind::Int, .name = "dbu"}, false, false, narrow, decode), FormatError);
     }
 
+    // An occurrence reference: the path's Instance rows, then the object's.
+    // A plain reference reads into one as an empty path; an occurrence
+    // can't read into a plain reference, which would lose its placement.
+    TEST(NativeCodec, OccurrenceReferencesDecodeFromTheirRows)
+    {
+        ByteWriter w;
+        w.varint(2); // two Instances on the path
+        w.varint(3); // row 2
+        w.varint(1); // row 0
+        w.varint(5); // the net, row 4
+        w.varint(0); // an unset occurrence: no path...
+        w.varint(0); // ...and no net
+        w.varint(2); // a plain reference to net row 1
+
+        const FileType occurrence{.kind = FileType::Kind::Occurrence, .name = "Net"};
+        const FileType plain{.kind = FileType::Kind::Ref, .name = "Net"};
+        EXPECT_EQ(incompatibility<le::OccurrenceOf<NetId>>(occurrence, false, false), "");
+        EXPECT_EQ(incompatibility<std::vector<le::OccurrenceOf<NetId>>>(occurrence, false, true), "");
+        EXPECT_EQ(incompatibility<le::OccurrenceOf<NetId>>(plain, false, false), "");
+        EXPECT_NE(incompatibility<NetId>(occurrence, false, false), "");
+        EXPECT_NE(incompatibility<le::OccurrenceOf<PinId>>(occurrence, false, false), "");
+
+        DecodeContext decode;
+        decode.row_counts[nt::Pooled<NetTag>::index] = 5;
+        decode.row_counts[nt::Pooled<InstanceTag>::index] = 3;
+        ByteReader r(w.bytes().data(), w.size(), "test");
+        le::OccurrenceOf<NetId> placed, unset, from_plain;
+        decode_value(r, occurrence, false, false, placed, decode);
+        decode_value(r, occurrence, false, false, unset, decode);
+        decode_value(r, plain, false, false, from_plain, decode);
+        EXPECT_EQ(placed.id, (NetId{4, 0}));
+        EXPECT_EQ(placed.occurrence.path, (std::vector<InstanceId>{{2, 0}, {0, 0}}));
+        EXPECT_FALSE(unset.id.valid());
+        EXPECT_TRUE(unset.occurrence.empty());
+        EXPECT_EQ(from_plain.id, (NetId{1, 0}));
+        EXPECT_TRUE(from_plain.occurrence.empty());
+        EXPECT_TRUE(r.at_end());
+
+        // skip_value consumes exactly one.
+        ByteReader skip(w.bytes().data(), w.size(), "test");
+        skip_value(skip, occurrence, false, false, decode);
+        skip_value(skip, occurrence, false, false, decode);
+        skip_value(skip, plain, false, false, decode);
+        EXPECT_TRUE(skip.at_end());
+    }
+
+    TEST(NativeCodec, AnOccurrencePathPastTheLastInstanceIsAnError)
+    {
+        ByteWriter w;
+        w.varint(1);
+        w.varint(9); // Instance row 8 of 3
+        w.varint(1);
+        DecodeContext decode;
+        decode.row_counts[nt::Pooled<NetTag>::index] = 1;
+        decode.row_counts[nt::Pooled<InstanceTag>::index] = 3;
+        ByteReader r(w.bytes().data(), w.size(), "test");
+        le::OccurrenceOf<NetId> out;
+        EXPECT_THROW(decode_value(r, FileType{.kind = FileType::Kind::Occurrence, .name = "Net"}, false, false, out, decode), FormatError);
+    }
+
     TEST(NativeCodec, VarintsAndZigzagRoundTrip)
     {
         for (int64_t v : {int64_t{0}, int64_t{1}, int64_t{-1}, int64_t{63}, int64_t{-64}, int64_t{1} << 40, std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()})

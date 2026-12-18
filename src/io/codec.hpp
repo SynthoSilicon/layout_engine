@@ -1,4 +1,5 @@
 #pragma once
+#include "../database/occurrence.hpp"
 #include "byte_io.hpp"
 #include "generated/database/native_tables.hpp"
 
@@ -21,6 +22,9 @@
 // value per row, each encoded as:
 //
 //   reference (parent or plain)  varint: dense row index + 1, 0 = unset
+//   occurrence reference         varint count of Instances on the path, each
+//                                as a reference, then the object's reference;
+//                                unset (or stale) is count 0 and reference 0
 //   integer (int/dbu/dbu2)       zig-zag varint
 //   floating point               8-byte IEEE double
 //   bool                         1 byte
@@ -91,6 +95,15 @@ namespace le::persistence
         using tag = Tag;
     };
     template <class T>
+    struct IsOccurrenceOf : std::false_type
+    {
+    };
+    template <class IdT>
+    struct IsOccurrenceOf<le::OccurrenceOf<IdT>> : std::true_type
+    {
+        using id_type = IdT;
+    };
+    template <class T>
     concept HasFields = requires { nt::Fields<T>::members; };
     template <class T>
     concept IsOwner = requires { nt::OwnerInfo<T>::name; };
@@ -123,10 +136,55 @@ namespace le::persistence
         std::unordered_map<std::string_view, uint32_t> string_ids_;
     };
 
+    /// @brief A live object's dense row, or nothing if it no longer exists.
+    template <class IdT>
+    std::optional<uint32_t> dense_row(const IdT &id, const EncodeContext &ctx)
+    {
+        using P = nt::Pooled<typename IsId<IdT>::tag>;
+        const auto &dense = ctx.dense[P::index];
+        if (id.index < dense.size() && dense[id.index] != kNoRow && P::pool(*ctx.root).contains(id))
+            return dense[id.index];
+        return std::nullopt;
+    }
+
     template <class T>
     void encode_value(ByteWriter &w, const T &value, EncodeContext &ctx)
     {
-        if constexpr (IsOwner<T>)
+        if constexpr (IsOccurrenceOf<T>::value)
+        {
+            // Every Instance on the path and the object itself must still
+            // exist; otherwise the whole reference is written as unset.
+            std::vector<uint32_t> rows;
+            rows.reserve(value.occurrence.path.size());
+            std::optional<uint32_t> target;
+            if (value.id.valid())
+            {
+                target = dense_row(value.id, ctx);
+                for (const InstanceId &instance : value.occurrence.path)
+                {
+                    const std::optional<uint32_t> row = dense_row(instance, ctx);
+                    if (!row)
+                    {
+                        target.reset();
+                        break;
+                    }
+                    rows.push_back(*row);
+                }
+                if (!target)
+                    ++ctx.dangling_references;
+            }
+            if (!target)
+            {
+                w.varint(0);
+                w.varint(0);
+                return;
+            }
+            w.varint(rows.size());
+            for (const uint32_t row : rows)
+                w.varint(uint64_t{row} + 1);
+            w.varint(uint64_t{*target} + 1);
+        }
+        else if constexpr (IsOwner<T>)
         {
             bool written = false;
             nt::OwnerInfo<T>::with_kind(value.kind, [&]<class P>(P, std::string_view option) {
@@ -206,11 +264,12 @@ namespace le::persistence
             Str,
             Enum,
             Ref,
+            Occurrence,
             Struct,
             Owner,
         };
         Kind kind = Kind::Int;
-        std::string name; // Enum/Ref/Struct: the type's schema name; scalars: the schema type ("dbu", ...)
+        std::string name; // Enum/Ref/Occurrence/Struct: the type's schema name; scalars: the schema type ("dbu", ...)
         bool presence = false;
         bool list = false;
         const FileStruct *structure = nullptr; // Kind::Struct only
@@ -251,7 +310,17 @@ namespace le::persistence
     std::string incompatibility(const FileType &ft, bool presence, bool list)
     {
         using K = FileType::Kind;
-        if constexpr (IsOwner<T>)
+        if constexpr (IsOccurrenceOf<T>::value)
+        {
+            // A plain reference reads as one in the starting Schematic.
+            using P = nt::Pooled<typename IsId<typename IsOccurrenceOf<T>::id_type>::tag>;
+            if ((ft.kind != K::Occurrence && ft.kind != K::Ref) || list)
+                return "was not a reference, now an occurrence of " + std::string(P::name);
+            if (ft.name != P::name)
+                return "referred to " + ft.name + ", now refers to " + std::string(P::name);
+            return {};
+        }
+        else if constexpr (IsOwner<T>)
         {
             if (ft.kind != K::Owner || list || presence)
                 return "was not an owner, now " + std::string(nt::OwnerInfo<T>::name);
@@ -372,7 +441,25 @@ namespace le::persistence
     void decode_value(ByteReader &r, const FileType &ft, bool presence, bool list, T &out, DecodeContext &ctx)
     {
         using K = FileType::Kind;
-        if constexpr (IsOwner<T>)
+        if constexpr (IsOccurrenceOf<T>::value)
+        {
+            out = T{};
+            if (ft.kind == K::Occurrence)
+            {
+                using Instance = nt::Pooled<InstanceTag>;
+                const uint64_t n = r.count();
+                out.occurrence.path.resize(n);
+                for (InstanceId &instance : out.occurrence.path)
+                {
+                    const uint64_t value = r.varint();
+                    if (value == 0 || value - 1 >= ctx.row_counts[Instance::index])
+                        r.fail("occurrence path Instance row " + std::to_string(value) + " is not a row");
+                    instance = InstanceId{static_cast<uint32_t>(value - 1), 0};
+                }
+            }
+            decode_value(r, ft, false, false, out.id, ctx);
+        }
+        else if constexpr (IsOwner<T>)
         {
             const uint8_t present = r.u8();
             if (present > 1)

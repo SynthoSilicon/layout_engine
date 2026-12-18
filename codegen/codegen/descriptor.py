@@ -39,6 +39,8 @@ def _field_kind(field: Field) -> str:
     - "child":  the derived, index-maintained other side of a parent
       relationship - not stored in the struct at all
     - "ref":    a plain Id reference to another pooled object
+    - "occurrence": a reference to a netlist object in one placement (the
+      Instances walked to reach it, then the object)
     - "enum":   an enum value
     - "struct": an embedded (non-pooled) struct such as Rect or Point
     - "scalar": a TYPEMAP primitive (int, dbu, str, bool, ...)
@@ -55,7 +57,7 @@ def _field_kind(field: Field) -> str:
         if type_klass.is_enum:
             return "enum"
         if type_klass.has_pool:
-            return "ref"
+            return "occurrence" if field.occurrence else "ref"
         return "struct"
     if field.type in TYPEMAP:
         return "scalar"

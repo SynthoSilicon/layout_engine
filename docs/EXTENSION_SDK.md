@@ -1144,8 +1144,10 @@ property path hop (`.pins.name`, `.net.name == n1`) and an `-of` axis:
 pin in that placement (C++: `<Type>Query::of_<field>` and `occurrence`).
 An occurrence's path starts at the Schematic that was current when its
 token was resolved; from another current Schematic it reads as the
-object's shortest path. Both need a `persistent=False` class for now: the
-`.led` format can't store them yet.
+object's shortest path. Both are saved in `.led` files; one whose object
+or an Instance on its path is gone when the file is written is saved as
+unset. Making an existing field `occurrence=True` reads an older file's
+plain reference as one in the starting Schematic.
 
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
@@ -1420,7 +1422,7 @@ The first version.
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for
-  each, on `persistent=False` classes.
+  each; saved in `.led` files.
 - Lists of physical quantities (added in 0.3, without a version bump: it
   can't break an extension): `is_list=True` (and `shared_array=True`) on
   `time`, `capacitance` and the other quantity types, in user units in

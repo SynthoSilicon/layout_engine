@@ -1,9 +1,10 @@
 """Plain reference fields that keep an occurrence (occurrence=True) or hold a
 list (is_list=True): their C++ type at every layer, Tcl resolution, -of
-axes, filter hops and the rule that limits them."""
+axes, filter hops, the rule that limits them and how files describe them."""
 
 import unittest
 
+from codegen.descriptor import build_descriptor
 from codegen.emitters import edit_ops, tcl_procs
 from codegen.schema import Field, Klass, Schema
 from codegen.tcl_scope import compute_search_scope, render_of_check_cpp_query
@@ -77,11 +78,16 @@ class TestReferenceFields(unittest.TestCase):
 
     def test_rule(self):
         self.assertEqual(ReferenceFieldsRule("r", "").validate(_schema()), [])
-        errors = [e.message for e in ReferenceFieldsRule("r", "").validate(_schema(persistent=True))]
-        self.assertEqual(len(errors), 3, errors)
-        self.assertTrue(all("persistent=False" in e for e in errors), errors)
+        self.assertEqual(ReferenceFieldsRule("r", "").validate(_schema(persistent=True)), [])
         errors = [e.message for e in ReferenceFieldsRule("r", "").validate(_schema(occurrence_type="Top"))]
         self.assertTrue(any("occurrence=True needs a reference" in e for e in errors), errors)
+
+    def test_a_saved_class_describes_each_kind(self):
+        probe = next(k for k in build_descriptor(_schema(persistent=True))["classes"] if k["name"] == "Probe")
+        kinds = {f["name"]: (f["kind"], f["type"], f.get("list", False)) for f in probe["fields"]}
+        self.assertEqual(kinds["net"], ("occurrence", "Net", False))
+        self.assertEqual(kinds["nets"], ("ref", "Net", True))
+        self.assertEqual(kinds["placed"], ("occurrence", "Net", True))
 
 
 if __name__ == "__main__":

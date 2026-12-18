@@ -4,7 +4,7 @@ from codegen.schema import Field, Klass, Purpose, Render
 
 # The schema's own version: bump it with any change below, and add a
 # migration (`le makemigration hello_ext --name what_changed`).
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 
 def extend(schema):
@@ -184,13 +184,11 @@ def extend(schema):
     )
     # References that keep the occurrence they were named in
     # (occurrence=True: `pin:u_mid2/u_leaf/A` reads back as that token), and
-    # lists of references. Session-only (persistent=False), as both need for
-    # now, so no VERSION bump.
+    # lists of references, all saved in .led files.
     schema.classes.append(
         Klass(
             name="HelloProbe",
             description="A probe on nets and pins, from the hello_ext example extension",
-            persistent=False,
             fields=[
                 Field(
                     name="library",
