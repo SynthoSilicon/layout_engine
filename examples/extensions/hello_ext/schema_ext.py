@@ -4,7 +4,7 @@ from codegen.schema import Field, Klass, Purpose, Render
 
 # The schema's own version: bump it with any change below, and add a
 # migration (`le makemigration hello_ext --name what_changed`).
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 
 def extend(schema):
@@ -129,14 +129,12 @@ def extend(schema):
             ],
         )
     )
-    # Physical quantities: stored in SI, read and set in the session's
-    # user units (set_user_units). Session-only (persistent=False), so it
-    # needs no VERSION bump.
+    # Physical quantities: stored (and saved) in SI, read and set in the
+    # session's user units (set_user_units).
     schema.classes.append(
         Klass(
             name="HelloDelay",
             description="A delay and the load it drives, from the hello_ext example extension",
-            persistent=False,
             fields=[
                 Field(
                     name="library",

@@ -1,0 +1,176 @@
+{
+  "version": "0.8.0",
+  "fingerprint": "ff8b3bce4343b6cd",
+  "descriptor": {
+    "format": 1,
+    "name": "hello_ext",
+    "namespace": "le",
+    "version": "0.8.0",
+    "classes": [
+      {
+        "name": "HelloPin",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "layout",
+            "kind": "parent",
+            "type": "Layout",
+            "parent_field": "hello_pins"
+          },
+          {
+            "name": "shapes",
+            "kind": "child",
+            "type": "Shape",
+            "list": true,
+            "owner": true
+          }
+        ]
+      },
+      {
+        "name": "HelloMarker",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "layout",
+            "kind": "parent",
+            "type": "Layout",
+            "parent_field": "hello_markers"
+          },
+          {
+            "name": "name",
+            "kind": "scalar",
+            "type": "str",
+            "index": true,
+            "unique_per_parent": true
+          },
+          {
+            "name": "shapes",
+            "kind": "child",
+            "type": "Shape",
+            "list": true,
+            "owner": true
+          }
+        ]
+      },
+      {
+        "name": "HelloDelay",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "library",
+            "kind": "parent",
+            "type": "Library",
+            "parent_field": "hello_delays"
+          },
+          {
+            "name": "name",
+            "kind": "scalar",
+            "type": "str",
+            "index": true
+          },
+          {
+            "name": "delay",
+            "kind": "scalar",
+            "type": "time"
+          },
+          {
+            "name": "load",
+            "kind": "scalar",
+            "type": "capacitance",
+            "optional": true,
+            "presence": true
+          },
+          {
+            "name": "slews",
+            "kind": "scalar",
+            "type": "time",
+            "list": true
+          },
+          {
+            "name": "loads",
+            "kind": "scalar",
+            "type": "capacitance",
+            "list": true
+          }
+        ]
+      },
+      {
+        "name": "HelloProbe",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "library",
+            "kind": "parent",
+            "type": "Library",
+            "parent_field": "hello_probes"
+          },
+          {
+            "name": "name",
+            "kind": "scalar",
+            "type": "str",
+            "index": true
+          },
+          {
+            "name": "net",
+            "kind": "occurrence",
+            "type": "Net",
+            "optional": true
+          },
+          {
+            "name": "pins",
+            "kind": "occurrence",
+            "type": "Pin",
+            "list": true
+          },
+          {
+            "name": "notes",
+            "kind": "ref",
+            "type": "HelloNote",
+            "list": true
+          }
+        ]
+      },
+      {
+        "name": "HelloNote",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "library",
+            "kind": "parent",
+            "type": "Library",
+            "parent_field": "hello_notes"
+          },
+          {
+            "name": "body",
+            "kind": "scalar",
+            "type": "str"
+          }
+        ]
+      },
+      {
+        "name": "HelloNetNote",
+        "kind": "pooled",
+        "fields": [
+          {
+            "name": "net",
+            "kind": "parent",
+            "type": "Net",
+            "parent_field": "hello_net_notes"
+          },
+          {
+            "name": "route",
+            "kind": "parent",
+            "type": "Route",
+            "parent_field": "hello_net_notes"
+          },
+          {
+            "name": "body",
+            "kind": "scalar",
+            "type": "str"
+          }
+        ]
+      }
+    ]
+  },
+  "core_version": "0.57.0"
+}
