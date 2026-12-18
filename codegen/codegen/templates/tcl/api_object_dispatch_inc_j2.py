@@ -66,11 +66,58 @@ std::optional<le::ObjectId> object_id_parent(const le::Root &root, const le::Obj
     return std::nullopt;
 }
 
+// Every object `path` (all hops, see is_object_path) reaches from `id`, in
+// the order reached, a list hop fanning out to each element; nullopt if
+// `id` doesn't exist.
+std::optional<std::vector<le::ObjectId>> object_id_path_objects(const le::Root &root, const le::ObjectId &id, const std::vector<std::string> &path)
+{
+    switch (id.index())
+    {
+{% for klass in classes %}
+    case {{loop.index0}}:
+    {
+        const le::{{klass.name}}Id typed_id = std::get<{{loop.index0}}>(id);
+        const le::{{klass.name}}Data *data = root.get_{{klass.to_snake_case()}}(typed_id);
+        if (!data)
+            return std::nullopt;
+        std::vector<le::ObjectId> objects;
+        collect_path_objects(root, typed_id, *data, path, 0, objects);
+        return objects;
+    }
+{% endfor %}
+    }
+    return std::nullopt;
+}
+
+// `id`'s filterable leaf field `field` (filter_tables.inc) as -filter
+// reads it, a length or area in raw dbu; nullopt if `id` doesn't exist or
+// the field is unset.
+std::optional<le::PropertyValue> object_id_filter_field(const le::Root &root, const le::ObjectId &id, const std::string &field)
+{
+    const std::vector<std::string> path{field};
+    switch (id.index())
+    {
+{% for klass in classes %}
+    case {{loop.index0}}:
+    {
+        const le::{{klass.name}}Id typed_id = std::get<{{loop.index0}}>(id);
+        const le::{{klass.name}}Data *data = root.get_{{klass.to_snake_case()}}(typed_id);
+        if (!data)
+            return std::nullopt;
+        return le::resolve_property_path(root, typed_id, *data, path);
+    }
+{% endfor %}
+    }
+    return std::nullopt;
+}
+
 // `path` (parse_property_path's segments) read off `id`, in microns:
 // nullopt if `id` doesn't exist or the path leads nowhere (e.g. an unset
 // reference); an error if a segment names no field of its class. A
 // one-segment path reads the property table; a path of hops ending on
-// objects gives their tokens.
+// objects gives their tokens. A field after hops is read per object
+// reached (api.cpp's object_property_path), so any other path is an
+// error.
 std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_path(const le::tokens::Lookup &lk, const le::ObjectId &id,
                                                                                    const std::vector<std::string> &path)
 {
@@ -95,10 +142,7 @@ std::expected<std::optional<le::PropertyValue>, std::string> object_id_property_
             return std::unexpected("unknown field '" + path[0] + "' on {{klass.name}}");
         if (std::optional<std::string> error = validate_filter_path("{{klass.name}}", path))
             return std::unexpected(std::move(*error));
-        std::optional<le::PropertyValue> value = le::resolve_property_path(root, typed_id, *data, path);
-        if (!value)
-            return std::nullopt;
-        return display_path_value(root, std::move(*value));
+        return std::nullopt;
     }
 {% endfor %}
     }

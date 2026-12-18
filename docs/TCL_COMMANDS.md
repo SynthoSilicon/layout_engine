@@ -3905,7 +3905,7 @@ Returns the Library objects matching the given names and filters, as tokens. Lib
 
 `get_properties <tokens> ?property_names?`
 
-Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer). One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties.
+Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer); a field after them gives its value on each of those objects, in order (e.g. .wires.width), a list field a list per object. One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |

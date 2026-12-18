@@ -1,6 +1,7 @@
 TEMPLATE = """
 #pragma once
 #include <cstdint>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,22 @@ namespace {{schema.namespace}}
             return PropertyValue{.name = std::move(name), .type = Type::DOUBLE, .double_value = value, .unit = unit};
         }
     };
+
+    /// @brief `value` as text: a double in the shortest form that reads
+    /// back exactly.
+    inline std::string format_property_text(const PropertyValue &value)
+    {
+        switch (value.type)
+        {
+        case PropertyValue::Type::STRING:
+            return value.string_value;
+        case PropertyValue::Type::INT:
+            return std::to_string(value.int_value);
+        case PropertyValue::Type::DOUBLE:
+            return std::format("{}", value.double_value);
+        }
+        return {};
+    }
 
     /**
         @brief A session's units for physical quantities: how many SI units

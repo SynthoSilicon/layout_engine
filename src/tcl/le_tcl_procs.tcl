@@ -2372,7 +2372,7 @@ proc get_properties {tokens {property_names {}}} {
 }
 register_command_help get_properties \
     "get_properties <tokens> ?property_names? - Reads one or more dotted property paths from one or more friendly-id tokens" \
-    "Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer). One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties." \
+    "Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer); a field after them gives its value on each of those objects, in order (e.g. .wires.width), a list field a list per object. One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties." \
     {
         {<tokens> {type token... required 1 description {An object's token, or a list of them (e.g. the result of get_terminals)}}}
         {<property_names> {type str... required 0 description {A property path such as .name, or a list of them - every property if omitted}}}
