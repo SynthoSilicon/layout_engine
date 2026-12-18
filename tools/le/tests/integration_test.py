@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -42,7 +43,10 @@ def le(project: Path, *args: str, path: str = None, expect_failure: bool = False
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
     if path is not None:
         env["PATH"] = path
+    started = time.monotonic()
     result = subprocess.run([sys.executable, "-m", "le", *args], cwd=project, capture_output=True, text=True, env=env)
+    # Each step's time in the log, so a slow run shows where it went.
+    print(f"[{time.monotonic() - started:6.1f}s] le {' '.join(args)}", flush=True)
     if (result.returncode != 0) != expect_failure:
         raise SystemExit(f"le {' '.join(args)} {'succeeded' if expect_failure else 'failed'}:\n{result.stdout}\n{result.stderr}")
     return result.stdout
@@ -69,7 +73,9 @@ def project_toolchain(source: Path):
 def run_tool(command, source: Path) -> None:
     """A build command, inside the toolchain when the run uses one."""
     toolchain = project_toolchain(source)
+    started = time.monotonic()
     helpers.run(*(toolchain.wrap(command) if toolchain is not None else command))
+    print(f"[{time.monotonic() - started:6.1f}s] {' '.join(command[:2])}", flush=True)
 
 
 def has_line(out: str, *words: str) -> bool:
