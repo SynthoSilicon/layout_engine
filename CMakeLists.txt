@@ -105,6 +105,20 @@ include(ExternalProject)
 include(FetchContent)
 include(cmake/le_fetch_cache.cmake)
 
+# The vendored LEF/DEF parsers build in source, so ExternalProject's stamps
+# in the build tree can outlive what they built: a replaced or cleaned source
+# tree has no outputs, yet the stamps say the build is done. With any output
+# missing, forget the stamps so the next build runs those steps again.
+foreach(lefdef_lib lef def)
+    set(lefdef_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/lefdef/${lefdef_lib}")
+    foreach(lefdef_output lib/lib${lefdef_lib}.a bin/${lefdef_lib}diff include/${lefdef_lib}rReader.hpp)
+        if(NOT EXISTS "${lefdef_dir}/${lefdef_output}")
+            file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/${lefdef_lib}_lib-prefix/src/${lefdef_lib}_lib-stamp")
+            break()
+        endif()
+    endforeach()
+endforeach()
+
 # --- Vendored LEF parser (src/lefdef/lef) ---
 # Built via its own Makefile; produces liblef.a and generates lefdef/lef/include/*.h.
 # The DEF parser (src/lefdef/def) is vendored alongside it - see def_lib below.
