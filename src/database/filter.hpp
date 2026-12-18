@@ -9,14 +9,22 @@
 //   expr       := or_expr
 //   or_expr    := and_expr ('||' and_expr)*
 //   and_expr   := unary ('&&' unary)*
-//   unary      := '(' expr ')' | comparison
-//   comparison := path op literal
+//   unary      := '!' unary | '(' expr ')' | comparison
+//   comparison := path (op literal)?
 //   path       := '.' IDENT ('.' IDENT)*
 //   op         := '==' | '!=' | '<=' | '>=' | '<' | '>' | '=~'
 //   literal    := '"' ... '"' | "'" ... "'" | '{' ... '}' | BAREWORD
 //
 // A braced literal nests like a Tcl word (`{a{b}c}` is `a{b}c`), so `{}`
 // is the empty string, as `""` and `''` are.
+//
+// A bare path (`.is_number`) means `path == true`; `!` negates the unary
+// after it, so through a list hop `!.pins.flag` means no pin's flag is
+// set. `!` starts a negation only before `.`, `(` or another `!`; anywhere
+// else it's part of a bareword literal (`.name == !x`). Validation against
+// a class (api.cpp) accepts a bool field compared with `==`/`!=` against
+// true/false/1/0 (any case), rewrites the literal to `1`/`0`, and refuses
+// a bare path to anything but a bool field.
 //
 // A literal's type isn't decided at parse time - it's kept as raw text
 // and compared against whatever PropertyValue::Type the matched field
@@ -79,18 +87,21 @@ namespace le
             Comparison,
             And,
             Or,
+            Not,
         } kind = Kind::Comparison;
 
         // Valid when kind == Comparison.
         std::vector<std::string> path;
         FilterOp op = FilterOp::Eq;
         std::string literal;
+        // Written as a bare path, without an operator: `path == true`.
+        bool bare = false;
         // A one-segment path naming a computed property rather than a
         // field: its index in the class's computed properties, set when
         // the expression is validated against a class; -1 otherwise.
         int computed = -1;
 
-        // Valid when kind == And/Or.
+        // Valid when kind == And/Or; Not's one child.
         std::vector<FilterExpr> children;
     };
 
@@ -105,6 +116,7 @@ namespace le
                 Op,
                 And,
                 Or,
+                Not,
                 LParen,
                 RParen,
                 Literal,
@@ -171,6 +183,11 @@ namespace le
                     pos_ += 2;
                     return Token{Token::Kind::Op, "!="};
                 }
+                if (c == '!' && negates())
+                {
+                    ++pos_;
+                    return Token{Token::Kind::Not, "!"};
+                }
                 if (c == '<' && peek(1) == '=')
                 {
                     pos_ += 2;
@@ -216,6 +233,16 @@ namespace le
             char peek(size_t ahead) const
             {
                 return pos_ + ahead < text_.size() ? text_[pos_ + ahead] : '\0';
+            }
+
+            // Whether the '!' at pos_ is followed, past any whitespace, by
+            // what a unary starts with.
+            bool negates() const
+            {
+                size_t next = pos_ + 1;
+                while (next < text_.size() && std::isspace(static_cast<unsigned char>(text_[next])))
+                    ++next;
+                return next < text_.size() && (text_[next] == '.' || text_[next] == '(' || text_[next] == '!');
             }
 
             void skip_whitespace()
@@ -377,6 +404,17 @@ namespace le
 
             std::expected<FilterExpr, std::string> parse_unary()
             {
+                if (current_.kind == Token::Kind::Not)
+                {
+                    advance();
+                    auto inner = parse_unary();
+                    if (!inner)
+                        return inner;
+                    FilterExpr negation;
+                    negation.kind = FilterExpr::Kind::Not;
+                    negation.children.push_back(std::move(*inner));
+                    return negation;
+                }
                 if (current_.kind == Token::Kind::LParen)
                 {
                     advance();
@@ -409,7 +447,17 @@ namespace le
                     return std::unexpected("empty field path");
 
                 if (current_.kind != Token::Kind::Op)
-                    return std::unexpected("expected a comparison operator after '." + path.back() + "'");
+                {
+                    // A bare path ends where a unary can: before && || ) or the end.
+                    if (current_.kind != Token::Kind::And && current_.kind != Token::Kind::Or && current_.kind != Token::Kind::RParen &&
+                        current_.kind != Token::Kind::End)
+                        return std::unexpected("expected a comparison operator after '." + path.back() + "'");
+                    FilterExpr expr;
+                    expr.path = std::move(path);
+                    expr.literal = "true";
+                    expr.bare = true;
+                    return expr;
+                }
                 auto op = op_from_text(current_.text);
                 if (!op)
                     return std::unexpected(op.error());
@@ -693,6 +741,8 @@ namespace le
                 if (evaluate_filter(child, root, id, data, units, computed))
                     return true;
             return false;
+        case FilterExpr::Kind::Not:
+            return !expr.children.empty() && !evaluate_filter(expr.children.front(), root, id, data, units, computed);
         case FilterExpr::Kind::Comparison:
             if (expr.computed >= 0)
             {

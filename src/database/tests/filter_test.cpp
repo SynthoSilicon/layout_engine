@@ -253,3 +253,44 @@ TEST(FilterUnits, ComparesAPhysicalQuantityInUserUnits)
     EXPECT_FALSE(filter_detail::compare_property_value(delay, FilterOp::Lt, "2", FilterUnits(0.0, ps)));
     EXPECT_TRUE(filter_detail::compare_property_value(delay, FilterOp::Eq, "1500", FilterUnits(1000.0, ps)));
 }
+
+TEST(FilterExpression, NotNegatesTheUnaryAfterIt)
+{
+    Root root;
+    TechnologyId tech_id = root.create_technology(TechnologyData{.database_units_microns = 2000.0});
+    LayerId layer_id = root.create_layer(LayerData{.technology = tech_id, .name = "M1", .type = "ROUTING"});
+    const LayerData *data = root.get_layer(layer_id);
+
+    EXPECT_FALSE(matches("!.name == M1", root, layer_id, *data));
+    EXPECT_TRUE(matches("!.name == M2", root, layer_id, *data));
+    EXPECT_TRUE(matches("! (.name == M2 || .type == CUT)", root, layer_id, *data));
+    EXPECT_TRUE(matches("!!.name == M1", root, layer_id, *data));
+    EXPECT_TRUE(matches("!.name == M2 && .type == ROUTING", root, layer_id, *data));
+    // Before anything but '.', '(' or '!', a '!' starts a bareword literal.
+    EXPECT_TRUE(matches(".name != !M1", root, layer_id, *data));
+    EXPECT_FALSE(parse_filter_expression("!").has_value());
+    EXPECT_FALSE(parse_filter_expression("!M1").has_value());
+}
+
+TEST(FilterExpression, ABarePathIsAComparisonWithTrue)
+{
+    auto bare = parse_filter_expression(".is_special");
+    ASSERT_TRUE(bare.has_value()) << bare.error();
+    EXPECT_EQ(bare->kind, FilterExpr::Kind::Comparison);
+    EXPECT_TRUE(bare->bare);
+    EXPECT_EQ(bare->op, FilterOp::Eq);
+    EXPECT_EQ(bare->literal, "true");
+
+    auto combined = parse_filter_expression("(.a.b && !.c) || .d == x");
+    ASSERT_TRUE(combined.has_value()) << combined.error();
+    ASSERT_EQ(combined->kind, FilterExpr::Kind::Or);
+    const FilterExpr &group = combined->children[0];
+    ASSERT_EQ(group.kind, FilterExpr::Kind::And);
+    EXPECT_EQ(group.children[0].path, (std::vector<std::string>{"a", "b"}));
+    EXPECT_TRUE(group.children[0].bare);
+    ASSERT_EQ(group.children[1].kind, FilterExpr::Kind::Not);
+    EXPECT_TRUE(group.children[1].children[0].bare);
+    EXPECT_FALSE(combined->children[1].bare);
+
+    EXPECT_FALSE(parse_filter_expression(".is_special M1").has_value());
+}
