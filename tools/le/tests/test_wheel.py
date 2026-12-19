@@ -37,6 +37,9 @@ class WheelTest(unittest.TestCase):
             self.assertEqual(z.read("le/_data/le_version.txt"), b"9.8.7\n")
             info = "layout_engine_le-9.8.7.dist-info"
             self.assertIn(b"le = le.cli:main", z.read(f"{info}/entry_points.txt"))
+            self.assertIn(b"License: Apache-2.0\n", z.read(f"{info}/METADATA"))
+            self.assertEqual(z.read(f"{info}/LICENSE"), (REPO / "LICENSE").read_bytes())
+            self.assertEqual(z.read(f"{info}/NOTICE"), (REPO / "NOTICE").read_bytes())
             record = z.read(f"{info}/RECORD").decode().splitlines()
             self.assertEqual(len(record), len(names))
 
