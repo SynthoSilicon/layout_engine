@@ -41,7 +41,6 @@ PACKAGES: Dict[str, Tuple[str, str]] = {  # check name -> (apt, dnf)
     "zlib headers": ("zlib1g-dev", "zlib-devel"),
     "oneTBB": ("libtbb-dev", "tbb-devel"),
     "Tcl headers": ("tcl-dev", "tcl-devel"),
-    "readline": ("libreadline-dev", "readline-devel"),
     "X11 headers": ("libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev",
                     "libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel"),
     "OpenGL headers": ("libgl-dev", "mesa-libGL-devel"),
@@ -56,7 +55,6 @@ HEADERS: Dict[str, Tuple[str, Sequence[str]]] = {
     "oneTBB": ("#include <oneapi/tbb/version.h>\n", ()),
     "zlib headers": ("#include <zlib.h>\n", ()),  # the vendored LEF/DEF parsers' zlib readers
     "Tcl headers": ("#include <tcl.h>\n", ("/usr/include/tcl8.6", "/usr/include/tcl")),
-    "readline": ("#include <cstdio>\n#include <readline/readline.h>\n#include <readline/history.h>\n", ()),
     "X11 headers": (
         "#include <X11/Xlib.h>\n#include <X11/extensions/Xrandr.h>\n#include <X11/extensions/Xinerama.h>\n"
         "#include <X11/Xcursor/Xcursor.h>\n#include <X11/extensions/XInput2.h>\n",

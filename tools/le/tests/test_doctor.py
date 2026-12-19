@@ -80,7 +80,7 @@ class TestDoctor(unittest.TestCase):
     def test_everything_present_passes_with_one_line_each(self):
         self.assertTrue(self.run_doctor())
         self.assertTrue(all(line.startswith("ok ") for line in self.lines), self.lines)
-        for name in ("git", "cmake", "swig", "C++23", "Boost", "zlib", "oneTBB", "Tcl", "readline", "X11", "OpenGL", "Python", "ccache"):
+        for name in ("git", "cmake", "swig", "C++23", "Boost", "zlib", "oneTBB", "Tcl", "X11", "OpenGL", "Python", "ccache"):
             self.assertTrue(any(name in line for line in self.lines), name)
 
     def test_a_release_project_needs_only_git_tar_and_ssh_keygen(self):
@@ -117,9 +117,9 @@ class TestDoctor(unittest.TestCase):
 
     def test_rhel_gets_dnf_packages_and_the_rootless_script(self):
         self.probe.release = ROCKY
-        self.probe.missing_headers = ["readline/readline.h"]
+        self.probe.missing_headers = ["tcl.h"]
         self.assertFalse(self.run_doctor())
-        self.assertIn("-> dnf install readline-devel", self.line("readline"))
+        self.assertIn("-> dnf install tcl-devel", self.line("Tcl"))
         self.assertIn("`le toolchain`", self.lines[-1])
 
     def test_an_unknown_distribution_gets_both_package_names(self):

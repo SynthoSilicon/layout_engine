@@ -39,9 +39,9 @@ endif()
 # first), not this build tree's.
 add_library(le_sdk_shell STATIC EXCLUDE_FROM_ALL src/tcl/le_shell.cpp)
 add_dependencies(le_sdk_shell generate_le_shell_version)
-target_include_directories(le_sdk_shell PRIVATE ${TCL_INCLUDE_PATH} ${PROJECT_BINARY_DIR} ${READLINE_INCLUDE_DIR}
+target_include_directories(le_sdk_shell PRIVATE ${TCL_INCLUDE_PATH} ${PROJECT_BINARY_DIR}
     ${nlohmann_json_header_SOURCE_DIR})
-target_link_libraries(le_sdk_shell PRIVATE api gui)
+target_link_libraries(le_sdk_shell PRIVATE api gui linenoise)
 target_compile_definitions(le_sdk_shell PRIVATE
     LE_TCL_MODULE_DEFAULT_PATH="le_tcl.so"
     LE_TCL_PROCS_DEFAULT_PATH="le_tcl_procs.tcl"

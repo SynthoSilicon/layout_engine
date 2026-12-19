@@ -36,7 +36,7 @@ extensions in `.le/build` with `find_package(LayoutEngine)` (its
 `lib/cmake/LayoutEngine/LayoutEngineConfig.cmake`). A release without an
 SDK falls back to a source build.
 
-It needs cmake 3.25+, SWIG 4, Tcl's and readline's development files, and
+It needs cmake 3.25+, SWIG 4, Tcl's development files, and
 the compiler the SDK was built with: GCC 13 for the Linux release (the SDK
 holds C++ code that passes standard-library types, so another major version
 isn't safe). If the default `c++` is another version, `le` uses `g++-13`

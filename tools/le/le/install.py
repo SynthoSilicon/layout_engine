@@ -370,7 +370,7 @@ def needs_source_build(root: Path) -> Tuple[bool, str]:
         if lock.layout_engine_bundle == SOURCE:
             return True, "a compiled extension (le_project.lock)"
         if lock.layout_engine_bundle == SDK:
-            return True, "compiled extensions on the prebuilt SDK, which needs a compiler, cmake, SWIG, Tcl and readline (le_project.lock)"
+            return True, "compiled extensions on the prebuilt SDK, which needs a compiler, cmake, SWIG and Tcl (le_project.lock)"
         return False, "every extension is Tcl-only, on a Layout Engine release (le_project.lock)"
     for name, source in project.extensions.items():
         if source.path is None:
