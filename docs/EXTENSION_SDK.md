@@ -316,7 +316,10 @@ std::expected<le::MyExtMarkerId, std::string> add_marker(le::ext::ExtensionConte
   `std::optional` per field `update_<type>` in Tcl can change, including
   the parent, which moves the object. A rename or move is checked the same
   way. An optional reference set to an invalid id (`{.net = le::NetId{}}`,
-  or `-net {}` in Tcl) is cleared.
+  or `-net {}` in Tcl) is cleared. Any other single `is_optional` field
+  (a number, bool, string, enum or embedded struct) has a
+  `bool clear_<field>` member too: `{.clear_load = true}`, or `-load {}`
+  in Tcl, unsets it (setting both is refused).
 - `delete_<type>(id)` also deletes everything the object owns, as Tcl's
   `delete_<type>` does.
 
@@ -1503,3 +1506,8 @@ The first version.
   equals only `{}` (`.load == {}`), so `!=` a value matches it and `<`/`>`
   never do; a bool field accepts `== {}`. Code switching on
   `PropertyValue::type` needs a `NONE` case.
+- Clearing optional fields (changed in 0.3, without a version bump):
+  `update_<type> -<field> {}` unsets a single `is_optional` field instead
+  of leaving it unchanged, and `<Type>Changes` has a `clear_<field>` per
+  such field. `Root::update_<type>` takes the same flags as trailing
+  parameters, defaulting to false.

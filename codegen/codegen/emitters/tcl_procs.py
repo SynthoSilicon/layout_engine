@@ -167,6 +167,13 @@ def cmd_tcl_preamble(klass, mode: str) -> str:
         for f in klass.get_create_fields()
         if f.compound_klass() is not None or f.list_compound_kind() is not None
     ]
+    if mode == "update":
+        # A clearable embedded struct given as {}: 2 unsets it.
+        lines += [
+            f"    if {{!$has_{f.name} && [_flag_given $args -{f.name}]}} {{ set has_{f.name} 2 }}"
+            for f in klass.update_clearable_fields()
+            if f.compound_klass() is not None
+        ]
     return "\n".join(line for line in lines if line)
 
 
@@ -370,9 +377,12 @@ def update_tcl_help_options(klass) -> str:
     for f in klass.get_create_fields():
         if f.read_only:
             continue
+        desc = tcl_help_description(f)
+        if f.update_clearable():
+            desc = f"{desc}; an empty value clears it"
         parts.append(
             f"{{-{f.name} {{type {tcl_help_type_label(f)} required 0 "
-            f"description {{{tcl_brace_escape(tcl_help_description(f))}}}}}}}"
+            f"description {{{tcl_brace_escape(desc)}}}}}}}"
         )
     return " ".join(parts)
 
@@ -465,6 +475,9 @@ def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
         elif field.scalar_list_kind() is not None:
             # Given at all, even as {}: an empty list clears it.
             args.append(f"[_flag_given $args -{field.name}]")
+        elif mode == "update" and field.update_clearable():
+            # 1 a value, 2 given as {}: unset it, 0 left out.
+            args.append(f"[expr {{{opt} ne {{}} ? 1 : ([_flag_given $args -{field.name}] ? 2 : 0)}}]")
         else:
             args.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
     if field.scalar_list_kind() is not None:
@@ -485,7 +498,7 @@ def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
     if field.type == "bool":
         args.append(f"[expr {{{opt} ne {{}} && {opt}}}]")
         return args
-    if field.create_needs_has_flag(mode):
+    if field.create_needs_has_flag(mode) and field.type != "str" and not field.is_enum_type():
         args.append(f"[expr {{{opt} ne {{}} ? {opt} : 0}}]")
         return args
     args.append(opt)
