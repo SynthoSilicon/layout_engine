@@ -102,7 +102,9 @@ def export(repo_dir: Path, commit: str, dest: Path) -> None:
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     archive = subprocess.Popen(["git", "archive", "--format=tar", commit], cwd=repo_dir, stdout=subprocess.PIPE)
-    untar = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=archive.stdout, capture_output=True, text=True)
+    # -m: every file gets the time it was written, not the commit's. A build tree outliving an earlier export
+    # must see each file as new; with the commit time, a commit older than that build would look up to date.
+    untar = subprocess.run(["tar", "-x", "-m", "-C", str(dest)], stdin=archive.stdout, capture_output=True, text=True)
     archive.stdout.close()
     if archive.wait() != 0 or untar.returncode != 0:
         raise SourceError(f"couldn't export {commit} from {repo_dir.name}: {untar.stderr.strip()}")
