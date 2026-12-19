@@ -391,11 +391,14 @@ def extend(schema):
     # Session-only (persistent=False: no VERSION bump). Defaults: a field
     # with `default` takes it when its create flag is left out, and the
     # flag is optional. An is_optional field without one is left unset.
+    # Root-level with has_current_access: current_hello_corner names one,
+    # and get_hello_corners still lists them all.
     schema.classes.append(
         Klass(
             name="HelloCorner",
             description="An analysis corner, from the hello_ext example extension",
             persistent=False,
+            has_current_access=True,
             fields=[
                 Field(
                     name="name",

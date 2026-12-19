@@ -194,6 +194,12 @@ set props [get_properties $corner]
 foreach {field want} {enabled 0 temperature -40 supply 1.1 paths 3 process fast direction INPUT derate 0.95 signoff 1} {
     expect "$field given" [dict get $props $field] $want
 }
+# A root-level class with a current object: get_hello_corners lists every
+# one, with or without a current one.
+expect "every corner, none current" [lsort [get_hello_corners]] {hello_corner:ff hello_corner:typ}
+current_hello_corner hello_corner:typ
+expect "the current corner" [current_hello_corner] hello_corner:typ
+expect "every corner, one current" [lsort [get_hello_corners]] {hello_corner:ff hello_corner:typ}
 expect "a bool default in -filter" [get_hello_corners -filter {.enabled}] hello_corner:typ
 set_user_units -voltage mV
 expect "a default in user units" [dict get [get_properties hello_corner:typ] supply] 900

@@ -646,7 +646,9 @@ def extend(schema):
   `-of` default to the current one's children, and lets a child's
   `my_ext_clock:NAME` resolve within it (`PARENT/NAME` still works; ids
   are always returned in full). The current object isn't saved with the
-  session.
+  session. A parented class's own `get_<type>s` without `-of` gives just
+  the current one; a root-level class's (no parent) lists every object,
+  current or not.
 - **Session-managed classes:** `undoable=False` on a class keeps its
   creates, updates and deletes out of undo history: they're validated and
   reported to mutation listeners as usual, but `undo` skips them (it
@@ -1495,3 +1497,8 @@ The first version.
   to be required for a number, or 0, `""` or false otherwise). An omitted
   `is_optional` bool is created unset instead of false. A `dbu` field
   can't have a default.
+- Root-level current objects (changed in 0.3, without a version bump):
+  `get_<type>s` without `-of` on a root-level class with
+  `has_current_access=True` (Technology, or an extension's class with no
+  parent) lists every object instead of only the current one (or none);
+  the current object still scopes its children's gets and short tokens.
