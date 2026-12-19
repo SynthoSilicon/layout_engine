@@ -298,6 +298,39 @@ check "terminal_port_shapes lists the created shape" $shape [terminal_port_shape
 set port_matches [get_terminal_ports -filter {.terminal.name =~ IN* && .shapes.layer.name == M1}]
 check "get_terminal_ports -filter relational + list-hop match" $port $port_matches
 
+# --- -filter on a bool field: true/false literals, a bare path, ! ---
+
+update_shape $shape -is_special false
+check "bool == true matches no unset flag" {} [get_shapes -of $port -filter {.is_special == true}]
+check "bool == false" $shape [get_shapes -of $port -filter {.is_special == false}]
+check "!bare bool" $shape [get_shapes -of $port -filter {!.is_special}]
+check "!bare bool through a list hop: no shape's is set" $port [get_terminal_ports -filter {.terminal.name =~ IN* && .shapes.layer.name == M1 && !.shapes.is_special}]
+update_shape $shape -is_special true
+foreach expr {
+    {.is_special == true} {.is_special == TRUE} {.is_special == 1} {.is_special != false} {.is_special != 0}
+    {.is_special} {.is_special && .layer.name =~ M*} {!(.is_special == false)} {!!.is_special}
+} {
+    check "bool filter {$expr} matches" $shape [get_shapes -of $port -filter $expr]
+}
+foreach expr {{.is_special == false} {.is_special == 0} {.is_special != true} {!.is_special} {!(.is_special && .layer.name == M1)}} {
+    check "bool filter {$expr} matches nothing" {} [get_shapes -of $port -filter $expr]
+}
+check "bare bool through a list hop" $port [get_terminal_ports -filter {.terminal.name =~ IN* && .shapes.is_special}]
+check "!bare bool through a list hop" {} [get_terminal_ports -filter {.terminal.name =~ IN* && .shapes.layer.name == M1 && !.shapes.is_special}]
+check "a literal starting with ! is still a literal" {} [get_shapes -of $port -filter {.layer.name == !M1}]
+
+foreach {expr message} {
+    {.layer.name} {'.layer.name' is str, not bool: compare it with an operator}
+    {!.layer.name} {'.layer.name' is str, not bool: compare it with an operator}
+    {.shield_index} {'.shield_index' is int, not bool: compare it with an operator}
+    {.is_special == yes} {'.is_special' is a bool field: compare it with true or false, not 'yes'}
+    {.is_special < 1} {'.is_special' is a bool field: compare it with == or !=}
+    {.is_special M1} {expected a comparison operator after '.is_special'}
+} {
+    check "bool filter {$expr} is an error" 1 [catch {get_shapes -of $port -filter $expr} error]
+    check "bool filter {$expr} error message" "get_shapes: invalid -filter expression: $message" $error
+}
+
 check "get_shapes -of \$port finds only the created shape" $shape [get_shapes -of $port]
 # The default (no -of) scope also picks up the fixture's own LEF-authored
 # PIN A, which has its own Port+Shape (shape:0, created while reading

@@ -123,6 +123,11 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   MHz by default; `view.set_user_units`, Tcl `set_user_units`,
   `report_units`). They must be on a pooled class; a list of one (also a
   `shared_array`) converts every element.
+- **Bool fields in `-filter`** compare with `== true` or `== false`
+  (`1`/`0`, any case; another literal or operator is an error), or stand
+  alone: `{.flag}` means `== true`, `{!.flag}` the opposite. Through a
+  list, `.pins.flag` holds if any pin's does, so `!.pins.flag` means no
+  pin's does. `get_properties` prints them as `1`/`0`.
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.

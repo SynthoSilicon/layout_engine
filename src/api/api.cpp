@@ -37,6 +37,7 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -63,7 +64,7 @@ namespace
     // (an Abstract's bbox, a Shape's rects, ...) aren't filterable.
     struct FilterFieldTable
     {
-        std::unordered_set<std::string> leaf_fields;
+        std::unordered_map<std::string, std::string> leaf_fields; // field name -> its type as Tcl help names it ("bool", "int", "um", an enum, ...)
         std::unordered_map<std::string, std::string> hops; // hop name -> target class name
         std::unordered_set<std::string> properties;        // its property table's row names
     };
@@ -84,7 +85,9 @@ namespace
     // false) - this is what turns that into a real, reported error instead.
     int computed_property_index(std::string_view klass, std::string_view name);
 
-    std::optional<std::string> validate_filter_path(const std::string &root_class, const std::vector<std::string> &path)
+    // `leaf_type`, when given, receives the leaf field's type as Tcl help names it.
+    std::optional<std::string> validate_filter_path(const std::string &root_class, const std::vector<std::string> &path,
+                                                    std::string *leaf_type = nullptr)
     {
         std::string current_class = root_class;
         for (size_t i = 0; i < path.size(); ++i)
@@ -97,8 +100,12 @@ namespace
             const bool is_last = (i + 1 == path.size());
             if (is_last)
             {
-                if (table_it->second.leaf_fields.count(segment))
+                if (const auto leaf = table_it->second.leaf_fields.find(segment); leaf != table_it->second.leaf_fields.end())
+                {
+                    if (leaf_type)
+                        *leaf_type = leaf->second;
                     return std::nullopt;
+                }
                 if (table_it->second.hops.count(segment))
                     return fmt::format("'{}' on {} is a reference or list, not a field", segment, current_class);
                 return fmt::format("unknown field '{}' on {}", segment, current_class);
@@ -137,26 +144,70 @@ namespace
         return !path.empty() && path_target_table(root_class, path);
     }
 
-    // Recurses through a parsed FilterExpr's And/Or tree, validating every
-    // leaf Comparison's path against root_class via validate_filter_path,
-    // and marking a comparison of a computed property.
+    // A bool field's literal as the 1 or 0 its value compares as: true,
+    // false, 1 or 0 in any case.
+    std::optional<std::string> bool_literal(std::string_view literal)
+    {
+        const auto is = [&](std::string_view word)
+        {
+            return std::ranges::equal(literal, word, [](char a, char b)
+                                      { return std::tolower(static_cast<unsigned char>(a)) == b; });
+        };
+        if (is("true") || literal == "1")
+            return "1";
+        if (is("false") || literal == "0")
+            return "0";
+        return std::nullopt;
+    }
+
+    std::string path_text(const std::vector<std::string> &path)
+    {
+        std::string text;
+        for (const std::string &segment : path)
+            text += "." + segment;
+        return text;
+    }
+
+    // Recurses through a parsed FilterExpr's tree, validating every leaf
+    // Comparison's path against root_class via validate_filter_path,
+    // marking a comparison of a computed property, and turning a bool
+    // field's literal into the 1 or 0 it compares as.
     std::optional<std::string> validate_filter_expr(const std::string &root_class, le::FilterExpr &expr)
     {
         switch (expr.kind)
         {
         case le::FilterExpr::Kind::Comparison:
-            if (expr.path == std::vector<std::string>{"full_name"} && le::api_detail::has_full_name(root_class))
+        {
+            const bool full_name = expr.path == std::vector<std::string>{"full_name"} && le::api_detail::has_full_name(root_class);
+            const int computed = full_name ? le::api_detail::kFullNameLeaf
+                                 : expr.path.size() == 1 ? computed_property_index(root_class, expr.path[0])
+                                                         : -1;
+            if (full_name || computed >= 0)
             {
-                expr.computed = le::api_detail::kFullNameLeaf;
+                if (expr.bare)
+                    return fmt::format("'{}' on {} is a computed property, not a bool field: compare it with an operator",
+                                       path_text(expr.path), root_class);
+                expr.computed = computed;
                 return std::nullopt;
             }
-            if (expr.path.size() == 1)
-                if (const int computed = computed_property_index(root_class, expr.path[0]); computed >= 0)
-                {
-                    expr.computed = computed;
-                    return std::nullopt;
-                }
-            return validate_filter_path(root_class, expr.path);
+            std::string leaf_type;
+            if (std::optional<std::string> error = validate_filter_path(root_class, expr.path, &leaf_type))
+                return error;
+            if (leaf_type != "bool")
+            {
+                if (expr.bare)
+                    return fmt::format("'{}' is {}, not bool: compare it with an operator", path_text(expr.path), leaf_type);
+                return std::nullopt;
+            }
+            if (expr.op != le::FilterOp::Eq && expr.op != le::FilterOp::Ne)
+                return fmt::format("'{}' is a bool field: compare it with == or !=", path_text(expr.path));
+            std::optional<std::string> value = bool_literal(expr.literal);
+            if (!value)
+                return fmt::format("'{}' is a bool field: compare it with true or false, not '{}'", path_text(expr.path), expr.literal);
+            expr.literal = std::move(*value);
+            return std::nullopt;
+        }
+        case le::FilterExpr::Kind::Not:
         case le::FilterExpr::Kind::And:
         case le::FilterExpr::Kind::Or:
             for (le::FilterExpr &child : expr.children)
