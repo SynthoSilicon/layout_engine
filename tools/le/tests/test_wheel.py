@@ -56,7 +56,9 @@ class WheelTest(unittest.TestCase):
         def run(*args):
             result = subprocess.run([le, *args], cwd=work, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result
 
+        self.assertEqual(run("--version").stdout, "le 9.8.7\n")
         run("new-extension", "my_ext", "--template", "tcl")
         manifest = tomllib.loads((work / "my_ext" / "le_extension.toml").read_text())
         self.assertEqual(manifest["extension"]["name"], "my_ext")
