@@ -182,6 +182,26 @@ expect "undo took the library back" [get_libraries -filter {.name == before_resu
 update_hello_result $result -note keep
 expect_error "a refused delete" {delete_hello_result $result} "*marked \"keep\"*"
 
+# Defaults: a field with one takes it when its flag is left out, and the
+# flag is optional; given flags override them.
+set corner [create_hello_corner -name typ]
+set props [get_properties $corner]
+foreach {field want} {enabled 1 temperature 25 supply 0.9 paths 10 process typical direction OUTPUT derate 1} {
+    expect "$field left out" [dict get $props $field] $want
+}
+set corner [create_hello_corner -name ff -enabled false -temperature -40 -supply 1.1 -paths 3 -process fast -direction INPUT -derate 0.95 -signoff true]
+set props [get_properties $corner]
+foreach {field want} {enabled 0 temperature -40 supply 1.1 paths 3 process fast direction INPUT derate 0.95 signoff 1} {
+    expect "$field given" [dict get $props $field] $want
+}
+expect "a bool default in -filter" [get_hello_corners -filter {.enabled}] hello_corner:typ
+set_user_units -voltage mV
+expect "a default in user units" [dict get [get_properties hello_corner:typ] supply] 900
+set_user_units -voltage V
+if {![string match "*created as 25.0 when left out*" [man create_hello_corner]]} {
+    error "create_hello_corner's help doesn't name the temperature default"
+}
+
 # Names scoped by an extension class: PARENT/NAME tokens, nesting through
 # a parent's own token, and NAME alone within current_hello_scenario.
 create_library -name timing_lib

@@ -1,6 +1,7 @@
 """A schema used to define the structure of the data in a model."""
 
 from dataclasses import dataclass, field
+import json
 import os
 from typing import Callable, Any, Dict, List, Optional, Tuple
 
@@ -84,6 +85,17 @@ UNIT_TYPES = {
 # to_dbu/to_um or to_dbu2/to_um2.
 DBU_TYPES = ("dbu", "dbu2", "dbu32")
 
+# The SI unit each physical quantity type is stored in.
+SI_UNIT_SYMBOLS = {
+    "time": "s",
+    "capacitance": "F",
+    "resistance": "ohm",
+    "voltage": "V",
+    "current": "A",
+    "power": "W",
+    "frequency": "Hz",
+}
+
 # The element types a shared_array list field may have (besides the dbu types).
 SHARED_ARRAY_TYPES = ("float", "unsigned int")
 
@@ -108,8 +120,15 @@ def tcl_help_description(field: "Field") -> str:
     for a field that converts (cmd_uses_dbu()) the units are restated.
     """
     text = field.description
+    notes = []
     if field.type in UNIT_TYPES:
-        return f"{text} (in the session's {field.type} unit: report_units)"
+        notes.append(f"in the session's {field.type} unit: report_units")
+    if field.has_default():
+        notes.append(f"created as {field.default_tcl()} when left out")
+    if notes:
+        text = f"{text} ({'; '.join(notes)})"
+    if field.type in UNIT_TYPES:
+        return text
     if not field.cmd_uses_dbu():
         return text
     for old, new in (
@@ -1487,7 +1506,11 @@ class Field:
 
         example (Any): The example value of the field.
 
-        default (Optional[Any]): The default value of the field.
+        default (Optional[Any]): The value the field takes when it's left
+            out: the struct member's initializer, and what create_<type>
+            gives an omitted flag (which makes the flag optional). A single
+            str, bool, number, physical quantity (in SI) or enum value name;
+            not a dbu field (FieldDefaultMatchesTypeRule).
 
         parent (Optional[str]): The parent of the field.
 
@@ -1623,6 +1646,33 @@ class Field:
             bool: True if the field has a default value, False otherwise.
         """
         return self.default is not None
+
+    def default_cpp(self) -> str:
+        """
+        `default` as a C++ expression of the field's stored type: an enum
+        value by name, a physical quantity in SI.
+        """
+        if self.is_enum_type():
+            return f"le::{self.type}::{self.default}"
+        if self.type == "str":
+            return f"std::string({json.dumps(self.default)})"
+        if self.type == "bool":
+            return "true" if self.default else "false"
+        if self.type in ("double", "float") or self.type in UNIT_TYPES:
+            return repr(float(self.default))
+        if self.type in SMALL_UINT_MAX:
+            return f"static_cast<{self.type}>({int(self.default)})"
+        return str(int(self.default))
+
+    def default_tcl(self) -> str:
+        """`default` as the Tcl help shows it: a physical quantity with its SI unit."""
+        if self.type == "bool":
+            return "true" if self.default else "false"
+        if self.type == "str":
+            return f'"{self.default}"'
+        if self.type in UNIT_TYPES:
+            return f"{float(self.default):g} {SI_UNIT_SYMBOLS[self.type]}"
+        return str(self.default)
 
     def to_camel_case(self, upper_first=False) -> str | None:
         """
@@ -2267,14 +2317,11 @@ class Field:
         required to *update* an existing object, that's the entire point
         of the command (an omitted flag there means "leave unchanged", not
         "unset" - see tcl_shim.update_native_body()). In mode="create", mirrors
-        is_optional, with two deliberate exceptions:
-        - `bool` fields are never is_optional=True anywhere in this schema
-          (false is already a zero-cost "not specified" default - see
-          is_optional's own convention, established across the whole
-          is_optional audit), so treating a bool create-flag as "required"
-          would force every caller to spell out every boolean flag on
-          every create call for no real benefit - always optional,
-          regardless of the field's own is_optional value.
+        is_optional, with these exceptions:
+        - A field with a `default` is optional: left out, it takes the
+          default.
+        - A `bool` flag is always optional: left out, it is false, or
+          unset if the field is_optional, or its default.
         - A compound (embedded-struct) field is likewise always optional
           regardless of is_optional - several, e.g. Abstract.size/origin/
           bbox, are is_optional=False today only because they were
@@ -2284,7 +2331,7 @@ class Field:
         """
         if mode == "update":
             return False
-        if self.type == "bool":
+        if self.has_default() or self.type == "bool":
             return False
         if self.is_compound_create_field():
             return False
@@ -2313,10 +2360,11 @@ class Field:
           "omitted" signal at the C layer (nullptr, distinct from a real,
           even empty, string/enum name) that a companion flag would be
           redundant with, in both modes.
-        - `bool` needs one only in mode="update": in create, `false`
-          already means "unspecified" (see create_required()); in update,
-          "omitted" (leave unchanged) and "explicitly set to false" are
-          genuinely different and must be distinguishable.
+        - `bool` needs one in mode="update", where "omitted" (leave
+          unchanged) and "explicitly set to false" differ, and in create
+          when the field is_optional (omitted means unset) or has a
+          default (omitted means the default); otherwise an omitted bool
+          is simply false.
         - `int`/`double`/`dbu` need one whenever the flag isn't
           unconditionally required - i.e. always in update mode (nothing
           is required there), and in create mode whenever create_required()
@@ -2326,6 +2374,8 @@ class Field:
             return True
         if mode == "update":
             return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES
+        if self.type == "bool":
+            return self.has_default() or self.is_optional
         return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
 
     def create_c_param_name(self) -> str:
@@ -2528,26 +2578,26 @@ class Field:
             return f"std::move({self.name}_value)"
         name = self.create_c_param_name()
         if self.is_enum_type():
-            return f"*parsed_{self.name}" if self.create_required() else f"parsed_{self.name}"
-        if self.type == "str":
-            if self.create_required():
-                return name
-            return f"{name} ? std::optional<std::string>({name}) : std::nullopt"
-        if self.type == "bool":
-            return f"{name} != 0"
-        if self.type in DBU_TYPES:
-            expr = f"{_to_dbu_fn(self.type)}({name}, *dbu_per_um)"
-            return expr if self.create_required() else f"has_{self.name} ? std::optional<int64_t>({expr}) : std::nullopt"
-        if self.type in UNIT_TYPES:
-            expr = self.cmd_value_expr()
-            return expr if self.create_required() else f"has_{self.name} ? std::optional<double>({expr}) : std::nullopt"
-        if self.type in ("int", "double"):
-            cpp_type = "int" if self.type == "int" else "double"
-            return name if self.create_required() else f"has_{self.name} ? std::optional<{cpp_type}>({name}) : std::nullopt"
-        if self.type in SMALL_UINT_MAX:
-            expr = self.cmd_value_expr()
-            return expr if self.create_required() else f"has_{self.name} ? std::optional<{self.type}>({expr}) : std::nullopt"
-        raise ValueError(f"create_struct_init_expr: unsupported create-field type {self.type!r} on field {self.name!r}")
+            given, value = f"parsed_{self.name}", f"*parsed_{self.name}"
+        elif self.type == "str":
+            given, value = name, name
+        elif self.type in DBU_TYPES or self.type in UNIT_TYPES or self.type in SMALL_UINT_MAX or self.type in ("bool", "int", "double"):
+            given, value = f"has_{self.name}", self.cmd_value_expr()
+        else:
+            raise ValueError(f"create_struct_init_expr: unsupported create-field type {self.type!r} on field {self.name!r}")
+        if self.create_required():
+            return name if self.type == "str" else value
+        if self.type == "bool" and not self.create_needs_has_flag():
+            return value
+        value_type = self.root_value_cpp_type(qualified=True)
+        if self.has_default():
+            # An omitted flag takes the field's default.
+            if self.is_optional:
+                return f"{given} ? std::optional<{value_type}>({value}) : std::optional<{value_type}>({self.default_cpp()})"
+            return f"{given} ? {value} : {self.default_cpp()}"
+        if self.is_enum_type():
+            return given
+        return f"{given} ? std::optional<{value_type}>({value}) : std::nullopt"
 
     def root_value_cpp_type(self, qualified: bool = True) -> str:
         """
