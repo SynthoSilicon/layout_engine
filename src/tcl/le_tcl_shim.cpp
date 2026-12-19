@@ -191,8 +191,9 @@ namespace
     }
 
     // `id`'s property table, kept while Tcl reads it row by row (count,
-    // then each name and value) and neither the database nor the current
-    // objects its reference tokens are named from change.
+    // then each name and value) and neither the database, the current
+    // objects its reference tokens are named from, nor the user units its
+    // physical quantities are shown in change.
     const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence)
     {
         struct Cache
@@ -204,13 +205,15 @@ namespace
             le::AbstractId abstract;
             le::LayoutId layout;
             le::SchematicId schematic;
+            le::UserUnits units;
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
         if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
-            cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic())
+            cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic() ||
+            cache.units != view.user_units())
             cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
-                          view.current_schematic(), view.properties(id, occurrence)};
+                          view.current_schematic(), view.user_units(), view.properties(id, occurrence)};
         return cache.rows;
     }
 

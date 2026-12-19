@@ -836,7 +836,7 @@ proc generate_command_docs {{path {}}} {
     lappend lines ""
     lappend lines "A command that raises an error changes nothing: everything it did is rolled back. A script, loop or proc of your own stops at that command and keeps what ran before it, so you can look at the database as it was just before the failure. Each line typed at the console is one undo step."
     lappend lines ""
-    lappend lines "A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set)."
+    lappend lines "A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set). An optional field that isn't set reads as `{}`: it equals only `{}` (`.load == {}`), so `!=` any value matches it and `<`/`>` never do."
     lappend lines ""
     # Each section's commands; one without a section (help_test keeps there
     # being none) goes under the last.
