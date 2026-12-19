@@ -294,3 +294,33 @@ TEST(FilterExpression, ABarePathIsAComparisonWithTrue)
 
     EXPECT_FALSE(parse_filter_expression(".is_special M1").has_value());
 }
+
+TEST(FilterExpression, AnUnsetOptionalFieldEqualsOnlyTheEmptyLiteral)
+{
+    Root root;
+    TechnologyId tech_id = root.create_technology(TechnologyData{.database_units_microns = 1000.0});
+    const TechnologyData *data = root.get_technology(tech_id);
+
+    EXPECT_FALSE(matches(".manufacturing_grid == 0", root, tech_id, *data));
+    EXPECT_TRUE(matches(".manufacturing_grid == {}", root, tech_id, *data));
+    EXPECT_TRUE(matches(".manufacturing_grid != 0", root, tech_id, *data));
+    EXPECT_FALSE(matches(".manufacturing_grid != {}", root, tech_id, *data));
+    EXPECT_FALSE(matches(".manufacturing_grid < 1", root, tech_id, *data));
+    EXPECT_FALSE(matches(".manufacturing_grid >= 0", root, tech_id, *data));
+
+    const TechnologyId zero_id = root.create_technology(TechnologyData{.database_units_microns = 1000.0, .manufacturing_grid = 0.0});
+    const TechnologyData *zero = root.get_technology(zero_id);
+    EXPECT_TRUE(matches(".manufacturing_grid == 0", root, zero_id, *zero));
+    EXPECT_FALSE(matches(".manufacturing_grid == {}", root, zero_id, *zero));
+}
+
+TEST(FilterUnits, AnUnsetValueIsEmpty)
+{
+    const PropertyValue unset = PropertyValue::make_none("load");
+    EXPECT_FALSE(unset.has_value());
+    EXPECT_EQ(format_property_text(unset), "");
+    EXPECT_TRUE(filter_detail::compare_property_value(unset, FilterOp::Eq, "", FilterUnits{}));
+    EXPECT_FALSE(filter_detail::compare_property_value(unset, FilterOp::Eq, "0", FilterUnits{}));
+    EXPECT_TRUE(filter_detail::compare_property_value(unset, FilterOp::Glob, "*", FilterUnits{}));
+    EXPECT_FALSE(filter_detail::compare_property_value(unset, FilterOp::Gt, "-1", FilterUnits{}));
+}

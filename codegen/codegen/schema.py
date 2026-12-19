@@ -2724,9 +2724,10 @@ class Field:
         """
         Whether an is_optional field's storage is actually
         std::optional<T>-wrapped in generated C++ (get_cpp_type()'s own
-        rule) and therefore needs a `.value_or(...)` before any of
-        wrap_with_to_string()/_to_property_string()/_to_property()/
-        _to_display_property() can treat its value as a plain T. True for
+        rule), so wrap_with_to_string() reads it with `.value_or(...)` and
+        the property wrappers check has_value() and show an unset one as
+        no value (`PropertyValue::make_none`, or `{}` in a
+        to_property_string() element). True for
         every is_optional field except a reference to another pooled
         (has_pool=True), non-enum Klass (Instance.reference_design,
         Shape.layer) - get_cpp_type() stores that as a bare <Type>Id
@@ -2741,35 +2742,6 @@ class Field:
             and self._type_klass is not None
             and not self._type_klass.is_enum
             and self._type_klass.has_pool
-        )
-
-    def _optional_enum_needs_unset_guard(self) -> bool:
-        """
-        Whether this is an is_optional enum field (Shape.purpose,
-        Placement.orientation, PhysicalPort.direction/placement_status/
-        orientation, ...) whose property-table display needs a real
-        has_value() check rather than the generic _optional_value_needs_
-        unwrap() `.value_or(<bare-type>{})` treatment every other
-        optional scalar field gets. `_optional_default_cpp()` value-
-        initializes an enum to its zero-valued member ("<Enum>{}" is
-        `static_cast<Enum>(0)`) - for a plain optional int/double/str
-        field that zero value (0, 0.0, "") already reads as "unset" to a
-        user, but an enum's zero-valued member is just whichever value
-        happened to be declared first in schema.py (e.g. ShapePurpose's
-        BOUNDARY, Orientation's N) - a real, meaningful-looking value, not
-        a recognizable "nothing set" sentinel. Without this guard, an
-        unset Shape.purpose (the common case - only a diearea/boundary/
-        placement-blockage Shape ever sets it; every real routing/
-        terminal/obstruction Shape leaves it unset and uses Shape.layer
-        instead) displayed as "BOUNDARY" in the Property Viewer, which
-        looked like a real, wrong classification rather than "not
-        applicable to this Shape".
-        """
-        return bool(
-            self.is_optional
-            and self.is_reference()
-            and self._type_klass is not None
-            and self._type_klass.is_enum
         )
 
     def wrap_with_to_string(self, code, namespace) -> str:
@@ -2813,7 +2785,7 @@ class Field:
             and not self._type_klass.has_pool
         )
 
-    def wrap_with_to_property_string(self, code, namespace, dbu_var="dbu_per_um") -> str:
+    def wrap_with_to_property_string(self, code, namespace, dbu_var="dbu_per_um", unwrapped=False) -> str:
         """
         Fully-expanded string form of this field, used by
         to_property_string() - the get_properties()-facing analog of
@@ -2867,11 +2839,10 @@ class Field:
                 )
             return f"std::to_string({code}.size())"
 
-        if self._optional_enum_needs_unset_guard():
-            return f'({code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        if self._optional_value_needs_unwrap():
-            code = f"{code}.value_or({self._optional_default_cpp()})"
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            # An unset optional field is an empty element.
+            value = self.wrap_with_to_property_string(f"(*{code})", namespace, dbu_var, unwrapped=True)
+            return f'({code}.has_value() ? {value} : std::string("{{}}"))'
 
         if self.is_reference():
             if self._references_embedded_klass():
@@ -2886,7 +2857,7 @@ class Field:
 
         return f"std::to_string({code})"
 
-    def wrap_with_to_property(self, code, namespace) -> str:
+    def wrap_with_to_property(self, code, namespace, unwrapped=False) -> str:
         """
         PropertyValue::make_*(name, ...) call for this field - the
         property-table analog of wrap_with_to_string. A list of a
@@ -2931,17 +2902,11 @@ class Field:
                 return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_property_list_string({code}, 1.0))'
             return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
-        if self._optional_enum_needs_unset_guard():
-            return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        # .value_or(...), not .value() - see wrap_with_to_string's own
-        # comment for why an unset optional field must degrade to a
-        # default instead of throwing.
-        value = (
-            f"{code}.value_or({self._optional_default_cpp()})"
-            if self._optional_value_needs_unwrap()
-            else code
-        )
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            # An unset optional field has no value (not 0).
+            value = self.wrap_with_to_property(f"(*{code})", namespace, unwrapped=True)
+            return f'({code}.has_value() ? {value} : {namespace}::PropertyValue::make_none("{name}"))'
+        value = code
 
         if self.is_reference():
             if not self._references_embedded_klass():
@@ -2995,7 +2960,7 @@ class Field:
             return f"{self.name}_count"
         return self.name
 
-    def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um") -> str:
+    def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um", unwrapped=False) -> str:
         """
         The to_properties()-facing sibling of wrap_with_to_property(),
         used for every user-visible property table (get_properties/
@@ -3027,14 +2992,10 @@ class Field:
                 )
             return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
-        if self._optional_enum_needs_unset_guard():
-            return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        value = (
-            f"{code}.value_or({self._optional_default_cpp()})"
-            if self._optional_value_needs_unwrap()
-            else code
-        )
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            value = self.wrap_with_to_display_property(f"(*{code})", namespace, dbu_var, unwrapped=True)
+            return f'({code}.has_value() ? {value} : {namespace}::PropertyValue::make_none("{name}"))'
+        value = code
 
         if self.is_reference():
             if not self._references_embedded_klass():

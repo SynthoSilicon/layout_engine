@@ -23,8 +23,8 @@
 // set. `!` starts a negation only before `.`, `(` or another `!`; anywhere
 // else it's part of a bareword literal (`.name == !x`). Validation against
 // a class (api.cpp) accepts a bool field compared with `==`/`!=` against
-// true/false/1/0 (any case), rewrites the literal to `1`/`0`, and refuses
-// a bare path to anything but a bool field.
+// true/false/1/0 (any case) or the empty literal (unset), rewrites the
+// literal to `1`/`0`, and refuses a bare path to anything but a bool field.
 //
 // A literal's type isn't decided at parse time - it's kept as raw text
 // and compared against whatever PropertyValue::Type the matched field
@@ -32,7 +32,9 @@
 // works without the parser having to guess that `width` is numeric. A
 // length/area field (get_field() tags it PropertyValue::Unit::DBU/DBU2) is
 // compared in microns/square microns, like every TCL value, using the
-// dbu-per-micron scale evaluate_filter() is given.
+// dbu-per-micron scale evaluate_filter() is given. An unset optional field
+// (PropertyValue::Type::NONE) equals only the empty literal (`.load == {}`),
+// so `!=` anything else matches it and `<`/`>` never do.
 // Explicit hops only (`.shapes.layer_name`, never an implicit/magic
 // `.layer_name`): one general N-hop resolver, no per-class special-casing.
 
@@ -575,6 +577,10 @@ namespace le
 
         inline bool compare_property_value(const PropertyValue &actual, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
+            // An unset optional field is empty: equal only to an empty
+            // literal, and never ordered against a value.
+            if (!actual.has_value())
+                return (op == FilterOp::Eq || op == FilterOp::Ne || op == FilterOp::Glob) && compare_string({}, op, literal);
             if (is_physical_unit(actual.unit))
                 return compare_number<double>(to_user_units(actual.double_value, actual.unit, units.user), op, literal);
             if (actual.unit != PropertyValue::Unit::NONE && units.dbu_per_um > 0.0)
@@ -587,6 +593,8 @@ namespace le
                 return compare_number<int64_t>(actual.int_value, op, literal);
             case PropertyValue::Type::DOUBLE:
                 return compare_number<double>(actual.double_value, op, literal);
+            case PropertyValue::Type::NONE:
+                return false;
             }
             return false;
         }

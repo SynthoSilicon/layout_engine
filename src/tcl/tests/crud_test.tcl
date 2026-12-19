@@ -323,7 +323,7 @@ foreach {expr message} {
     {.layer.name} {'.layer.name' is str, not bool: compare it with an operator}
     {!.layer.name} {'.layer.name' is str, not bool: compare it with an operator}
     {.shield_index} {'.shield_index' is int, not bool: compare it with an operator}
-    {.is_special == yes} {'.is_special' is a bool field: compare it with true or false, not 'yes'}
+    {.is_special == yes} {'.is_special' is a bool field: compare it with true, false or {} (unset), not 'yes'}
     {.is_special < 1} {'.is_special' is a bool field: compare it with == or !=}
     {.is_special M1} {expected a comparison operator after '.is_special'}
 } {
