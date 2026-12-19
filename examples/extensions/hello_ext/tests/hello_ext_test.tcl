@@ -272,6 +272,17 @@ expect "a plain list" [get_properties $probe .notes] $note
 expect "a chained path" [get_properties $probe .notes.body] "check the second placement"
 expect "a path through one" [get_properties $probe .net.name] n_mid
 expect "filtered through one" [get_hello_probes -of $probe_lib -filter {.net.name == n_mid}] $probe
+# Past an occurrence reference, a path names what it reaches in the
+# reference's occurrence, not the one it was read from.
+expect "its own full name" [get_properties $probe .net.full_name] u_mid2/n_mid
+expect "references past a list of them, each in its own" [get_properties $probe .pins.instance] {instance:u_mid2/u_leaf instance:u_mid/u_out}
+expect "and past those" [get_properties $probe .pins.net] {net:u_mid2/a net:u_mid/y}
+expect "full names past a list of them" [get_properties $probe .pins.full_name] {u_mid2/u_leaf/a u_mid/u_out/y}
+expect "full names further on" [get_properties $probe .pins.instance.full_name] {u_mid2/u_leaf u_mid/u_out}
+expect "filtered by its full name" [get_hello_probes -of $probe_lib -filter {.net.full_name == u_mid2/n_mid}] $probe
+expect "not in the other occurrence" [get_hello_probes -of $probe_lib -filter {.net.full_name =~ u_mid/*}] {}
+expect "filtered by full names further on" [get_hello_probes -of $probe_lib -filter {.pins.net.full_name == u_mid/y}] $probe
+expect "and negated" [get_hello_probes -of $probe_lib -filter {!.pins.instance.full_name =~ u_mid2/u_out*}] $probe
 expect "-of its net, in that occurrence" [get_hello_probes -of net:u_mid2/n_mid] $probe
 expect "-of the other occurrence" [get_hello_probes -of net:u_mid/n_mid] {}
 expect "-of a listed pin" [get_hello_probes -of pin:u_mid/u_out/y] $probe

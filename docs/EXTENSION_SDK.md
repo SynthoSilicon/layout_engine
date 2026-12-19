@@ -1113,8 +1113,10 @@ netlist object (Instance, Net, Port, Pin and the bus classes) has a
 `-filter {.full_name =~ */ICG*}` compares it in each candidate's own
 occurrence: per result in a path search (`get_instances ** -filter ...`),
 the `-of` token's in a search under one (C++: the occurrence passed in
-`<Type>Query::occurrence`). Stored properties are the shared definition's
-in every occurrence.
+`<Type>Query::occurrence`). `full_name` also ends a path of hops
+(`.pins.instance.full_name`), read in the occurrence each object was
+reached in. Stored properties are the shared definition's in every
+occurrence.
 
 **References that keep their occurrence, and reference lists.** A
 reference field to a netlist class (Instance, Net, Port, Pin, NetBus,
@@ -1139,7 +1141,10 @@ reads each back in the occurrence it was set in (`pin:u_mid2/u_leaf/a`,
 however the current Schematic's paths would name it otherwise). A
 reference whose object, or an Instance of whose occurrence, is deleted
 reads as unset (dropped from a list). Such a field is a `-filter` and
-property path hop (`.pins.name`, `.net.name == n1`) and an `-of` axis:
+property path hop (`.pins.name`, `.net.name == n1`), and what a path
+reaches past one is named in the occurrence it stores (`.pins.instance`
+gives `instance:u_mid2/u_leaf`, `.net.full_name` `u_mid2/n_mid`), and an
+`-of` axis:
 `get_my_ext_probes -of pin:u_mid2/u_leaf/a` finds the probes listing that
 pin in that placement (C++: `<Type>Query::of_<field>` and `occurrence`).
 An occurrence's path starts at the Schematic that was current when its
@@ -1422,7 +1427,9 @@ The first version.
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for
-  each; saved in `.led` files.
+  each; saved in `.led` files. A property path or `-filter` past one
+  names what it reaches in the occurrence it stores, and `full_name` can
+  end a path of hops.
 - Lists of physical quantities (added in 0.3, without a version bump: it
   can't break an extension): `is_list=True` (and `shared_array=True`) on
   `time`, `capacitance` and the other quantity types, in user units in

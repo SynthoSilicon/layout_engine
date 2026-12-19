@@ -178,7 +178,11 @@ namespace
         {
         case le::FilterExpr::Kind::Comparison:
         {
-            const bool full_name = expr.path == std::vector<std::string>{"full_name"} && le::api_detail::has_full_name(root_class);
+            // `full_name` reads a netlist object's name after any hops,
+            // in the occurrence it was reached in.
+            const std::vector<std::string> hops(expr.path.begin(), expr.path.end() - 1);
+            const auto *reached = expr.path.back() == "full_name" ? path_target_table(root_class, hops) : nullptr;
+            const bool full_name = reached && le::api_detail::has_full_name(reached->first);
             const int computed = full_name ? le::api_detail::kFullNameLeaf
                                  : expr.path.size() == 1 ? computed_property_index(root_class, expr.path[0])
                                                          : -1;
@@ -286,26 +290,56 @@ namespace
         return std::nullopt;
     }
 
+    // An object a path's hops reached, and the occurrence it's named in:
+    // the one the last occurrence reference on the way stores, or null for
+    // the lookup's own. Points into Root, valid under the caller's lock.
+    struct PathObject
+    {
+        le::ObjectId id;
+        const le::Occurrence *occurrence = nullptr;
+    };
+
     // Every object `path` (all hops, see is_object_path) reaches from
     // `id`. Unlike a path ending on a field, which reads the first list
     // element the rest of the path resolves from, a list hop here fans out
     // to every element, so `.wires.layer` gives each wire's layer.
     template <typename IdT, typename DataT>
     void collect_path_objects(const le::Root &root, IdT id, const DataT &data, const std::vector<std::string> &path, size_t index,
-                              std::vector<le::ObjectId> &out)
+                              const le::Occurrence *occurrence, std::vector<PathObject> &out)
     {
+        const auto reached = [&](const auto &target_id, const auto &target_data, const le::Occurrence *target_occurrence)
+        {
+            if (index + 1 < path.size())
+                collect_path_objects(root, target_id, target_data, path, index + 1, target_occurrence, out);
+            else if constexpr (std::is_constructible_v<le::ObjectId, std::remove_cvref_t<decltype(target_id)>>)
+                out.push_back({target_id, target_occurrence});
+        };
         match_hop(root, id, data, path[index], [&](const auto &...target) -> bool
                   {
                       if constexpr (sizeof...(target) == 2)
                       {
                           const auto &[target_id, target_data] = std::tie(target...);
-                          if (index + 1 < path.size())
-                              collect_path_objects(root, target_id, target_data, path, index + 1, out);
-                          else if constexpr (std::is_constructible_v<le::ObjectId, std::remove_cvref_t<decltype(target_id)>>)
-                              out.emplace_back(target_id);
+                          reached(target_id, target_data, occurrence);
+                      }
+                      else if constexpr (sizeof...(target) == 3)
+                      {
+                          const auto &[target_id, target_data, target_occurrence] = std::tie(target...);
+                          reached(target_id, target_data, &target_occurrence);
                       }
                       return false; // visit every target
                   });
+    }
+
+    // `format(lk)` with `lk` naming objects in `occurrence`, when there is one.
+    template <typename Format>
+    auto in_occurrence(const le::tokens::Lookup &lk, const le::Occurrence *occurrence, Format &&format)
+    {
+        if (!occurrence)
+            return format(lk);
+        le::Occurrence outer = std::exchange(lk.occurrence, *occurrence);
+        auto result = format(lk);
+        lk.occurrence = std::move(outer);
+        return result;
     }
 
     // An object path's value: the tokens of the objects it reaches, each
@@ -313,13 +347,14 @@ namespace
     template <typename IdT, typename DataT>
     le::PropertyValue object_path_value(const le::tokens::Lookup &lk, IdT id, const DataT &data, const std::vector<std::string> &path)
     {
-        std::vector<le::ObjectId> objects;
-        collect_path_objects(lk.root, id, data, path, 0, objects);
+        std::vector<PathObject> objects;
+        collect_path_objects(lk.root, id, data, path, 0, nullptr, objects);
         std::vector<std::string> tokens;
         std::unordered_set<std::string> seen;
-        for (const le::ObjectId &object : objects)
+        for (const PathObject &object : objects)
         {
-            std::string token = le::tokens::format_token(lk, object);
+            std::string token = in_occurrence(lk, object.occurrence, [&](const le::tokens::Lookup &named)
+                                              { return le::tokens::format_token(named, object.id); });
             if (seen.insert(token).second)
                 tokens.push_back(std::move(token));
         }
@@ -342,10 +377,7 @@ namespace
     {
         if (!exists(ref.id) || !le::hierarchy::occurrence_is_valid(lk.root, ref.occurrence))
             return {};
-        le::Occurrence outer = std::exchange(lk.occurrence, ref.occurrence);
-        std::string token = format(lk, ref.id);
-        lk.occurrence = std::move(outer);
-        return token;
+        return in_occurrence(lk, &ref.occurrence, [&](const le::tokens::Lookup &named) { return format(named, ref.id); });
     }
 
     template <typename T, typename Exists, typename Format>
@@ -1083,13 +1115,14 @@ namespace le::edit
         }
 
         // Leaf `field` of class `target` read off every object of
-        // `objects` (each once, in order): a filterable field as -filter
-        // reads it, anything else (a list, a computed property) as a
-        // one-segment path does. One object gives its value; several a
+        // `objects` (each once per occurrence, in order): a filterable
+        // field as -filter reads it, anything else (a list, a reference, a
+        // computed property) as a one-segment path does, in the occurrence
+        // the object was reached in. One object gives its value; several a
         // Tcl list of them, an unset one as an empty element. An error if
         // `target` has no such field, whether or not there are objects.
         std::expected<std::optional<PropertyValue>, std::string> fanned_out_path(const LeHandle &handle, const tokens::Lookup &lk,
-                                                                                 const std::vector<ObjectId> &objects,
+                                                                                 const std::vector<PathObject> &objects,
                                                                                  const std::pair<const std::string, FilterFieldTable> &target_class,
                                                                                  const std::string &field)
         {
@@ -1097,25 +1130,32 @@ namespace le::edit
             if (!target.leaf_fields.contains(field) && !target.properties.contains(field) && !target.hops.contains(field) &&
                 computed_property_index(klass, field) < 0 && !(field == "full_name" && api_detail::has_full_name(klass)))
                 return std::unexpected(fmt::format("unknown field '{}' on {}", field, klass));
-            std::vector<ObjectId> unique;
-            std::unordered_set<ObjectId> seen;
-            for (const ObjectId &object : objects)
-                if (seen.insert(object).second)
-                    unique.push_back(object);
+            std::vector<PathObject> unique;
+            std::unordered_map<ObjectId, std::vector<const Occurrence *>> seen;
+            for (const PathObject &object : objects)
+            {
+                const Occurrence &named_in = object.occurrence ? *object.occurrence : lk.occurrence;
+                std::vector<const Occurrence *> &occurrences = seen[object.id];
+                if (std::ranges::any_of(occurrences, [&](const Occurrence *other) { return *other == named_in; }))
+                    continue;
+                occurrences.push_back(&named_in);
+                unique.push_back(object);
+            }
             const bool filter_field = target.leaf_fields.contains(field);
             std::vector<std::optional<PropertyValue>> values;
             values.reserve(unique.size());
-            for (const ObjectId &object : unique)
+            for (const PathObject &object : unique)
             {
                 if (filter_field)
                 {
-                    std::optional<PropertyValue> value = object_id_filter_field(handle.root, object, field);
+                    std::optional<PropertyValue> value = object_id_filter_field(handle.root, object.id, field);
                     if (value)
                         value = api_detail::in_user_units(handle, display_path_value(handle.root, std::move(*value)));
                     values.push_back(std::move(value));
                     continue;
                 }
-                std::expected<std::optional<PropertyValue>, std::string> value = single_object_path(handle, lk, object, {field});
+                std::expected<std::optional<PropertyValue>, std::string> value =
+                    in_occurrence(lk, object.occurrence, [&](const tokens::Lookup &named) { return single_object_path(handle, named, object.id, {field}); });
                 if (!value)
                     return std::unexpected(value.error());
                 values.push_back(std::move(*value));
@@ -1142,7 +1182,7 @@ namespace le::edit
             const std::vector<std::string> hops(parsed->begin(), parsed->end() - 1);
             if (const auto *target = path_target_table(klass, hops); target && !is_object_path(klass, *parsed))
             {
-                std::optional<std::vector<ObjectId>> objects = object_id_path_objects(handle.root, id, hops);
+                std::optional<std::vector<PathObject>> objects = object_id_path_objects(handle.root, id, hops);
                 if (!objects)
                     return std::nullopt;
                 return fanned_out_path(handle, lk, *objects, *target, parsed->back());

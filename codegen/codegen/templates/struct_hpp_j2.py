@@ -186,6 +186,11 @@ namespace {{schema.namespace}}
             costs nothing to hand it onward, and it's what lets a caller
             continue resolving a further hop past this one (which needs an
             id, not just data, if that further hop is itself a child hop).
+          - a target reached through an occurrence reference
+            (`occurrence=True`): `matcher(target_id, target_data,
+            occurrence)` (three args), the occurrence the reference stores,
+            in which the target and whatever the path reaches past it are
+            named.
           - a target that's just an embedded value (a non-pooled klass, or
             a scalar/list field that isn't a reference to a pooled klass):
             `matcher(target)` (one arg) - no id concept applies.
@@ -226,9 +231,13 @@ namespace {{schema.namespace}}
             return target != nullptr && matcher(child_id, *target);
         {%- elif field.is_list and field._type_klass.has_pool %}
             for (const auto& item : d.{{field.name}}) {
-                const auto target_id = item{{ ".id" if field.occurrence else "" }};
-                const auto* target = root.get_{{field._type_klass.to_snake_case()}}(target_id);
-                if (target != nullptr && matcher(target_id, *target)) return true;
+            {%- if field.occurrence %}
+                const auto* target = root.get_{{field._type_klass.to_snake_case()}}(item.id);
+                if (target != nullptr && matcher(item.id, *target, item.occurrence)) return true;
+            {%- else %}
+                const auto* target = root.get_{{field._type_klass.to_snake_case()}}(item);
+                if (target != nullptr && matcher(item, *target)) return true;
+            {%- endif %}
             }
             return false;
         {%- elif field.is_list %}
@@ -236,9 +245,12 @@ namespace {{schema.namespace}}
                 if (matcher(item)) return true;
             }
             return false;
+        {%- elif field._type_klass.has_pool and field.occurrence %}
+            const auto* target = root.get_{{field._type_klass.to_snake_case()}}(d.{{field.name}}.id);
+            return target != nullptr && matcher(d.{{field.name}}.id, *target, d.{{field.name}}.occurrence);
         {%- elif field._type_klass.has_pool %}
-            const auto* target = root.get_{{field._type_klass.to_snake_case()}}(d.{{field.name}}{{ ".id" if field.occurrence else "" }});
-            return target != nullptr && matcher(d.{{field.name}}{{ ".id" if field.occurrence else "" }}, *target);
+            const auto* target = root.get_{{field._type_klass.to_snake_case()}}(d.{{field.name}});
+            return target != nullptr && matcher(d.{{field.name}}, *target);
         {%- elif field.is_optional %}
             return d.{{field.name}}.has_value() && matcher(*d.{{field.name}});
         {%- else %}

@@ -37,6 +37,7 @@
 // `.layer_name`): one general N-hop resolver, no per-class special-casing.
 
 #include "generated/database/property.hpp"
+#include "occurrence.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -46,6 +47,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -597,7 +599,22 @@ namespace le
             {
                 return std::nullopt;
             }
+
+            template <typename IdT>
+            std::optional<PropertyValue> operator()(int, IdT, const Occurrence *) const
+            {
+                return std::nullopt;
+            }
         };
+
+        // The overloads for a target reached through an occurrence
+        // reference, declared ahead so the recursive calls below find them.
+        template <typename RootT, typename IdT, typename DataT>
+        bool walk(const RootT &root, IdT id, const DataT &data, const Occurrence &, const std::vector<std::string> &path, size_t index, FilterOp op,
+                  const std::string &literal, const FilterUnits &units);
+        template <typename RootT, typename IdT, typename DataT>
+        std::optional<PropertyValue> resolve_path(const RootT &root, IdT id, const DataT &data, const Occurrence &, const std::vector<std::string> &path,
+                                                  size_t index);
 
         // Leaf evaluation - shared by both walk() overloads below.
         template <typename DataT>
@@ -632,6 +649,43 @@ namespace le
                               { return walk(root, target..., path, index + 1, op, literal, units); });
         }
 
+        // A pooled object reached through an occurrence reference: a stored
+        // field reads the same in every occurrence.
+        template <typename RootT, typename IdT, typename DataT>
+        bool walk(const RootT &root, IdT id, const DataT &data, const Occurrence &, const std::vector<std::string> &path, size_t index, FilterOp op,
+                  const std::string &literal, const FilterUnits &units)
+        {
+            return walk(root, id, data, path, index, op, literal, units);
+        }
+
+        // Walks the hops of `path` from `index` (every segment but the
+        // last) and calls `leaf(id, occurrence)` on each pooled object they
+        // reach, until it returns true. `occurrence` is the one the last
+        // occurrence reference passed stores, in which that object is
+        // named; null if the path passed none.
+        template <typename RootT, typename IdT, typename DataT, typename LeafFn>
+        bool walk_to_objects(const RootT &root, IdT id, const DataT &data, const std::vector<std::string> &path, size_t index,
+                             const Occurrence *occurrence, LeafFn &&leaf)
+        {
+            if (index + 1 == path.size())
+                return leaf(id, occurrence);
+            return match_hop(root, id, data, path[index], [&](const auto &...target) -> bool
+                             {
+                                 if constexpr (sizeof...(target) == 2)
+                                 {
+                                     const auto &[target_id, target_data] = std::tie(target...);
+                                     return walk_to_objects(root, target_id, target_data, path, index + 1, occurrence, leaf);
+                                 }
+                                 else if constexpr (sizeof...(target) == 3)
+                                 {
+                                     const auto &[target_id, target_data, target_occurrence] = std::tie(target...);
+                                     return walk_to_objects(root, target_id, target_data, path, index + 1, &target_occurrence, leaf);
+                                 }
+                                 else
+                                     return false; // a value, not an object
+                             });
+        }
+
         // Chained get_properties paths (e.g. `.terminal.name`) - same
         // two-overload hop-dispatch shape as
         // walk()/walk_leaf() above, but *resolving* a value instead of
@@ -662,6 +716,15 @@ namespace le
             match_hop(root, id, data, path[index], [&](auto &&...target) -> bool
                       { result = resolve_path(root, target..., path, index + 1); return result.has_value(); });
             return result;
+        }
+
+        // Through an occurrence reference: a stored field reads the same in
+        // every occurrence.
+        template <typename RootT, typename IdT, typename DataT>
+        std::optional<PropertyValue> resolve_path(const RootT &root, IdT id, const DataT &data, const Occurrence &, const std::vector<std::string> &path,
+                                                  size_t index)
+        {
+            return resolve_path(root, id, data, path, index);
         }
     }
 
@@ -724,7 +787,9 @@ namespace le
     ///
     /// `computed(index, id)` gives a computed property's value (an
     /// std::optional<PropertyValue>) for a comparison whose `computed` is
-    /// set; the default has none.
+    /// set; the default has none. After hops (only `full_name`), it's
+    /// `computed(index, id, occurrence)` for each object reached, with the
+    /// occurrence the last occurrence reference on the way stores, or null.
     template <typename RootT, typename IdT, typename DataT, typename ComputedFn = filter_detail::NoComputed>
     bool evaluate_filter(const FilterExpr &expr, const RootT &root, IdT id, const DataT &data, const FilterUnits &units = {},
                          const ComputedFn &computed = {})
@@ -744,6 +809,11 @@ namespace le
         case FilterExpr::Kind::Not:
             return !expr.children.empty() && !evaluate_filter(expr.children.front(), root, id, data, units, computed);
         case FilterExpr::Kind::Comparison:
+            if (expr.computed >= 0 && expr.path.size() > 1)
+                return filter_detail::walk_to_objects(root, id, data, expr.path, 0, nullptr, [&](auto target_id, const Occurrence *occurrence)
+                                                      {
+                                                          const std::optional<PropertyValue> value = computed(expr.computed, target_id, occurrence);
+                                                          return value && filter_detail::compare_property_value(*value, expr.op, expr.literal, units); });
             if (expr.computed >= 0)
             {
                 const std::optional<PropertyValue> value = computed(expr.computed, id);
