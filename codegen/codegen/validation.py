@@ -136,7 +136,11 @@ class FieldExampleMatchesTypeRule(BaseRule):
 
 class FieldDefaultMatchesTypeRule(BaseRule):
     """
-    Rule that checks if the default value matches the field type
+    Rule that checks a default is a value of its field's type, on a field
+    that can have one: a single str, bool, number, physical quantity (in
+    SI) or enum value (by name). A dbu field can't, since its default would
+    have to be in database units and every caller gives microns; nor can a
+    list, an embedded struct or a reference.
 
     Attributes:
         name: The name of the rule
@@ -145,21 +149,26 @@ class FieldDefaultMatchesTypeRule(BaseRule):
 
     def validate(self, schema) -> List[RuleError]:
         errors = []
+        enums = {k.name: k for k in schema.classes if k.is_enum}
+        others = {k.name for k in schema.classes if not k.is_enum}
         for klass in schema.classes:
             for field in klass.fields:
                 if field.default is None:
                     continue
-                has_error = False
-                if field.type in TYPEMAP:
-                    if not isinstance(field.default, TYPEMAP[field.type][1]):
-                        has_error = True
-
-                if has_error:
-                    errors.append(
-                        RuleError(
-                            f"Field {field.name} in klass {klass.name} has a default value {field.default} that does not match the type {field.type}"
-                        )
-                    )
+                where = f"Field {field.name} in klass {klass.name}"
+                if field.is_list or field.type in others:
+                    errors.append(RuleError(f"{where}: only a single str, bool, number or enum field can have a default"))
+                elif field.type in DBU_TYPES:
+                    errors.append(RuleError(f"{where}: a {field.type} field can't have a default (it would be in database units); make it is_optional instead"))
+                elif field.type in enums:
+                    names = [v.name for v in enums[field.type].fields]
+                    if field.default not in names:
+                        errors.append(RuleError(f"{where} has a default {field.default!r} that isn't a {field.type} value ({', '.join(names)})"))
+                elif field.type in TYPEMAP:
+                    expected = TYPEMAP[field.type][1]
+                    value_ok = isinstance(field.default, expected) and (expected is bool or not isinstance(field.default, bool))
+                    if not value_ok:
+                        errors.append(RuleError(f"{where} has a default value {field.default!r} that does not match the type {field.type}"))
         return errors
 
 

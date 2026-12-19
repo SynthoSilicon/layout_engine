@@ -388,3 +388,79 @@ def extend(schema):
             ],
         )
     )
+    # Session-only (persistent=False: no VERSION bump). Defaults: a field
+    # with `default` takes it when its create flag is left out, and the
+    # flag is optional. An is_optional field without one is left unset.
+    schema.classes.append(
+        Klass(
+            name="HelloCorner",
+            description="An analysis corner, from the hello_ext example extension",
+            persistent=False,
+            fields=[
+                Field(
+                    name="name",
+                    description="The corner's name",
+                    type="str",
+                    example="c1",
+                    index=True,
+                ),
+                Field(
+                    name="enabled",
+                    description="Whether the corner is analysed",
+                    type="bool",
+                    example=False,
+                    default=True,
+                ),
+                Field(
+                    name="temperature",
+                    description="The temperature, in degrees Celsius",
+                    type="double",
+                    example=125.0,
+                    default=25.0,
+                ),
+                Field(
+                    name="supply",
+                    description="The supply voltage",
+                    type="voltage",
+                    example=1.1,
+                    default=0.9,
+                ),
+                Field(
+                    name="paths",
+                    description="How many paths to report",
+                    type="int",
+                    example=5,
+                    default=10,
+                ),
+                Field(
+                    name="process",
+                    description="The process corner",
+                    type="str",
+                    example="slow",
+                    default="typical",
+                ),
+                Field(
+                    name="direction",
+                    description="The signal direction it checks",
+                    type="SignalDirection",
+                    example="INOUT",
+                    default="OUTPUT",
+                ),
+                Field(
+                    name="derate",
+                    description="The timing derate",
+                    type="double",
+                    example=1.05,
+                    default=1.0,
+                    is_optional=True,
+                ),
+                Field(
+                    name="signoff",
+                    description="Whether the corner is a signoff corner",
+                    type="bool",
+                    example=True,
+                    is_optional=True,
+                ),
+            ],
+        )
+    )

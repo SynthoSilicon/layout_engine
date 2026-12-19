@@ -76,7 +76,7 @@ namespace {{schema.namespace}}
         {{klass.owner_type_name()}} owner;
     {%- endif %}
     {%- for field in klass.get_struct_fields() %}
-        {{field.get_cpp_type()}} {{field.name}};
+        {{field.get_cpp_type()}} {{field.name}}{% if field.has_default() %} = {{field.default_cpp()}}{% endif %};
     {%- endfor %}
     {%- for field in klass.get_owner_fields() %}
 

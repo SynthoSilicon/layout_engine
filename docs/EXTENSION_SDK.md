@@ -622,6 +622,13 @@ def extend(schema):
   `default`, else 0, `""`, `False` or the enum's first value). The build
   fails on a missing one, and generates tests from them (see
   [Testing](#testing)).
+- **Defaults:** `default=` on a single `str`, `bool`, number, physical
+  quantity (in SI) or enum (by value name) field is what it holds when
+  left out: the `<Type>Data` member's initializer, and the value
+  `create_<type>` gives an omitted flag, which makes the flag optional.
+  A `dbu` field can't have one (it would be in database units); make it
+  `is_optional=True` instead. An `is_optional=True` field without a
+  default is left unset when its flag is omitted, a `bool` included.
 - **Names:** `index=True` on a `str` field makes it unique across the
   database and the class's Tcl id (`my_ext_tag:NAME`). With
   `unique_per_parent=True` too, it's unique within the one parent:
@@ -1482,3 +1489,9 @@ The first version.
   as a Tcl list, and a list field after hops too (`.hello_tables.values`);
   doubles show the shortest text that reads back exactly
   (`format_property_text`) instead of six decimals.
+- Field defaults (changed in 0.3, without a version bump): a field's
+  `default` initializes its `<Type>Data` member and is what
+  `create_<type>` gives an omitted flag, which is now optional (it used
+  to be required for a number, or 0, `""` or false otherwise). An omitted
+  `is_optional` bool is created unset instead of false. A `dbu` field
+  can't have a default.

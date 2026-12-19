@@ -168,7 +168,10 @@ runs on, so `set_max_concurrency` caps your loops too.
 `[contents]`) defines `VERSION = "0.1.0"` and `extend(schema)`, appending
 `codegen.schema.Klass`es with `Field`s. Every field `create_<type>` takes
 needs an `example` that differs from its default (the build fails
-without). `index=True` on a `str` field makes it a name, unique in the
+without). `default=` (a str, bool, number, physical quantity in SI or enum
+value name; not on a `dbu` field) is what an omitted `create_<type>` flag
+gives, and makes the flag optional; an `is_optional=True` field without
+one is left unset, so read it with `value_or`. `index=True` on a `str` field makes it a name, unique in the
 database and the object's Tcl id; with `unique_per_parent=True` too, it's
 unique among its parent's children instead, and the id is `xyz_item:NAME`
 in the current Layout/Abstract/Schematic, else `xyz_item:PARENT/NAME`
