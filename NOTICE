@@ -1,0 +1,13 @@
+Layout Engine
+Copyright 2026 Syntho Silicon LTD
+
+This product is licensed under the Apache License, Version 2.0 (see
+LICENSE).
+
+It includes the Si2 LEF/DEF parser (src/lefdef/),
+Copyright 2012 - 2017, Cadence Design Systems, licensed under the Apache
+License, Version 2.0.
+
+The fonts are DejaVu Sans Mono (Bitstream Vera Fonts license) and
+Quicksand (SIL Open Font License 1.1). Their license files are kept with
+them: in assets/fonts/ in the source, and fonts/ in a release bundle.

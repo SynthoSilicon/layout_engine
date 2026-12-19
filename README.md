@@ -71,3 +71,10 @@ le_shell > show_gui
 - [tools/le/README.md](tools/le/README.md): the `le` package manager.
 - [docs/RELEASING.md](docs/RELEASING.md): making and verifying signed
   releases.
+
+## License
+
+Layout Engine is licensed under the [Apache License 2.0](LICENSE),
+copyright Syntho Silicon LTD; see [NOTICE](NOTICE). The vendored LEF/DEF
+parser in `src/lefdef/` is Apache 2.0 too, copyright Cadence Design
+Systems.

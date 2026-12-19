@@ -1081,10 +1081,9 @@ if(SWIG_FOUND AND TCL_FOUND)
     target_include_directories(le_shell PRIVATE ${nlohmann_json_header_SOURCE_DIR})
     add_dependencies(le_shell le_tcl)
 
-    # GNU readline (GPL - this project carries no LICENSE file/
-    # redistribution requirement of its own, so that's not a blocker
-    # here). REQUIRED, same as e.g. Boost above - a missing readline is a
-    # configure-time error, not a silent feature downgrade.
+    # GNU readline is GPLv3, so a distributed le_shell that links it is
+    # GPLv3 as a whole. REQUIRED, same as e.g. Boost above - a missing
+    # readline is a configure-time error, not a silent feature downgrade.
     set(READLINE_ROOT "" CACHE PATH
         "Path to a readline install for le_shell's own interactive editing/history/Tab-completion, if not on the default search path")
     find_path(READLINE_INCLUDE_DIR readline/readline.h HINTS ${READLINE_ROOT}/include)
@@ -1135,6 +1134,7 @@ if(SWIG_FOUND AND TCL_FOUND)
         ${LE_GENERATED_DIR}/tcl/le_tcl_procs_generated.tcl
         DESTINATION . COMPONENT bundle)
     install(DIRECTORY ${LE_FONT_DIR}/ DESTINATION fonts COMPONENT bundle)
+    install(FILES LICENSE NOTICE DESTINATION . COMPONENT bundle)
     # The AI-agent guide for extensions, which `le install` keeps current in
     # a project's path extensions when it uses this bundle.
     install(FILES examples/templates/AGENTS.md.in examples/templates/CLAUDE.md.in DESTINATION templates COMPONENT bundle)

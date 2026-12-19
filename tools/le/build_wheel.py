@@ -43,7 +43,10 @@ def contents(root: Path, version: str) -> List[Tuple[str, bytes]]:
         f"Name: {DISTRIBUTION}\n"
         f"Version: {version}\n"
         "Summary: le, the Layout Engine package manager\n"
+        "License: Apache-2.0\n"
         "Requires-Python: >=3.11\n").encode()))
+    entries.append((f"{info}/LICENSE", (root / "LICENSE").read_bytes()))
+    entries.append((f"{info}/NOTICE", (root / "NOTICE").read_bytes()))
     entries.append((f"{info}/WHEEL", (
         "Wheel-Version: 1.0\n"
         "Generator: layout_engine build_wheel.py\n"
