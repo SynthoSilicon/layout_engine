@@ -137,6 +137,13 @@ needs a glibc at least as new as the one the bundle was built against (2.28
 with the toolchain above), and, for the GUI, its own GL driver (Mesa, or a
 GPU vendor's). To build extensions in, see `docs/EXTENSION_SDK.md`.
 
+`licenses/` holds the license of every third-party component in the
+bundle: each fetched dependency's from its source, and each library in
+`runtime/` (and any dependency found on the system) from the rpm or dpkg
+package that installed it. A library no package owns (a conda toolchain's,
+say) is reported with a warning; `-DLE_BUNDLE_LICENSES_REQUIRED=ON`, which
+the release build sets, makes that an error.
+
 ## After a source change
 
 Rebuild and test with step 2's `cmake --build`/`ctest` lines; CMake

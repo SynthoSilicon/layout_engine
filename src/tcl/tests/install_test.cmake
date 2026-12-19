@@ -1,4 +1,6 @@
-# Installs BUILD_DIR into WORK_DIR, checks the bundle has every file it needs,
+# Installs BUILD_DIR into WORK_DIR, checks the bundle has every file it needs
+# (third-party licenses included: those of the shared libraries in runtime/
+# come from the host's packages, so only a release build requires them),
 # then runs the installed le_shell with no -module/-procs flags or
 # LE_TCL_MODULE/LE_TCL_PROCS_PATH: it must load the bundle's own le_tcl.so
 # and generated procs even though this build tree is still on disk. Then the
@@ -17,7 +19,10 @@ if(NOT result EQUAL 0)
 endif()
 
 foreach(file le_shell le_shell.bin le_tcl.so le_tcl_procs.tcl le_tcl_procs_generated.tcl extensions.json
-        fonts/DejaVuSansMono.ttf fonts/Quicksand-Medium.ttf)
+        fonts/DejaVuSansMono.ttf fonts/Quicksand-Medium.ttf
+        LICENSE NOTICE licenses/lefdef/LICENSE.TXT licenses/slang/LICENSE licenses/slang/LICENSES/MIT.txt
+        licenses/blend2d/LICENSE.md licenses/imgui/LICENSE.txt licenses/zstd/LICENSE
+        licenses/nlohmann_json/LICENSE.MIT licenses/portable_file_dialogs/LICENSE)
     if(NOT EXISTS "${WORK_DIR}/${file}")
         message(FATAL_ERROR "the bundle is missing ${file}")
     endif()
