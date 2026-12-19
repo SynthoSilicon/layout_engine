@@ -205,11 +205,13 @@ jobs:
           path: ${{ runner.temp }}/ccache
           key: ccache-le-integration-${{ github.run_id }}
           restore-keys: ccache-le-integration-
+      # ccache's statistics for this run alone (zeroed first), to show how
+      # much of the build came from the cache.
       - name: le end-to-end test
         run: >-
           scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
           docker compose run --rm ci
-          python3 tools/le/tests/integration_test.py /workspace
+          bash -c 'ccache -z && python3 tools/le/tests/integration_test.py /workspace; status=$?; ccache -s; exit $status'
       - if: always()
         uses: actions/cache/save@v4
         with:
