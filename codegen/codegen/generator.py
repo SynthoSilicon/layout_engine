@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import List, Optional
 import shutil
 import jinja2
+
+from codegen.split import split_by_size
 from codegen.templates import (
     root_hpp_j2,
     struct_hpp_j2,
@@ -70,19 +72,6 @@ HEADER_ONLY_CLASSES = [
 # every class would need, few enough that root.hpp, which each includes,
 # isn't compiled many more times over.
 DEFAULT_SPLIT = 8
-
-
-def split_by_size(items: list, sizes: List[int], parts: int) -> List[list]:
-    """`items` in `parts` groups of about equal total size (each item's
-    from `sizes`), largest first into the smallest group; each group keeps
-    `items`' order, so the output is deterministic."""
-    groups: List[List[int]] = [[] for _ in range(parts)]
-    totals = [0] * parts
-    for i in sorted(range(len(items)), key=lambda i: (-sizes[i], i)):
-        smallest = min(range(parts), key=lambda g: (totals[g], g))
-        groups[smallest].append(i)
-        totals[smallest] += sizes[i]
-    return [[items[i] for i in sorted(group)] for group in groups]
 
 
 def write_root(schema: Schema, output_dir: str, split: int) -> None:

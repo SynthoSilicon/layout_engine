@@ -553,7 +553,7 @@ include(cmake/le_extension_manifests.cmake)
 # history and migrations, beside its schema file.
 set(LE_CODEGEN_EXTENSION_ARGS "")
 set(LE_EXTENSION_SCHEMA_FILES "")
-set(LE_GENERATED_TESTS ${PROJECT_BINARY_DIR}/generated/api/edit_ops_generated_test.cpp)
+set(LE_GENERATED_TESTS "")
 foreach(name IN LISTS LE_EXTENSIONS)
     if(LE_EXTENSION_${name}_SCHEMA)
         list(APPEND LE_CODEGEN_EXTENSION_ARGS --extension ${LE_EXTENSION_${name}_DIR})
@@ -574,6 +574,18 @@ math(EXPR le_root_last "${LE_ROOT_SPLIT} - 1")
 foreach(n RANGE ${le_root_last})
     list(APPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root_${n}.cpp)
 endforeach()
+# The classes' le::edit ops and searches likewise, in LE_API_SPLIT
+# edit_ops_<n>.cpp and search_<n>.cpp, and core classes' generated tests
+# (backend_tests) in as many edit_ops_generated_test_<n>.cpp.
+set(LE_API_SPLIT 4)
+set(LE_API_SOURCES "")
+set(LE_EDIT_OPS_TEST_SOURCES "")
+math(EXPR le_api_last "${LE_API_SPLIT} - 1")
+foreach(n RANGE ${le_api_last})
+    list(APPEND LE_API_SOURCES ${LE_GENERATED_DIR}/api/edit_ops_${n}.cpp ${LE_GENERATED_DIR}/api/search_${n}.cpp)
+    list(APPEND LE_EDIT_OPS_TEST_SOURCES ${LE_GENERATED_DIR}/api/edit_ops_generated_test_${n}.cpp)
+endforeach()
+list(APPEND LE_GENERATED_TESTS ${LE_EDIT_OPS_TEST_SOURCES})
 set(LE_SCHEMA ${CMAKE_CURRENT_SOURCE_DIR}/src/database/schema.py)
 file(GLOB_RECURSE LE_CODEGEN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/codegen/codegen/*.py)
 file(GLOB LE_SCHEMA_HISTORY CONFIGURE_DEPENDS
@@ -585,10 +597,10 @@ set(LE_CODEGEN ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/co
 add_custom_command(
     OUTPUT ${LE_GENERATED_DIR}/codegen.stamp
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/database --target database --split ${LE_ROOT_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
-    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl ${LE_CODEGEN_EXTENSION_ARGS}
+    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl --split ${LE_API_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/pipelines --target render ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${CMAKE_COMMAND} -E touch ${LE_GENERATED_DIR}/codegen.stamp
-    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES}
+    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_API_SOURCES}
     DEPENDS ${LE_SCHEMA} ${LE_CODEGEN_SOURCES} ${LE_SCHEMA_HISTORY} ${LE_EXTENSION_SCHEMA_FILES}
     COMMENT "Generating database, C API, Tcl and render code from schema.py"
     VERBATIM
@@ -739,7 +751,7 @@ target_link_libraries(io
 # (le_handle.hpp) stays out of both public headers. ---
 add_library(api STATIC src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
     src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/extension.cpp src/api/views.cpp
-    src/api/object_tokens.cpp)
+    src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
 # need the build tree's root on their include path (and the codegen step)
 # too; views.hpp's types are the database's and geometry's.
@@ -1421,7 +1433,7 @@ add_executable(backend_tests
     src/api/tests/wire_edit_test.cpp
     src/api/tests/mutation_cascade_test.cpp
     src/api/tests/edit_ops_test.cpp
-    ${LE_GENERATED_DIR}/api/edit_ops_generated_test.cpp
+    ${LE_EDIT_OPS_TEST_SOURCES}
     src/api/tests/placement_move_test.cpp
     src/core/tests/flightlines_test.cpp
     src/api/tests/shape_resize_test.cpp

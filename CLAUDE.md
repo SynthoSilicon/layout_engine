@@ -188,7 +188,7 @@ fails on a temp path that isn't unique to its process.
   shared per Design). Path searches from the current Schematic return
   one token per occurrence (`hierarchy::resolve_*_occurrences`). Edits go through
   `le::edit` (`edit_ops.hpp`/`edit_ops.cpp`): the generated
-  create/update/delete per class (`generated/api/edit_ops_*.inc`, with
+  create/update/delete per class (`generated/api/edit_ops_<n>.cpp`, `LE_API_SPLIT` files, with
   `<Type>Changes` in `edit_types.hpp`) and the shape ops, in native types
   with `std::expected` errors, validating, bumping the mutation version
   and recording undo; the caller holds the exclusive lock. Selection
@@ -500,7 +500,7 @@ by the build, generating `<build>/generated/api/` and
 readable `Klass` gets a property table, friendly-id resolution, `is_child`
 enumeration, `get_<type>`, and `create_<type>`/`update_<type>`/
 `delete_<type>`. `get_<type>` is C++ first (`le::edit::get_<plural>` and
-`ReadView::get_<plural>` over a `<Type>Query`, `search_defs.inc`, under
+`ReadView::get_<plural>` over a `<Type>Query`, `search_<n>.cpp`, under
 the shared lock). `le::ObjectId` (`edit_types.hpp`) is a variant of every
 readable class's id, in schema order (`object_dispatch.inc`'s
 `kObjectKinds` names each).
@@ -543,7 +543,7 @@ readable class's id, in schema order (`object_dispatch.inc`'s
   dict of an embedded struct's fields, or one list element), differing
   from the value it has when left out; codegen fails without one
   (`codegen/codegen/edit_op_tests.py`). From them it generates
-  `GeneratedEditOps` tests (`generated/api/edit_ops_generated_test.cpp`
+  `GeneratedEditOps` tests (`generated/api/edit_ops_generated_test_<n>.cpp`
   in `backend_tests`; an extension's in `<name>_generated_tests`): per
   class create/delete/undo/redo, and per field update/undo/redo.
 
