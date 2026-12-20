@@ -86,7 +86,7 @@ class TestSessionManaged(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             self.assertEqual(tcl_generator.generate(schema, out, logging.getLogger("test")), 0)
             procs = (Path(out) / "tcl" / "le_tcl_procs_generated.tcl").read_text()
-            defs = (Path(out) / "api" / "edit_ops_defs.inc").read_text()
+            defs = "".join(p.read_text() for p in sorted((Path(out) / "api").glob("edit_ops_[0-9]*.cpp")))
         self.assertIn("proc create_run ", procs)
         self.assertNotIn("proc update_run ", procs)
         self.assertIn("proc delete_run ", procs)

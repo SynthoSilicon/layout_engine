@@ -87,6 +87,9 @@ def update_root_body(klass) -> str:
             add(f"    existing->{f.name} = std::move(*{f.name});")
             add(f"    index_.{snake}_by_{f.name}[existing->{f.name}] = id;")
             add("}")
+        elif f.update_clearable():
+            add(f"if (clear_{f.name}) existing->{f.name}.reset();")
+            add(f"else if ({f.name}) existing->{f.name} = std::move(*{f.name});")
         else:
             add(f"if ({f.name}) existing->{f.name} = std::move(*{f.name});")
 

@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import List, Optional
 import shutil
 import jinja2
+
+from codegen.split import split_by_size
 from codegen.templates import (
     root_hpp_j2,
     struct_hpp_j2,
@@ -62,9 +64,31 @@ HEADER_ONLY_CLASSES = [
     "pool",
     "property",
     "index",
-    "root",
     "native_tables",
 ]
+
+# How many root_<n>.cpp files Root's per-class members are spread across
+# (--split): enough that each compiles in a fraction of what one file of
+# every class would need, few enough that root.hpp, which each includes,
+# isn't compiled many more times over.
+DEFAULT_SPLIT = 8
+
+
+def write_root(schema: Schema, output_dir: str, split: int) -> None:
+    """root.hpp, root.cpp and root_0.cpp ... root_<split - 1>.cpp
+    (root_hpp_j2.py), each class's members in the file the split gives it.
+    Every file is written, an empty one if it gets no class, so the build
+    can list them."""
+    with open(f"{output_dir}/root.hpp", "w") as f:
+        f.write(jinja2.Template(root_hpp_j2.TEMPLATE).render(schema=schema, emit=emitters))
+    with open(f"{output_dir}/root.cpp", "w") as f:
+        f.write(jinja2.Template(root_hpp_j2.SOURCE_COMMON_TEMPLATE).render(schema=schema, emit=emitters))
+    classes_template = jinja2.Template(root_hpp_j2.SOURCE_CLASSES_TEMPLATE)
+    classes = schema.get_pool_classes()
+    sizes = [len(classes_template.render(schema=schema, emit=emitters, classes=[klass])) for klass in classes]
+    for n, group in enumerate(split_by_size(classes, sizes, split)):
+        with open(f"{output_dir}/root_{n}.cpp", "w") as f:
+            f.write(classes_template.render(schema=schema, emit=emitters, classes=group))
 
 
 def make_migration(
@@ -161,6 +185,7 @@ def generate(
     update_snapshot: bool = False,
     migrations_dir: Optional[str] = None,
     extensions: Optional[List[extension_schema.ExtensionSchema]] = None,
+    split: int = DEFAULT_SPLIT,
 ) -> int:
     """
     Generate C++ code based on the schema.
@@ -262,7 +287,6 @@ def generate(
         "ids.hpp": jinja2.Template(ids_hpp_j2.TEMPLATE),
         "pool.hpp": jinja2.Template(pool_hpp_j2.TEMPLATE),
         "property.hpp": jinja2.Template(property_hpp_j2.TEMPLATE),
-        "root.hpp": jinja2.Template(root_hpp_j2.TEMPLATE),
         "native_tables.hpp": jinja2.Template(native_tables_hpp_j2.TEMPLATE),
         "compact_vector.hpp": jinja2.Template(compact_vector_hpp_j2.TEMPLATE),
         "shared_array.hpp": jinja2.Template(shared_array_hpp_j2.TEMPLATE),
@@ -282,6 +306,7 @@ def generate(
         header_file = f"{output_dir}/{klass}.hpp"
         with open(header_file, "w") as f:
             f.write(supplementary_templates[f"{klass}.hpp"].render(schema=schema, emit=emitters))
+    write_root(schema, output_dir, split)
 
     descriptor_json = schema_descriptor.descriptor_json(descriptor)
     delimiter = "LEDESC"

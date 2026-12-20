@@ -14,7 +14,8 @@ from codegen.tcl_scope import (
 
 def _schema():
     """Lib -> Cell (list) -> View (scalar, current access) -> Pin (list) and
-    Group (list) -> Pin (list): a Pin is reached from View by two paths."""
+    Group (list) -> Pin (list): a Pin is reached from View by two paths.
+    Mode (root-level, current access) -> Clock (list)."""
     schema = Schema(
         name="t",
         description="",
@@ -60,6 +61,17 @@ def _schema():
                     Field(name="group", description="x", type="Group", parent="pins"),
                 ],
             ),
+            Klass(
+                name="Mode",
+                description="Mode",
+                has_current_access=True,
+                fields=[Field(name="clocks", description="x", type="Clock", is_list=True, is_child=True)],
+            ),
+            Klass(
+                name="Clock",
+                description="Clock",
+                fields=[Field(name="mode", description="x", type="Mode", parent="clocks")],
+            ),
         ],
     )
     schema.link()
@@ -82,6 +94,17 @@ class TestTclScope(unittest.TestCase):
         case = self.scope("View").default_case
         self.assertIsInstance(case, SelfScope)
         self.assertIn("handle->current_view_id", render_default_scope_cpp(self.scope("View")))
+
+    def test_a_root_level_current_access_class_lists_every_one(self):
+        scope = self.scope("Mode")
+        self.assertIsInstance(scope.default_case, RootScope)
+        self.assertEqual(render_default_scope_cpp(scope), "candidates = handle->root.get_mode_ids();")
+
+    def test_a_root_level_current_access_class_still_scopes_its_children(self):
+        scope = self.scope("Clock")
+        self.assertIsInstance(scope.default_case, DescendantScope)
+        self.assertEqual(scope.default_case.anchor.name, "Mode")
+        self.assertIn("handle->root.get_mode_clocks(handle->current_mode_id)", render_default_scope_cpp(scope))
 
     def test_descendant_unions_every_path_down_from_the_anchor(self):
         scope = self.scope("Pin")

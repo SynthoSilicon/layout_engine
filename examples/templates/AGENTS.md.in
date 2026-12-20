@@ -128,6 +128,11 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   alone: `{.flag}` means `== true`, `{!.flag}` the opposite. Through a
   list, `.pins.flag` holds if any pin's does, so `!.pins.flag` means no
   pin's does. `get_properties` prints them as `1`/`0`.
+- **Unset optional fields** read as `{}` in `get_properties`, not 0,
+  and in `-filter` equal only `{}` (`.load == {}`; `!=` a value matches
+  them, `<`/`>` never do). In C++ their `PropertyValue` is
+  `Type::NONE` (`has_value()` is false). `update_<type> -<field> {}`
+  unsets one (C++: `<Type>Changes{.clear_<field> = true}`).
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.
@@ -177,7 +182,9 @@ unique among its parent's children instead, and the id is `xyz_item:NAME`
 in the current Layout/Abstract/Schematic, else `xyz_item:PARENT/NAME`
 under any named parent (nesting: `xyz_item:LIB/GROUP/NAME`).
 `has_current_access=True` on a class gives it `current_<type>` and lets
-its children's `xyz_item:NAME` resolve within the current one. Each class gets `<Type>Id`/`<Type>Data`/
+its children's `xyz_item:NAME` resolve within the current one (and their
+`get_<type>s` default to its children); on a root-level class (no parent)
+its own `get_<type>s` still lists every object. Each class gets `<Type>Id`/`<Type>Data`/
 `<Type>Changes`, parent/child navigation, delete cascades, undo, `.led`
 storage, the Properties panel, generated Tcl `get_`/`create_`/`update_`/
 `delete_<type>` commands, and generated tests. `persistent=False` keeps a

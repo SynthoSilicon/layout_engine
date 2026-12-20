@@ -17,6 +17,7 @@ import json
 from typing import Any, List
 
 from codegen.schema import UNIT_TYPES, Field, Klass
+from codegen.split import split_by_size
 
 _ZERO = {"str": "", "bool": False}
 
@@ -322,6 +323,38 @@ def _update_test(klass: Klass, name: str, value_cpp: str) -> List[str]:
     ]
 
 
+def _clear_test(klass: Klass, field: Field) -> List[str]:
+    """Unsetting an update_clearable() field (set to its example first):
+    recorded for undo like any update, and refused alongside a value."""
+    snake = _snake(klass)
+    name = field.name
+    undone = "EXPECT_FALSE" if not klass.undoable else "EXPECT_TRUE"
+    return [
+        f"TEST(GeneratedEditOps, {klass.name}_Clear_{name})",
+        "{",
+        "    LeHandle handle;",
+        "    le::Root &root = handle.root;",
+        f"    const le::{klass.name}Id id = make_{snake}(handle);",
+        f"    const auto value = {_field_cpp(field, field.example)};",
+        f"    ASSERT_TRUE(le::edit::update_{snake}(handle, id, le::{klass.name}Changes{{.{name} = value}}).has_value());",
+        f"    ASSERT_TRUE(root.get_{snake}(id)->{name}.has_value());",
+        "",
+        '    handle.command_history.begin("clear");',
+        f"    const auto cleared = le::edit::update_{snake}(handle, id, le::{klass.name}Changes{{.clear_{name} = true}});",
+        "    handle.command_history.end(cleared.has_value());",
+        "    ASSERT_TRUE(cleared.has_value()) << cleared.error();",
+        f"    EXPECT_FALSE(root.get_{snake}(id)->{name}.has_value());",
+        "    handle.command_history.undo();",
+        f"    {undone}(root.get_{snake}(id)->{name}.has_value());",
+        "    handle.command_history.redo();",
+        f"    EXPECT_FALSE(root.get_{snake}(id)->{name}.has_value());",
+        "",
+        f"    EXPECT_FALSE(le::edit::update_{snake}(handle, id, le::{klass.name}Changes{{.{name} = value, .clear_{name} = true}}).has_value());",
+        "}",
+        "",
+    ]
+
+
 def _read_test(klass: Klass, scope) -> List[str]:
     """Search, properties and parent of the object make_<type>() creates:
     a search through every `-of` parent finds it (by name too, if it has
@@ -383,20 +416,30 @@ def _closure(classes: List[Klass]) -> List[Klass]:
     return list(seen.values())
 
 
-def test_files(classes: List[Klass], search_scopes: dict = None) -> dict:
-    """File name -> source: core classes' tests in edit_ops_generated_test.cpp,
-    each extension's in edit_ops_generated_<extension>_test.cpp, which that
-    extension's <name>_generated_tests builds. With `search_scopes`
-    (Klass.name -> SearchScope), each class also gets a read-side test."""
+def test_files(classes: List[Klass], search_scopes: dict = None, split: int = 1) -> dict:
+    """File name -> source: core classes' tests spread across `split`
+    files, edit_ops_generated_test_0.cpp ... (each with the make_<type>()s
+    its classes need), each extension's in edit_ops_generated_<extension>_test.cpp,
+    which that extension's <name>_generated_tests builds. With
+    `search_scopes` (Klass.name -> SearchScope), each class also gets a
+    read-side test."""
     groups: dict = {}
     for klass in classes:
         groups.setdefault(klass.extension, []).append(klass)
     order = {k.name: i for i, k in enumerate(classes)}
+
+    def source(tested: List[Klass]) -> str:
+        made = sorted(_closure(tested), key=lambda k: order[k.name])
+        return generate_test_source(tested, made, search_scopes)
+
     files = {}
     for extension, tested in groups.items():
-        name = "edit_ops_generated_test.cpp" if extension is None else f"edit_ops_generated_{extension}_test.cpp"
-        made = sorted(_closure(tested), key=lambda k: order[k.name])
-        files[name] = generate_test_source(tested, made, search_scopes)
+        if extension is None:
+            sizes = [len(source([klass])) for klass in tested]
+            for n, part in enumerate(split_by_size(tested, sizes, split)):
+                files[f"edit_ops_generated_test_{n}.cpp"] = source(part)
+        else:
+            files[f"edit_ops_generated_{extension}_test.cpp"] = source(tested)
     return files
 
 
@@ -457,4 +500,6 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
         for f in changeable_fields(klass):
             value = _other(f.type, f._type_klass, f.example) if f.create_required() else f.example
             lines += _update_test(klass, f.name, _field_cpp(f, value))
+            if f.update_clearable():
+                lines += _clear_test(klass, f)
     return "\n".join(lines) + "\n"

@@ -26,6 +26,10 @@ class TestEditOps(unittest.TestCase):
     def read(self, name):
         return (Path(self.out.name) / "api" / name).read_text()
 
+    def read_edit_ops(self):
+        """Every edit_ops_<n>.cpp, the generated le::edit ops."""
+        return "".join(p.read_text() for p in sorted((Path(self.out.name) / "api").glob("edit_ops_[0-9]*.cpp")))
+
     def test_changes_hold_exactly_what_update_can_change(self):
         text = self.read("edit_types.hpp")
         for klass in self.readable:
@@ -39,7 +43,7 @@ class TestEditOps(unittest.TestCase):
             self.assertEqual(members, expected, klass.name)
 
     def test_ops_record_undo(self):
-        ops = self.read("edit_ops_defs.inc")
+        ops = self.read_edit_ops()
         for klass in self.readable:
             snake = klass.to_snake_case()
             self.assertIn(f"std::expected<{klass.name}Id, std::string> create_{snake}(LeHandle &handle, {klass.name}Data data)", ops)
@@ -59,7 +63,7 @@ class TestEditOps(unittest.TestCase):
 
     def test_delete_cascades_deepest_first(self):
         # eda: Design -> Module (list) -> Instance (list).
-        ops = self.read("edit_ops_defs.inc")
+        ops = self.read_edit_ops()
         body = re.search(r"delete_design\(LeHandle &handle, DesignId id\)\n\{\n(.*?)\n\}", ops, re.S).group(1)
 
         def in_order(*needles):
