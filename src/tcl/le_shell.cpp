@@ -42,6 +42,10 @@
 
 #include <linenoise.h>
 
+// Added by the copy of linenoise.c the build patches: Tab calls fn
+// instead of linenoise's own completion.
+extern "C" void linenoiseSetTabCallback(void (*fn)(struct linenoiseState *));
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -323,53 +327,99 @@ namespace
         }
     }
 
-    // linenoise's completion callback has no userdata slot to carry the
+    // linenoise's Tab callback has no userdata slot to carry the
     // interpreter through.
     Tcl_Interp *g_completion_interp = nullptr;
 
     // Tab completion: complete_command (le_tcl_procs.tcl) does its own
     // whole-line analysis (command name, flag, dot-path, bracket nesting)
     // and returns candidates for the line's last whitespace-separated
-    // word. linenoise replaces the whole line, so each candidate becomes
-    // the line with that word replaced; Tab cycles through them. Several
-    // candidates sharing a prefix longer than the word offer that prefix
-    // first, as a shell completes the common part. A single candidate
-    // gets a trailing space unless it is a directory (ends in "/"), so
-    // Tab can go on deeper.
-    void complete_line(const char *buf, linenoiseCompletions *completions)
+    // word. A single candidate replaces the word, with a trailing space
+    // unless it is a directory (ends in "/"), so Tab can go on deeper.
+    // Several sharing a prefix longer than the word complete that prefix,
+    // as a shell does; otherwise every candidate is listed above the
+    // prompt, so a long list such as a class's -filter properties is seen
+    // at once rather than cycled through. The cursor ends the line.
+    void complete_line(linenoiseState *state)
     {
-        const std::string line(buf);
+        const std::string line(state->buf, state->len);
         Tcl_SetVar(g_completion_interp, "le_pending_completion_line", line.c_str(), TCL_GLOBAL_ONLY);
-        if (Tcl_Eval(g_completion_interp, "complete_command $le_pending_completion_line") != TCL_OK)
-            return;
-        const char *result = Tcl_GetStringResult(g_completion_interp);
-        std::istringstream stream(result != nullptr ? result : "");
         std::vector<std::string> candidates;
-        std::string token;
-        while (stream >> token)
-            candidates.push_back(token);
+        if (Tcl_Eval(g_completion_interp, "complete_command $le_pending_completion_line") == TCL_OK)
+        {
+            const char *result = Tcl_GetStringResult(g_completion_interp);
+            std::istringstream stream(result != nullptr ? result : "");
+            std::string token;
+            while (stream >> token)
+                candidates.push_back(token);
+        }
+        std::string output;
         if (candidates.empty())
-            return;
+            output = "\a";
 
         const std::size_t word_end = line.find_last_of(" \t\n");
         const std::string head = word_end == std::string::npos ? std::string() : line.substr(0, word_end + 1);
         const std::size_t word_length = line.size() - head.size();
+        std::string completed = line;
         if (candidates.size() == 1)
         {
             const std::string &only = candidates.front();
-            linenoiseAddCompletion(completions, (head + only + (only.ends_with('/') ? "" : " ")).c_str());
-            return;
+            completed = head + only + (only.ends_with('/') ? "" : " ");
         }
-        std::string common = candidates.front();
-        for (const std::string &candidate : candidates)
+        else if (candidates.size() > 1)
         {
-            const auto [mismatch, unused] = std::mismatch(common.begin(), common.end(), candidate.begin(), candidate.end());
-            common.erase(mismatch, common.end());
+            std::string common = candidates.front();
+            for (const std::string &candidate : candidates)
+            {
+                const auto [mismatch, unused] = std::mismatch(common.begin(), common.end(), candidate.begin(), candidate.end());
+                common.erase(mismatch, common.end());
+            }
+            if (common.size() > word_length)
+                completed = head + common;
+            else
+            {
+                // Down the columns, as ls lists, without the braces
+                // opening a -filter value that every candidate repeats.
+                // Raw mode doesn't turn "\n" into "\r\n".
+                for (std::string &candidate : candidates)
+                    candidate.erase(0, std::min(candidate.find_first_not_of('{'), candidate.size()));
+                std::size_t width = 0;
+                for (const std::string &candidate : candidates)
+                    width = std::max(width, candidate.size());
+                width += 2;
+                const std::size_t columns = std::max<std::size_t>(1, state->cols / width);
+                const std::size_t rows = (candidates.size() + columns - 1) / columns;
+                for (std::size_t row = 0; row < rows; ++row)
+                {
+                    for (std::size_t column = 0; column < columns; ++column)
+                    {
+                        const std::size_t index = column * rows + row;
+                        if (index >= candidates.size())
+                            break;
+                        const std::string &candidate = candidates[index];
+                        output += candidate;
+                        if (column + 1 < columns && index + rows < candidates.size())
+                            output.append(width - candidate.size(), ' ');
+                    }
+                    output += "\r\n";
+                }
+            }
         }
-        if (common.size() > word_length)
-            linenoiseAddCompletion(completions, (head + common).c_str());
-        for (const std::string &candidate : candidates)
-            linenoiseAddCompletion(completions, (head + candidate).c_str());
+        if (completed.size() > state->buflen)
+            completed = line;
+
+        std::fflush(stdout);
+        linenoiseHide(state);
+        if (!output.empty())
+        {
+            const ssize_t written = write(state->ofd, output.data(), output.size());
+            static_cast<void>(written);
+        }
+        std::memcpy(state->buf, completed.data(), completed.size());
+        state->buf[completed.size()] = '\0';
+        state->len = state->pos = completed.size();
+        state->fold_count = 0;
+        linenoiseShow(state);
     }
 
     // The console's input. At a terminal, linenoise edits each line
@@ -605,7 +655,7 @@ namespace
         console.echo = !stdin_is_terminal;
         if (console.line_editing)
         {
-            linenoiseSetCompletionCallback(complete_line);
+            linenoiseSetTabCallback(complete_line);
             linenoiseSetMultiLine(1);
             linenoiseHistorySetMaxLen(1000);
         }

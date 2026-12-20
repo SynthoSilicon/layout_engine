@@ -522,20 +522,29 @@ le_fetch_declare(
     URL_HASH SHA256=3db03aba739bc96f3da3133b9615ccc43246ba2c3628b403b00a470abd3b6a8d
 )
 FetchContent_MakeAvailable(linenoise)
-# The copy compiled here changes two things. Its raw-mode switches use
+# The copy compiled here changes three things. Its raw-mode switches use
 # TCSAFLUSH, which discards input that has arrived but not been read, so
 # a line typed ahead or pasted with others would be lost at the next
-# prompt: it uses TCSADRAIN. And it accepts a line on a newline as well as
+# prompt: it uses TCSADRAIN. It accepts a line on a newline as well as
 # a carriage return, since raw mode passes a pasted or piped newline
-# through unmapped.
+# through unmapped. And Tab goes to a callback given the editing state
+# (linenoiseSetTabCallback), which le_shell uses to list every candidate
+# at once: linenoise's own completion only cycles through them, and
+# handles every key while it does.
 file(READ ${linenoise_SOURCE_DIR}/linenoise.c le_linenoise_source)
 string(REPLACE "TCSAFLUSH" "TCSADRAIN" le_linenoise_patched "${le_linenoise_source}")
 string(REPLACE "    case ENTER:    /* enter */\n" "    case ENTER:    /* enter */\n    case 10:       /* newline */\n"
     le_linenoise_patched "${le_linenoise_patched}")
-string(REGEX MATCHALL "TCSADRAIN|case 10:" le_linenoise_changes "${le_linenoise_patched}")
+string(REPLACE "char *linenoiseEditFeed(struct linenoiseState *l) {\n"
+    "static void (*leTabCallback)(struct linenoiseState *) = NULL;\nvoid linenoiseSetTabCallback(void (*fn)(struct linenoiseState *)) { leTabCallback = fn; }\n\nchar *linenoiseEditFeed(struct linenoiseState *l) {\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REPLACE "    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
+    "    if (c == 9 && leTabCallback != NULL) {\n        leTabCallback(l);\n        return linenoiseEditMore;\n    }\n    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REGEX MATCHALL "TCSADRAIN|case 10:|leTabCallback = fn|leTabCallback\\(l\\)" le_linenoise_changes "${le_linenoise_patched}")
 list(LENGTH le_linenoise_changes le_linenoise_change_count)
-if(NOT le_linenoise_change_count EQUAL 3)
-    message(FATAL_ERROR "linenoise.c changed: its TCSAFLUSH calls or Enter case no longer match what CMakeLists.txt patches")
+if(NOT le_linenoise_change_count EQUAL 5)
+    message(FATAL_ERROR "linenoise.c changed: its TCSAFLUSH calls, Enter case or Tab handling no longer match what CMakeLists.txt patches")
 endif()
 file(CONFIGURE OUTPUT ${PROJECT_BINARY_DIR}/linenoise/linenoise.c CONTENT "${le_linenoise_patched}" @ONLY)
 add_library(linenoise STATIC ${PROJECT_BINARY_DIR}/linenoise/linenoise.c)
