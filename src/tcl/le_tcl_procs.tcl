@@ -3340,8 +3340,14 @@ register_command_help get_user_units \
 
 proc report_units {args} {
     _return_usage_if_help report_units $args
-    if {[catch {get_technologies} technologies] == 0 && [llength $technologies] > 0} {
-        set dbu [get_properties [lindex $technologies 0] .database_units_microns]
+    set technology {}
+    if {[catch {current_technology} technology] != 0 || $technology eq {}} {
+        if {[catch {lindex [get_technologies] 0} technology] != 0} {
+            set technology {}
+        }
+    }
+    if {$technology ne {}} {
+        set dbu [get_properties $technology .database_units_microns]
         puts [format "  %-12s um (%s database units per um)" "length:" $dbu]
     } else {
         puts [format "  %-12s um (no technology read yet)" "length:"]

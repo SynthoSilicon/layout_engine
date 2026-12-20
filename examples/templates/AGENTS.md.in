@@ -182,7 +182,9 @@ unique among its parent's children instead, and the id is `xyz_item:NAME`
 in the current Layout/Abstract/Schematic, else `xyz_item:PARENT/NAME`
 under any named parent (nesting: `xyz_item:LIB/GROUP/NAME`).
 `has_current_access=True` on a class gives it `current_<type>` and lets
-its children's `xyz_item:NAME` resolve within the current one. Each class gets `<Type>Id`/`<Type>Data`/
+its children's `xyz_item:NAME` resolve within the current one (and their
+`get_<type>s` default to its children); on a root-level class (no parent)
+its own `get_<type>s` still lists every object. Each class gets `<Type>Id`/`<Type>Data`/
 `<Type>Changes`, parent/child navigation, delete cascades, undo, `.led`
 storage, the Properties panel, generated Tcl `get_`/`create_`/`update_`/
 `delete_<type>` commands, and generated tests. `persistent=False` keeps a
