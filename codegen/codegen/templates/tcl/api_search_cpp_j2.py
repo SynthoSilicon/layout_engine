@@ -1,7 +1,12 @@
 TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
-// (codegen --target tcl). #include'd inside namespace le::edit in
-// api/api.cpp: each class's search. The default scope, when no `of_`
-// parent is valid, comes from codegen/codegen/tcl_scope.py.
+// (codegen --target tcl --split N). One of N search_<n>.cpp files, each
+// with a share of the classes' le::edit get_<type> searches. The default
+// scope, when no `of_` parent is valid, comes from codegen/codegen/tcl_scope.py.
+#include "api_internal.hpp"
+#include "edit_ops.hpp"
+
+namespace le::edit
+{
 {% for klass in classes %}
 {% set scope = search_scopes[klass.name] %}
 {% set id_field = klass.tcl_friendly_id_field() %}
@@ -34,4 +39,5 @@ std::expected<std::vector<{{klass.name}}Id>, std::string> get_{{klass.tcl_plural
 }
 
 {% endfor %}
+}
 """

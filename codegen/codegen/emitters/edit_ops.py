@@ -11,7 +11,7 @@ def _exists_lambda(rf) -> str:
 def create_op_body(klass) -> str:
     """
     The statement-list body of le::edit::create_<type>(LeHandle &handle,
-    <Klass>Data data) (edit_ops_defs.inc): checks that every parent,
+    <Klass>Data data) (edit_ops_<n>.cpp): checks that every parent,
     owner and reference in `data` exists, creates the object, bumps the
     mutation version and records the create into the open transaction.
     The caller holds the handle's exclusive lock. Errors are returned
@@ -104,7 +104,7 @@ def create_op_body(klass) -> str:
 def update_op_body(klass) -> str:
     """
     The statement-list body of le::edit::update_<type>(LeHandle &handle,
-    <Klass>Id id, <Klass>Changes changes) (edit_ops_defs.inc): checks
+    <Klass>Id id, <Klass>Changes changes) (edit_ops_<n>.cpp): checks
     the object and every new parent/reference exist (an invalid id for
     an optional reference clears it), applies the
     changes with one Root::update_<type>() call, bumps the mutation
@@ -156,6 +156,9 @@ def update_op_body(klass) -> str:
         add(f"        root.get_{snake}_by_{uf.name}(target_parent, target_{uf.name}).valid())")
         add(f'        return std::unexpected(fmt::format("a sibling {klass.name} with this {uf.name} (\'{{}}\') already exists", target_{uf.name}));')
         add("}")
+    for f in klass.update_clearable_fields():
+        add(f"if (changes.clear_{f.name} && changes.{f.name})")
+        add(f'    return std::unexpected("{f.name} can\'t be both set and cleared");')
     if klass.update_check:
         add(f"if (const std::optional<std::string> refused = {klass.update_check}(root, before, changes))")
         add("    return std::unexpected(*refused);")
@@ -171,6 +174,8 @@ def update_op_body(klass) -> str:
         call_args.append(f"changes.{rf.name}")
     for f in create_fields:
         call_args.append(f"std::move(changes.{f.name})")
+    for f in klass.update_clearable_fields():
+        call_args.append(f"changes.clear_{f.name}")
     add(f"if (!root.update_{snake}({', '.join(call_args)}))")
     add('    return std::unexpected("internal error: the database rejected an update that passed its checks");')
     add("root.bump_mutation_version();")
@@ -187,7 +192,7 @@ def update_op_body(klass) -> str:
 def delete_op_body(klass) -> str:
     """
     The statement-list body of le::edit::delete_<type>(LeHandle &handle,
-    <Klass>Id id) (edit_ops_defs.inc); the caller holds the handle's
+    <Klass>Id id) (edit_ops_<n>.cpp); the caller holds the handle's
     exclusive lock. Deleting a <Klass> also deletes every descendant
     reachable through tcl_child_list_fields() (an owned child such as
     a TerminalPort is only reachable through its parent, so leaving it

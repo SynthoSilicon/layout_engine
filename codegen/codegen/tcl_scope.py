@@ -8,8 +8,11 @@ fields), no hand-maintained per-class table.
 A class `Y`'s default scope falls into exactly one of four cases, checked
 in order:
 
-1. **`Y.has_current_access`** (Abstract/Schematic/Technology themselves):
-   default = `[current_Y]` if set and valid, else `[]`.
+1. **`Y.has_current_access` and `Y` has a parent** (Abstract/Schematic/
+   Layout themselves): default = `[current_Y]` if set and valid, else `[]`.
+   A root-level one (Technology, or an extension's class with no parent)
+   is case 4 instead: its current object scopes only its children's
+   gets and short tokens, never its own get, which lists every one.
 
 2. **`Y` is reachable by walking *down* `is_child` list fields from some
    `has_current_access` class `A`** (e.g. Terminal under Abstract, Layer
@@ -158,7 +161,7 @@ def _of_params(klass: Klass) -> List[OfParam]:
 
 def compute_default_case(klass: Klass, current_access_classes: List[Klass]) -> ScopeCase:
     if klass.has_current_access:
-        return SelfScope(klass=klass)
+        return SelfScope(klass=klass) if klass.get_parent_fields() else RootScope()
 
     for anchor in current_access_classes:
         paths = _find_down_paths(anchor, klass.name, list_only=True)

@@ -1,4 +1,4 @@
-"""Compiles generated headers, when a C++23 compiler is available."""
+"""Compiles generated headers and sources, when a C++23 compiler is available."""
 
 import os
 import shutil
@@ -13,9 +13,10 @@ def compiler() -> Optional[str]:
 
 
 def compile_headers(directory: str) -> subprocess.CompletedProcess:
-    """Syntax-checks one translation unit including every header in `directory`."""
-    headers = sorted(p.name for p in Path(directory).glob("*.hpp"))
-    source = "".join(f'#include "{name}"\n' for name in headers)
+    """Syntax-checks one translation unit including every header in
+    `directory`, then every source (Root's members)."""
+    files = sorted(p.name for p in Path(directory).glob("*.hpp")) + sorted(p.name for p in Path(directory).glob("*.cpp"))
+    source = "".join(f'#include "{name}"\n' for name in files)
     return subprocess.run(
         [compiler(), "-std=c++23", "-fsyntax-only", "-x", "c++", "-I", directory, "-"],
         input=source,

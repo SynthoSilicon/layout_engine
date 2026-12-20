@@ -10,7 +10,7 @@ from examples import eda
 
 
 class TestSearch(unittest.TestCase):
-    """The C++ search (search_defs.inc, the views' get_<type>) and the C
+    """The C++ search (search_<n>.cpp, the views' get_<type>) and the C
     search shims over it."""
 
     def setUp(self):
@@ -41,7 +41,7 @@ class TestSearch(unittest.TestCase):
             self.assertIn(f"        {klass.name}Id", text.split("using ObjectId = std::variant<")[1].split(">;")[0])
 
     def test_each_search_reads_its_query_and_reports_bad_filters(self):
-        defs = self.read("search_defs.inc")
+        defs = "".join(p.read_text() for p in sorted((Path(self.out.name) / "api").glob("search_[0-9]*.cpp")))
         views = self.read("view_search_decls.inc")
         for klass in self.readable:
             plural = klass.tcl_plural_snake_case()

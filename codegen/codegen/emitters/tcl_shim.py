@@ -260,5 +260,7 @@ def update_native_body(klass) -> str:
         add(f"    changes.{rf.name} = {rf.name}_id;")
     for f in create_fields:
         add(f"changes.{f.name} = {f.update_root_arg_expr()};")
+        if f.update_clearable():
+            add(f"changes.clear_{f.name} = has_{f.name} == 2;")
     add(f"return view.update_{snake}(typed_id, std::move(changes));")
     return "\n".join(lines)
