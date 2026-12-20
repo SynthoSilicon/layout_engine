@@ -1157,7 +1157,7 @@ class Klass:
         `clear_<field>` parameter of Root::update_<klass>."""
         return [f for f in self.get_create_fields() if f.update_clearable()]
 
-    def update_root_params(self) -> str:
+    def update_root_params(self, defaults: bool = True) -> str:
         """
         Full comma-joined parameter list for this class's generated
         Root::update_<klass>(...) (root_hpp_j2.py) - <Klass>Id id, then
@@ -1184,9 +1184,10 @@ class Klass:
             parts.append(f"std::optional<{rf.ref_value_type(qualified=False)}> {rf.name}")
         for f in self.get_create_fields():
             parts.append(f"std::optional<{f.root_value_cpp_type(qualified=False)}> {f.name}")
-        # Last, with defaults, so a call that clears nothing can leave them out.
+        # Last, with defaults, so a call that clears nothing can leave them
+        # out. `defaults=False` gives the out-of-class definition's list.
         for f in self.update_clearable_fields():
-            parts.append(f"bool clear_{f.name} = false")
+            parts.append(f"bool clear_{f.name}" + (" = false" if defaults else ""))
         return ", ".join(parts)
 
     def get_include_define(self) -> str:

@@ -49,7 +49,7 @@ class TestOwner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             self.assertEqual(generate(_schema(), out, logging.getLogger("test")), 0)
             item = (Path(out) / "item.hpp").read_text()
-            root = (Path(out) / "root.hpp").read_text()
+            root = "".join(p.read_text() for p in sorted(Path(out).glob("root*.?pp")))
             tables = (Path(out) / "native_tables.hpp").read_text()
         self.assertIn("enum class ItemOwnerKind : uint8_t", item)
         self.assertIn("Root,", item)
@@ -164,7 +164,7 @@ class TestSingularOwnerSlot(unittest.TestCase):
     def test_create_and_set_owner_refuse_a_taken_slot(self):
         with tempfile.TemporaryDirectory() as out:
             self.assertEqual(generate(self._schema(), out, logging.getLogger("test")), 0)
-            root = (Path(out) / "root.hpp").read_text()
+            root = "".join(p.read_text() for p in sorted(Path(out).glob("root*.?pp")))
         self.assertIn("if (data.holder().valid() && index_.holder_item.contains(data.holder()))", root)
         self.assertIn("if (value.kind == ItemOwnerKind::Holder && index_.holder_item.contains(HolderId{value.index, value.generation}))", root)
         # Deleting or moving an Item only clears the slot if it's still this Item's.
@@ -209,7 +209,7 @@ class TestGlobalUniqueIndex(unittest.TestCase):
     def test_create_update_and_rebuild_refuse_a_clash(self):
         with tempfile.TemporaryDirectory() as out:
             self.assertEqual(generate(self._schema(), out, logging.getLogger("test")), 0)
-            root = (Path(out) / "root.hpp").read_text()
+            root = "".join(p.read_text() for p in sorted(Path(out).glob("root*.?pp")))
         self.assertIn("if (index_.shelf_by_name.contains(data.name))\n                return ShelfId{};", root)
         # update_ checks the clash before writing anything.
         check = root.index("if (name && *name != existing->name && index_.shelf_by_name.contains(*name))")

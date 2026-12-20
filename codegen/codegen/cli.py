@@ -63,6 +63,14 @@ codegen --schema <path to schema file> --output <backend src dir> --target tcl
     help="An extension directory whose le_extension.toml declares a schema; repeat in dependency order. "
     "Its classes are merged into the generated code.",
 )
+@click.option(
+    "--split",
+    type=click.IntRange(min=1),
+    default=None,
+    help="How many files per-class code is spread across: root_<n>.cpp ('database' target, default "
+    f"{generator.DEFAULT_SPLIT}); edit_ops_<n>.cpp, search_<n>.cpp and edit_ops_generated_test_<n>.cpp ('tcl' target, "
+    f"default {tcl_generator.DEFAULT_SPLIT}).",
+)
 def cli(
     schema: str,
     output: str | None,
@@ -75,6 +83,7 @@ def cli(
     non_interactive: bool,
     extension_dirs: tuple,
     migrate_extension: str | None,
+    split: int | None,
 ):
     """
     Generate code from a schema file.
@@ -121,7 +130,7 @@ def cli(
     elif target == "checkmigrations":
         exit_code = generator.check_migrations_only(load_schema(), history_dir, migrations_dir, logger, extensions)
     elif target == "tcl":
-        exit_code = tcl_generator.generate(load_schema(), output, logger)
+        exit_code = tcl_generator.generate(load_schema(), output, logger, split=split or tcl_generator.DEFAULT_SPLIT)
     elif target == "render":
         exit_code = render_generator.generate(load_schema(), output, logger)
     else:
@@ -133,6 +142,7 @@ def cli(
             update_snapshot=update_snapshot,
             migrations_dir=migrations_dir,
             extensions=extensions,
+            split=split or generator.DEFAULT_SPLIT,
         )
     if exit_code != 0:
         logger.error(f"codegen {target} failed.")

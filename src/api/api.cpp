@@ -1034,8 +1034,6 @@ namespace le::edit
 
 namespace le::edit
 {
-#include "generated/api/search_defs.inc"
-
     namespace
     {
         // What the handle's tokens resolve against, as a view's do.

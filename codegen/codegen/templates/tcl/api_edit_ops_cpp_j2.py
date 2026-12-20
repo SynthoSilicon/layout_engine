@@ -1,6 +1,13 @@
 TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
-// (codegen --target tcl). #include'd inside namespace le::edit in
-// api/edit_ops.cpp. Bodies: codegen/emitters/edit_ops.py.
+// (codegen --target tcl --split N). One of N edit_ops_<n>.cpp files, each
+// with a share of the classes' le::edit create/update/delete ops.
+// Bodies: codegen/emitters/edit_ops.py.
+#include "edit_ops_internal.hpp"
+#include "generated/api/snapshot_appliers.hpp"
+
+namespace le::edit
+{
+using detail::create_batch;
 {% for klass in classes %}
 {% set snake = klass.to_snake_case() %}
 namespace
@@ -40,4 +47,5 @@ std::expected<void, std::string> delete_{{snake}}_batch(LeHandle &handle, std::s
 }
 
 {% endfor %}
+}
 """
