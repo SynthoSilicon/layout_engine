@@ -156,6 +156,9 @@ def update_op_body(klass) -> str:
         add(f"        root.get_{snake}_by_{uf.name}(target_parent, target_{uf.name}).valid())")
         add(f'        return std::unexpected(fmt::format("a sibling {klass.name} with this {uf.name} (\'{{}}\') already exists", target_{uf.name}));')
         add("}")
+    for f in klass.update_clearable_fields():
+        add(f"if (changes.clear_{f.name} && changes.{f.name})")
+        add(f'    return std::unexpected("{f.name} can\'t be both set and cleared");')
     if klass.update_check:
         add(f"if (const std::optional<std::string> refused = {klass.update_check}(root, before, changes))")
         add("    return std::unexpected(*refused);")
@@ -171,6 +174,8 @@ def update_op_body(klass) -> str:
         call_args.append(f"changes.{rf.name}")
     for f in create_fields:
         call_args.append(f"std::move(changes.{f.name})")
+    for f in klass.update_clearable_fields():
+        call_args.append(f"changes.clear_{f.name}")
     add(f"if (!root.update_{snake}({', '.join(call_args)}))")
     add('    return std::unexpected("internal error: the database rejected an update that passed its checks");')
     add("root.bump_mutation_version();")

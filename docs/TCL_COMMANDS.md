@@ -6,7 +6,7 @@ Every Tcl command le_shell provides. Objects are named by tokens such as `layer:
 
 A command that raises an error changes nothing: everything it did is rolled back. A script, loop or proc of your own stops at that command and keeps what ran before it, so you can look at the database as it was just before the failure. Each line typed at the console is one undo step.
 
-A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set).
+A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set). An optional field that isn't set reads as `{}`: it equals only `{}` (`.load == {}`), so `!=` any value matches it and `<`/`>` never do.
 
 ## Contents
 
@@ -929,18 +929,18 @@ Changes the given fields of a AntennaModel; omitted flags leave a field unchange
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-oxide` | `str` | no | OXIDE1, OXIDE2, OXIDE3, or OXIDE4 |
-| `-area_ratio` | `double` | no | LEF ANTENNAAREARATIO |
-| `-cum_area_ratio` | `double` | no | LEF ANTENNACUMAREARATIO |
-| `-area_factor` | `double` | no | LEF ANTENNAAREAFACTOR |
+| `-area_ratio` | `double` | no | LEF ANTENNAAREARATIO; an empty value clears it |
+| `-cum_area_ratio` | `double` | no | LEF ANTENNACUMAREARATIO; an empty value clears it |
+| `-area_factor` | `double` | no | LEF ANTENNAAREAFACTOR; an empty value clears it |
 | `-area_factor_diffuse_only` | `bool` | no | Whether ANTENNAAREAFACTOR's DIFFUSEONLY suffix was specified |
-| `-side_area_ratio` | `double` | no | LEF ANTENNASIDEAREARATIO |
-| `-cum_side_area_ratio` | `double` | no | LEF ANTENNACUMSIDEAREARATIO |
-| `-side_area_factor` | `double` | no | LEF ANTENNASIDEAREAFACTOR |
+| `-side_area_ratio` | `double` | no | LEF ANTENNASIDEAREARATIO; an empty value clears it |
+| `-cum_side_area_ratio` | `double` | no | LEF ANTENNACUMSIDEAREARATIO; an empty value clears it |
+| `-side_area_factor` | `double` | no | LEF ANTENNASIDEAREAFACTOR; an empty value clears it |
 | `-side_area_factor_diffuse_only` | `bool` | no | Whether ANTENNASIDEAREAFACTOR's DIFFUSEONLY suffix was specified |
-| `-diff_area_ratio` | `double` | no | LEF ANTENNADIFFAREARATIO (scalar form) |
-| `-cum_diff_area_ratio` | `double` | no | LEF ANTENNACUMDIFFAREARATIO (scalar form) |
-| `-diff_side_area_ratio` | `double` | no | LEF ANTENNADIFFSIDEAREARATIO (scalar form) |
-| `-cum_diff_side_area_ratio` | `double` | no | LEF ANTENNACUMDIFFSIDEAREARATIO (scalar form) |
+| `-diff_area_ratio` | `double` | no | LEF ANTENNADIFFAREARATIO (scalar form); an empty value clears it |
+| `-cum_diff_area_ratio` | `double` | no | LEF ANTENNACUMDIFFAREARATIO (scalar form); an empty value clears it |
+| `-diff_side_area_ratio` | `double` | no | LEF ANTENNADIFFSIDEAREARATIO (scalar form); an empty value clears it |
+| `-cum_diff_side_area_ratio` | `double` | no | LEF ANTENNACUMDIFFSIDEAREARATIO (scalar form); an empty value clears it |
 
 ### update_array_spacing
 
@@ -952,7 +952,7 @@ Changes the given fields of a ArraySpacing; omitted flags leave a field unchange
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-long_array` | `bool` | no | Whether LONGARRAY was specified |
-| `-via_width` | `um` | no | Optional WIDTH, in microns |
+| `-via_width` | `um` | no | Optional WIDTH, in microns; an empty value clears it |
 | `-cut_spacing` | `um` | no | CUTSPACING, in microns |
 
 ### update_enclosure_entry
@@ -964,12 +964,12 @@ Changes the given fields of a EnclosureEntry; omitted flags leave a field unchan
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
-| `-location` | `str` | no | ABOVE or BELOW |
+| `-location` | `str` | no | ABOVE or BELOW; an empty value clears it |
 | `-overhang1` | `um` | no | In microns |
 | `-overhang2` | `um` | no | In microns |
-| `-width` | `um` | no | Optional WIDTH, in microns |
-| `-except_extra_cut` | `um` | no | Optional WIDTH ... EXCEPTEXTRACUT (5.7), in microns - only meaningful alongside width |
-| `-min_length` | `um` | no | Optional LENGTH (5.7), in microns - mutually exclusive with width |
+| `-width` | `um` | no | Optional WIDTH, in microns; an empty value clears it |
+| `-except_extra_cut` | `um` | no | Optional WIDTH ... EXCEPTEXTRACUT (5.7), in microns - only meaningful alongside width; an empty value clears it |
+| `-min_length` | `um` | no | Optional LENGTH (5.7), in microns - mutually exclusive with width; an empty value clears it |
 
 ### update_influence_spacing_entry
 
@@ -996,38 +996,38 @@ Changes the given fields of a Layer; omitted flags leave a field unchanged.
 | `-name` | `str` | no | The name of the layer |
 | `-type` | `str` | no | The type of the layer: ROUTING, CUT, IMPLANT, MASTERSLICE etc |
 | `-direction` | `RoutingDirection` | no | The layer routing direction |
-| `-width` | `um` | no | The default routing width, in microns (LEF WIDTH) |
-| `-pitch` | `um` | no | The routing pitch, in microns (LEF PITCH, single-value form only) |
-| `-offset` | `um` | no | The routing offset, in microns (LEF OFFSET, single-value form only) |
-| `-area` | `um2` | no | The minimum area, in square microns (LEF AREA) |
-| `-resistance` | `double` | no | Resistance per square (ROUTING) or per cut (CUT), in the LEF file's own declared units (LEF RESISTANCE) |
-| `-capacitance` | `double` | no | Capacitance per square, in the LEF file's own declared units (LEF CAPACITANCE) |
-| `-height` | `um` | no | Layer height, in microns (LEF HEIGHT) |
-| `-thickness` | `um` | no | Layer thickness, in microns (LEF THICKNESS) |
-| `-wire_extension` | `um` | no | Default wire extension beyond a pin, in microns (LEF WIREEXTENSION) |
-| `-shrinkage` | `um` | no | Shrinkage, in microns (LEF SHRINKAGE) |
-| `-cap_multiplier` | `double` | no | Capacitance multiplier (LEF CAPMULTIPLIER) |
-| `-edge_cap` | `double` | no | Edge capacitance, in the LEF file's own declared units (LEF EDGECAPACITANCE) |
-| `-antenna_length` | `um` | no | Antenna length, in microns (LEF ANTENNALENGTHFACTOR - deprecated 5.3 syntax, but still parsed) |
-| `-default_mask` | `int` | no | LEF MASK (layer-level default, LEF 5.8) - not to be confused with per-shape RECT/POLYGON/PATH MASK on Shape |
-| `-pitch_xy` | `Point` | no | Two-value PITCH form (LEF PITCH x y), in microns - mutually exclusive with pitch (single-value form) |
-| `-offset_xy` | `Point` | no | Two-value OFFSET form (LEF OFFSET x y), in microns - mutually exclusive with offset |
-| `-diag_pitch` | `um` | no | Single-value DIAGPITCH, in microns - mutually exclusive with diag_pitch_xy |
-| `-diag_pitch_xy` | `Point` | no | Two-value DIAGPITCH (diag45/diag135 distances), in microns |
-| `-diag_spacing` | `um` | no | LEF DIAGSPACING, in microns |
-| `-diag_width` | `um` | no | LEF DIAGWIDTH, in microns |
-| `-diag_min_edge_length` | `um` | no | LEF DIAGMINEDGELENGTH, in microns |
-| `-max_width` | `um` | no | LEF MAXWIDTH, in microns |
-| `-min_width` | `um` | no | LEF MINWIDTH, in microns |
-| `-protrusion_width1` | `um` | no | LEF PROTRUSIONWIDTH's first width, in microns - all three protrusion_* fields are set together or not at all |
-| `-protrusion_length` | `um` | no | LEF PROTRUSIONWIDTH's LENGTH, in microns |
-| `-protrusion_width2` | `um` | no | LEF PROTRUSIONWIDTH's second WIDTH, in microns |
-| `-split_wire_width` | `um` | no | LEF SPLITWIREWIDTH, in microns - read-only, not written back by write_lef |
-| `-minimum_density` | `double` | no | LEF MINIMUMDENSITY, a percentage (0-100) |
-| `-maximum_density` | `double` | no | LEF MAXIMUMDENSITY, a percentage (0-100) |
-| `-density_check_step` | `um` | no | LEF DENSITYCHECKSTEP, in microns |
-| `-density_check_window` | `DensityCheckWindow` | no | LEF DENSITYCHECKWINDOW (length, width), in microns |
-| `-fill_active_spacing` | `um` | no | LEF FILLACTIVESPACING, in microns |
+| `-width` | `um` | no | The default routing width, in microns (LEF WIDTH); an empty value clears it |
+| `-pitch` | `um` | no | The routing pitch, in microns (LEF PITCH, single-value form only); an empty value clears it |
+| `-offset` | `um` | no | The routing offset, in microns (LEF OFFSET, single-value form only); an empty value clears it |
+| `-area` | `um2` | no | The minimum area, in square microns (LEF AREA); an empty value clears it |
+| `-resistance` | `double` | no | Resistance per square (ROUTING) or per cut (CUT), in the LEF file's own declared units (LEF RESISTANCE); an empty value clears it |
+| `-capacitance` | `double` | no | Capacitance per square, in the LEF file's own declared units (LEF CAPACITANCE); an empty value clears it |
+| `-height` | `um` | no | Layer height, in microns (LEF HEIGHT); an empty value clears it |
+| `-thickness` | `um` | no | Layer thickness, in microns (LEF THICKNESS); an empty value clears it |
+| `-wire_extension` | `um` | no | Default wire extension beyond a pin, in microns (LEF WIREEXTENSION); an empty value clears it |
+| `-shrinkage` | `um` | no | Shrinkage, in microns (LEF SHRINKAGE); an empty value clears it |
+| `-cap_multiplier` | `double` | no | Capacitance multiplier (LEF CAPMULTIPLIER); an empty value clears it |
+| `-edge_cap` | `double` | no | Edge capacitance, in the LEF file's own declared units (LEF EDGECAPACITANCE); an empty value clears it |
+| `-antenna_length` | `um` | no | Antenna length, in microns (LEF ANTENNALENGTHFACTOR - deprecated 5.3 syntax, but still parsed); an empty value clears it |
+| `-default_mask` | `int` | no | LEF MASK (layer-level default, LEF 5.8) - not to be confused with per-shape RECT/POLYGON/PATH MASK on Shape; an empty value clears it |
+| `-pitch_xy` | `Point` | no | Two-value PITCH form (LEF PITCH x y), in microns - mutually exclusive with pitch (single-value form); an empty value clears it |
+| `-offset_xy` | `Point` | no | Two-value OFFSET form (LEF OFFSET x y), in microns - mutually exclusive with offset; an empty value clears it |
+| `-diag_pitch` | `um` | no | Single-value DIAGPITCH, in microns - mutually exclusive with diag_pitch_xy; an empty value clears it |
+| `-diag_pitch_xy` | `Point` | no | Two-value DIAGPITCH (diag45/diag135 distances), in microns; an empty value clears it |
+| `-diag_spacing` | `um` | no | LEF DIAGSPACING, in microns; an empty value clears it |
+| `-diag_width` | `um` | no | LEF DIAGWIDTH, in microns; an empty value clears it |
+| `-diag_min_edge_length` | `um` | no | LEF DIAGMINEDGELENGTH, in microns; an empty value clears it |
+| `-max_width` | `um` | no | LEF MAXWIDTH, in microns; an empty value clears it |
+| `-min_width` | `um` | no | LEF MINWIDTH, in microns; an empty value clears it |
+| `-protrusion_width1` | `um` | no | LEF PROTRUSIONWIDTH's first width, in microns - all three protrusion_* fields are set together or not at all; an empty value clears it |
+| `-protrusion_length` | `um` | no | LEF PROTRUSIONWIDTH's LENGTH, in microns; an empty value clears it |
+| `-protrusion_width2` | `um` | no | LEF PROTRUSIONWIDTH's second WIDTH, in microns; an empty value clears it |
+| `-split_wire_width` | `um` | no | LEF SPLITWIREWIDTH, in microns - read-only, not written back by write_lef; an empty value clears it |
+| `-minimum_density` | `double` | no | LEF MINIMUMDENSITY, a percentage (0-100); an empty value clears it |
+| `-maximum_density` | `double` | no | LEF MAXIMUMDENSITY, a percentage (0-100); an empty value clears it |
+| `-density_check_step` | `um` | no | LEF DENSITYCHECKSTEP, in microns; an empty value clears it |
+| `-density_check_window` | `DensityCheckWindow` | no | LEF DENSITYCHECKWINDOW (length, width), in microns; an empty value clears it |
+| `-fill_active_spacing` | `um` | no | LEF FILLACTIVESPACING, in microns; an empty value clears it |
 
 ### update_layer_density_entry
 
@@ -1038,7 +1038,7 @@ Changes the given fields of a LayerDensityEntry; omitted flags leave a field unc
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-type` | `str` | no | PEAK, AVERAGE, or RMS |
-| `-one_entry` | `double` | no | Plain-scalar form value, in the LEF file's declared units |
+| `-one_entry` | `double` | no | Plain-scalar form value, in the LEF file's declared units; an empty value clears it |
 | `-frequency` | `double...` | no | AC-only FREQUENCY row, in Hz - no dbu conversion |
 | `-width` | `um...` | no | WIDTH row (ROUTING layers), in microns |
 | `-cutarea` | `um2...` | no | CUTAREA row (CUT layers), in square microns |
@@ -1054,9 +1054,9 @@ Changes the given fields of a MinStep; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-distance` | `um` | no | The minimum step distance, in microns (LEF MINSTEP) |
-| `-min_step_type` | `str` | no | INSIDECORNER, OUTSIDECORNER or STEP |
-| `-lengthsum` | `um` | no | MINSTEP ... LENGTHSUM value, in microns |
-| `-max_edges` | `int` | no | MINSTEP ... MAXEDGES value (5.7) |
+| `-min_step_type` | `str` | no | INSIDECORNER, OUTSIDECORNER or STEP; an empty value clears it |
+| `-lengthsum` | `um` | no | MINSTEP ... LENGTHSUM value, in microns; an empty value clears it |
+| `-max_edges` | `int` | no | MINSTEP ... MAXEDGES value (5.7); an empty value clears it |
 
 ### update_minimum_cut
 
@@ -1069,10 +1069,10 @@ Changes the given fields of a MinimumCut; omitted flags leave a field unchanged.
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-cuts` | `int` | no | Number of cuts required (LEF MINIMUMCUT) |
 | `-width` | `um` | no | Width above which the rule applies, in microns |
-| `-within` | `um` | no | MINIMUMCUT ... WITHIN distance, in microns (5.7) |
-| `-connection` | `str` | no | FROMABOVE or FROMBELOW |
-| `-length` | `um` | no | MINIMUMCUT ... LENGTH value, in microns |
-| `-distance` | `um` | no | MINIMUMCUT ... LENGTH ... WITHIN distance, in microns |
+| `-within` | `um` | no | MINIMUMCUT ... WITHIN distance, in microns (5.7); an empty value clears it |
+| `-connection` | `str` | no | FROMABOVE or FROMBELOW; an empty value clears it |
+| `-length` | `um` | no | MINIMUMCUT ... LENGTH value, in microns; an empty value clears it |
+| `-distance` | `um` | no | MINIMUMCUT ... LENGTH ... WITHIN distance, in microns; an empty value clears it |
 
 ### update_non_default_rule
 
@@ -1098,13 +1098,13 @@ Changes the given fields of a NonDefaultRuleLayer; omitted flags leave a field u
 | --- | --- | --- | --- |
 | `-non_default_rule` | `token` | no | Move it to this NonDefaultRule (token) |
 | `-layer_name` | `str` | no | The name of the layer being overridden |
-| `-width` | `um` | no | Overridden width, in microns |
-| `-spacing` | `um` | no | Overridden minimum spacing, in microns |
-| `-wire_extension` | `um` | no | Overridden wire extension, in microns |
-| `-resistance` | `double` | no | Overridden resistance per square, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable) |
-| `-capacitance` | `double` | no | Overridden capacitance per square, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable) |
-| `-edge_cap` | `double` | no | Overridden edge capacitance, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable) |
-| `-diag_width` | `um` | no | Overridden diagonal width, in microns (LEF 5.6) - read-only, not written back by write_lef |
+| `-width` | `um` | no | Overridden width, in microns; an empty value clears it |
+| `-spacing` | `um` | no | Overridden minimum spacing, in microns; an empty value clears it |
+| `-wire_extension` | `um` | no | Overridden wire extension, in microns; an empty value clears it |
+| `-resistance` | `double` | no | Overridden resistance per square, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable); an empty value clears it |
+| `-capacitance` | `double` | no | Overridden capacitance per square, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable); an empty value clears it |
+| `-edge_cap` | `double` | no | Overridden edge capacitance, in the LEF file's own declared units (obsolete since LEF 5.6, but still readable); an empty value clears it |
+| `-diag_width` | `um` | no | Overridden diagonal width, in microns (LEF 5.6) - read-only, not written back by write_lef; an empty value clears it |
 
 ### update_non_default_rule_via
 
@@ -1117,7 +1117,7 @@ Changes the given fields of a NonDefaultRuleVia; omitted flags leave a field unc
 | `-non_default_rule` | `token` | no | Move it to this NonDefaultRule (token) |
 | `-name` | `str` | no | The name of the via |
 | `-is_default` | `bool` | no | Whether this via is marked DEFAULT |
-| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units |
+| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units; an empty value clears it |
 
 ### update_prefer_enclosure_entry
 
@@ -1128,10 +1128,10 @@ Changes the given fields of a PreferEnclosureEntry; omitted flags leave a field 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
-| `-location` | `str` | no | ABOVE or BELOW |
+| `-location` | `str` | no | ABOVE or BELOW; an empty value clears it |
 | `-overhang1` | `um` | no | In microns |
 | `-overhang2` | `um` | no | In microns |
-| `-min_width` | `um` | no | Optional WIDTH, in microns |
+| `-min_width` | `um` | no | Optional WIDTH, in microns; an empty value clears it |
 
 ### update_property_definition
 
@@ -1145,10 +1145,10 @@ Changes the given fields of a PropertyDefinition; omitted flags leave a field un
 | `-owner_type` | `str` | no | Which construct this property applies to - LIBRARY, LAYER, VIA, VIARULE, NONDEFAULTRULE, MACRO, or PIN |
 | `-name` | `str` | no | The property name |
 | `-data_type` | `str` | no | The data type code - I(nteger), R(eal), S(tring), or Q(uoted string) |
-| `-range_min` | `double` | no | RANGE lower bound, in the property's own units |
-| `-range_max` | `double` | no | RANGE upper bound, in the property's own units |
-| `-default_number` | `double` | no | Default value, if data_type is I(nteger)/R(eal) |
-| `-default_string` | `str` | no | Default value, if data_type is S(tring)/Q(uoted string) |
+| `-range_min` | `double` | no | RANGE lower bound, in the property's own units; an empty value clears it |
+| `-range_max` | `double` | no | RANGE upper bound, in the property's own units; an empty value clears it |
+| `-default_number` | `double` | no | Default value, if data_type is I(nteger)/R(eal); an empty value clears it |
+| `-default_string` | `str` | no | Default value, if data_type is S(tring)/Q(uoted string); an empty value clears it |
 
 ### update_site
 
@@ -1160,9 +1160,9 @@ Changes the given fields of a Site; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-technology` | `token` | no | Move it to this Technology (token) |
 | `-name` | `str` | no | The name of the site |
-| `-site_class` | `str` | no | PAD, CORE or VIRTUAL (LEF CLASS) |
-| `-size` | `Point` | no | The site size, in microns (LEF SIZE) |
-| `-symmetry` | `Symmetry` | no | Which flips/rotations this site allows (LEF SYMMETRY) |
+| `-site_class` | `str` | no | PAD, CORE or VIRTUAL (LEF CLASS); an empty value clears it |
+| `-size` | `Point` | no | The site size, in microns (LEF SIZE); an empty value clears it |
+| `-symmetry` | `Symmetry` | no | Which flips/rotations this site allows (LEF SYMMETRY); an empty value clears it |
 
 ### update_spacing_rule
 
@@ -1174,36 +1174,36 @@ Changes the given fields of a SpacingRule; omitted flags leave a field unchanged
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-distance` | `um` | no | The spacing distance, in microns (LEF SPACING) |
-| `-range_min` | `um` | no | SPACING ... RANGE min, in microns |
-| `-range_max` | `um` | no | SPACING ... RANGE max, in microns |
+| `-range_min` | `um` | no | SPACING ... RANGE min, in microns; an empty value clears it |
+| `-range_max` | `um` | no | SPACING ... RANGE max, in microns; an empty value clears it |
 | `-range_use_length_threshold` | `bool` | no | RANGE ... USELENGTHTHRESHOLD was specified |
-| `-range_influence` | `um` | no | RANGE ... INFLUENCE value, in microns |
-| `-range_influence_range_min` | `um` | no | RANGE ... INFLUENCE ... RANGE min, in microns |
-| `-range_influence_range_max` | `um` | no | RANGE ... INFLUENCE ... RANGE max, in microns |
-| `-range_range_min` | `um` | no | SPACING ... RANGE a b RANGE min (the second, non-INFLUENCE RANGE), in microns |
-| `-range_range_max` | `um` | no | The second RANGE's max, in microns |
-| `-length_threshold` | `um` | no | SPACING ... LENGTHTHRESHOLD value, in microns |
-| `-length_threshold_range_min` | `um` | no | SPACING ... LENGTHTHRESHOLD value RANGE min, in microns - separate from range_min |
-| `-length_threshold_range_max` | `um` | no | SPACING ... LENGTHTHRESHOLD value RANGE max - see length_threshold_range_min, in microns |
+| `-range_influence` | `um` | no | RANGE ... INFLUENCE value, in microns; an empty value clears it |
+| `-range_influence_range_min` | `um` | no | RANGE ... INFLUENCE ... RANGE min, in microns; an empty value clears it |
+| `-range_influence_range_max` | `um` | no | RANGE ... INFLUENCE ... RANGE max, in microns; an empty value clears it |
+| `-range_range_min` | `um` | no | SPACING ... RANGE a b RANGE min (the second, non-INFLUENCE RANGE), in microns; an empty value clears it |
+| `-range_range_max` | `um` | no | The second RANGE's max, in microns; an empty value clears it |
+| `-length_threshold` | `um` | no | SPACING ... LENGTHTHRESHOLD value, in microns; an empty value clears it |
+| `-length_threshold_range_min` | `um` | no | SPACING ... LENGTHTHRESHOLD value RANGE min, in microns - separate from range_min; an empty value clears it |
+| `-length_threshold_range_max` | `um` | no | SPACING ... LENGTHTHRESHOLD value RANGE max - see length_threshold_range_min, in microns; an empty value clears it |
 | `-center_to_center` | `bool` | no | CENTERTOCENTER was specified |
 | `-same_net` | `bool` | no | SAMENET was specified |
 | `-same_net_pg_only` | `bool` | no | SAMENET PGONLY was specified |
 | `-parallel_overlap` | `bool` | no | PARALLELOVERLAP was specified |
-| `-end_of_line_width` | `um` | no | ENDOFLINE width, in microns |
-| `-end_of_line_within` | `um` | no | ENDOFLINE ... WITHIN distance, in microns |
-| `-parallel_edge_space` | `um` | no | ENDOFLINE ... PARALLELEDGE space, in microns |
-| `-parallel_edge_within` | `um` | no | PARALLELEDGE ... WITHIN distance, in microns |
+| `-end_of_line_width` | `um` | no | ENDOFLINE width, in microns; an empty value clears it |
+| `-end_of_line_within` | `um` | no | ENDOFLINE ... WITHIN distance, in microns; an empty value clears it |
+| `-parallel_edge_space` | `um` | no | ENDOFLINE ... PARALLELEDGE space, in microns; an empty value clears it |
+| `-parallel_edge_within` | `um` | no | PARALLELEDGE ... WITHIN distance, in microns; an empty value clears it |
 | `-two_edges` | `bool` | no | PARALLELEDGE ... TWOEDGES was specified |
-| `-notch_length` | `um` | no | SPACING ... NOTCHLENGTH, in microns - read-only, not written back by write_lef |
-| `-end_of_notch_width` | `um` | no | SPACING ... ENDOFNOTCHWIDTH, in microns - read-only, not written back by write_lef |
-| `-end_of_notch_spacing` | `um` | no | ENDOFNOTCHWIDTH ... NOTCHSPACING, in microns |
-| `-end_of_notch_length` | `um` | no | ENDOFNOTCHWIDTH ... NOTCHLENGTH, in microns |
-| `-second_layer_name` | `str` | no | SPACING ... LAYER name (CUT inter-layer spacing) |
+| `-notch_length` | `um` | no | SPACING ... NOTCHLENGTH, in microns - read-only, not written back by write_lef; an empty value clears it |
+| `-end_of_notch_width` | `um` | no | SPACING ... ENDOFNOTCHWIDTH, in microns - read-only, not written back by write_lef; an empty value clears it |
+| `-end_of_notch_spacing` | `um` | no | ENDOFNOTCHWIDTH ... NOTCHSPACING, in microns; an empty value clears it |
+| `-end_of_notch_length` | `um` | no | ENDOFNOTCHWIDTH ... NOTCHLENGTH, in microns; an empty value clears it |
+| `-second_layer_name` | `str` | no | SPACING ... LAYER name (CUT inter-layer spacing); an empty value clears it |
 | `-second_layer_stack` | `bool` | no | LAYER ... STACK was specified |
-| `-adjacent_cuts` | `int` | no | ADJACENTCUTS count |
-| `-adjacent_within` | `um` | no | ADJACENTCUTS ... WITHIN distance, in microns |
+| `-adjacent_cuts` | `int` | no | ADJACENTCUTS count; an empty value clears it |
+| `-adjacent_within` | `um` | no | ADJACENTCUTS ... WITHIN distance, in microns; an empty value clears it |
 | `-adjacent_except_same_pg_net` | `bool` | no | ADJACENTCUTS ... EXCEPTSAMEPGNET was specified |
-| `-area` | `um2` | no | SPACING ... AREA value, in square microns (LEF 5.7, CUT layers only) |
+| `-area` | `um2` | no | SPACING ... AREA value, in square microns (LEF 5.7, CUT layers only); an empty value clears it |
 
 ### update_technology
 
@@ -1214,28 +1214,28 @@ Changes the given fields of a Technology; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-database_units_microns` | `double` | no | Database units per micron (LEF UNITS DATABASE MICRONS) |
-| `-capacitance_units_pf` | `double` | no | LEF UNITS CAPACITANCE PICOFARADS <value> |
-| `-resistance_units_ohms` | `double` | no | LEF UNITS RESISTANCE OHMS <value> |
-| `-power_units_mw` | `double` | no | LEF UNITS POWER MILLIWATTS <value> |
-| `-current_units_ma` | `double` | no | LEF UNITS CURRENT MILLIAMPS <value> |
-| `-voltage_units_v` | `double` | no | LEF UNITS VOLTAGE VOLTS <value> |
-| `-frequency_units_mhz` | `double` | no | LEF UNITS FREQUENCY MEGAHERTZ <value> |
-| `-bus_bit_chars` | `str` | no | The bus bit delimiter characters (LEF BUSBITCHARS), e.g. "<>" |
-| `-divider_char` | `str` | no | The hierarchy divider character (LEF DIVIDERCHAR), e.g. "/" |
+| `-capacitance_units_pf` | `double` | no | LEF UNITS CAPACITANCE PICOFARADS <value>; an empty value clears it |
+| `-resistance_units_ohms` | `double` | no | LEF UNITS RESISTANCE OHMS <value>; an empty value clears it |
+| `-power_units_mw` | `double` | no | LEF UNITS POWER MILLIWATTS <value>; an empty value clears it |
+| `-current_units_ma` | `double` | no | LEF UNITS CURRENT MILLIAMPS <value>; an empty value clears it |
+| `-voltage_units_v` | `double` | no | LEF UNITS VOLTAGE VOLTS <value>; an empty value clears it |
+| `-frequency_units_mhz` | `double` | no | LEF UNITS FREQUENCY MEGAHERTZ <value>; an empty value clears it |
+| `-bus_bit_chars` | `str` | no | The bus bit delimiter characters (LEF BUSBITCHARS), e.g. "<>"; an empty value clears it |
+| `-divider_char` | `str` | no | The hierarchy divider character (LEF DIVIDERCHAR), e.g. "/"; an empty value clears it |
 | `-fixed_mask` | `bool` | no | Top-level LEF FIXEDMASK was specified - distinct from Abstract.is_fixed_mask (LEF MACRO ... FIXEDMASK) |
-| `-use_min_spacing_obs` | `bool` | no | LEF USEMINSPACING OBS ON|OFF |
-| `-use_min_spacing_pin` | `bool` | no | LEF USEMINSPACING PIN ON|OFF |
-| `-clearance_measure` | `str` | no | LEF CLEARANCEMEASURE (EUCLIDEAN or MAXXY) |
-| `-manufacturing_grid` | `double` | no | LEF MANUFACTURINGGRID, in microns |
-| `-fin_pitch` | `um` | no | FinFET grid pitch, in microns - overrides the pitch of a LIBRARY LEF58_FINFET property |
-| `-fin_offset` | `um` | no | FinFET grid offset, in microns - overrides LEF58_FINFET's OFFSET (0 if neither is given) |
-| `-fin_direction` | `RoutingDirection` | no | FinFET direction (H: horizontal fins, the grid snaps Y; V: vertical fins, snaps X) - overrides LEF58_FINFET's HORIZONTAL/VERTICAL (HORIZONTAL if neither is given) |
-| `-max_via_stack` | `int` | no | LEF MAXVIASTACK value |
-| `-max_via_stack_bottom_layer` | `str` | no | LEF MAXVIASTACK ... RANGE bottomLayer |
-| `-max_via_stack_top_layer` | `str` | no | LEF MAXVIASTACK ... RANGE topLayer |
-| `-antenna_input_gate_area` | `double` | no | Top-level LEF ANTENNAINPUTGATEAREA (legacy pre-5.0 default, distinct from a PIN's own per-pin ANTENNAGATEAREA) |
-| `-antenna_inout_diff_area` | `double` | no | Top-level LEF ANTENNAINOUTDIFFAREA (legacy pre-5.0 default) |
-| `-antenna_output_diff_area` | `double` | no | Top-level LEF ANTENNAOUTPUTDIFFAREA (legacy pre-5.0 default) |
+| `-use_min_spacing_obs` | `bool` | no | LEF USEMINSPACING OBS ON|OFF; an empty value clears it |
+| `-use_min_spacing_pin` | `bool` | no | LEF USEMINSPACING PIN ON|OFF; an empty value clears it |
+| `-clearance_measure` | `str` | no | LEF CLEARANCEMEASURE (EUCLIDEAN or MAXXY); an empty value clears it |
+| `-manufacturing_grid` | `double` | no | LEF MANUFACTURINGGRID, in microns; an empty value clears it |
+| `-fin_pitch` | `um` | no | FinFET grid pitch, in microns - overrides the pitch of a LIBRARY LEF58_FINFET property; an empty value clears it |
+| `-fin_offset` | `um` | no | FinFET grid offset, in microns - overrides LEF58_FINFET's OFFSET (0 if neither is given); an empty value clears it |
+| `-fin_direction` | `RoutingDirection` | no | FinFET direction (H: horizontal fins, the grid snaps Y; V: vertical fins, snaps X) - overrides LEF58_FINFET's HORIZONTAL/VERTICAL (HORIZONTAL if neither is given); an empty value clears it |
+| `-max_via_stack` | `int` | no | LEF MAXVIASTACK value; an empty value clears it |
+| `-max_via_stack_bottom_layer` | `str` | no | LEF MAXVIASTACK ... RANGE bottomLayer; an empty value clears it |
+| `-max_via_stack_top_layer` | `str` | no | LEF MAXVIASTACK ... RANGE topLayer; an empty value clears it |
+| `-antenna_input_gate_area` | `double` | no | Top-level LEF ANTENNAINPUTGATEAREA (legacy pre-5.0 default, distinct from a PIN's own per-pin ANTENNAGATEAREA); an empty value clears it |
+| `-antenna_inout_diff_area` | `double` | no | Top-level LEF ANTENNAINOUTDIFFAREA (legacy pre-5.0 default); an empty value clears it |
+| `-antenna_output_diff_area` | `double` | no | Top-level LEF ANTENNAOUTPUTDIFFAREA (legacy pre-5.0 default); an empty value clears it |
 
 ### update_two_widths_spacing_entry
 
@@ -1247,7 +1247,7 @@ Changes the given fields of a TwoWidthsSpacingEntry; omitted flags leave a field
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | Move it to this Layer (token) |
 | `-width` | `um` | no | In microns |
-| `-prl` | `um` | no | Optional PRL (parallel run length), in microns |
+| `-prl` | `um` | no | Optional PRL (parallel run length), in microns; an empty value clears it |
 | `-spacings` | `um...` | no | One spacing value per column, in microns |
 
 ### update_via
@@ -1261,7 +1261,7 @@ Changes the given fields of a Via; omitted flags leave a field unchanged.
 | `-technology` | `token` | no | Move it to this Technology (token) |
 | `-name` | `str` | no | The name of the via |
 | `-is_default` | `bool` | no | Whether this via is the DEFAULT via for its layer pair (LEF VIA name DEFAULT) |
-| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units (LEF RESISTANCE) - mutually exclusive with via_rule |
+| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units (LEF RESISTANCE) - mutually exclusive with via_rule; an empty value clears it |
 
 ### update_via_layer
 
@@ -1300,16 +1300,16 @@ Changes the given fields of a ViaRuleLayer; omitted flags leave a field unchange
 | `-via_rule` | `token` | no | Move it to this ViaRule (token) |
 | `-layer_name` | `str` | no | The name of the layer |
 | `-direction` | `RoutingDirection` | no | The layer direction (LEF DIRECTION) |
-| `-width_min` | `um` | no | Minimum width, in microns (LEF WIDTH min) |
-| `-width_max` | `um` | no | Maximum width, in microns (LEF WIDTH max) |
-| `-overhang` | `um` | no | Overhang, in microns (LEF OVERHANG) |
-| `-metal_overhang` | `um` | no | Metal overhang, in microns (LEF METALOVERHANG) |
-| `-enclosure_overhang1` | `um` | no | First enclosure overhang, in microns (LEF ENCLOSURE overhang1 - 5.5 alternative to OVERHANG) |
-| `-enclosure_overhang2` | `um` | no | Second enclosure overhang, in microns (LEF ENCLOSURE overhang2 - 5.5 alternative to OVERHANG) |
-| `-spacing_step_x` | `um` | no | Spacing step in x, in microns (LEF SPACING x) |
-| `-spacing_step_y` | `um` | no | Spacing step in y, in microns (LEF SPACING y) |
-| `-rect` | `Rect` | no | The cut rect, in microns (LEF RECT - GENERATE's cut layer only) |
-| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units (LEF RESISTANCE) |
+| `-width_min` | `um` | no | Minimum width, in microns (LEF WIDTH min); an empty value clears it |
+| `-width_max` | `um` | no | Maximum width, in microns (LEF WIDTH max); an empty value clears it |
+| `-overhang` | `um` | no | Overhang, in microns (LEF OVERHANG); an empty value clears it |
+| `-metal_overhang` | `um` | no | Metal overhang, in microns (LEF METALOVERHANG); an empty value clears it |
+| `-enclosure_overhang1` | `um` | no | First enclosure overhang, in microns (LEF ENCLOSURE overhang1 - 5.5 alternative to OVERHANG); an empty value clears it |
+| `-enclosure_overhang2` | `um` | no | Second enclosure overhang, in microns (LEF ENCLOSURE overhang2 - 5.5 alternative to OVERHANG); an empty value clears it |
+| `-spacing_step_x` | `um` | no | Spacing step in x, in microns (LEF SPACING x); an empty value clears it |
+| `-spacing_step_y` | `um` | no | Spacing step in y, in microns (LEF SPACING y); an empty value clears it |
+| `-rect` | `Rect` | no | The cut rect, in microns (LEF RECT - GENERATE's cut layer only); an empty value clears it |
+| `-resistance` | `double` | no | Resistance, in the LEF file's own declared units (LEF RESISTANCE); an empty value clears it |
 
 ### update_via_rule_reference
 
@@ -1320,18 +1320,18 @@ Changes the given fields of a ViaRuleReference; omitted flags leave a field unch
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-via_rule_name` | `str` | no | The name of the referenced VIARULE |
-| `-cut_size` | `Point` | no | The cut size, in microns (LEF CUTSIZE) |
+| `-cut_size` | `Point` | no | The cut size, in microns (LEF CUTSIZE); an empty value clears it |
 | `-bot_layer_name` | `str` | no | The bottom metal layer name (LEF LAYERS botLayer cutLayer topLayer) |
 | `-cut_layer_name` | `str` | no | The cut layer name (LEF LAYERS botLayer cutLayer topLayer) |
 | `-top_layer_name` | `str` | no | The top metal layer name (LEF LAYERS botLayer cutLayer topLayer) |
-| `-cut_spacing` | `Point` | no | The cut spacing, in microns (LEF CUTSPACING) |
-| `-bot_enclosure` | `Point` | no | The bottom layer enclosure, in microns (LEF ENCLOSURE, bottom pair) |
-| `-top_enclosure` | `Point` | no | The top layer enclosure, in microns (LEF ENCLOSURE, top pair) |
-| `-num_cut_rows` | `int` | no | Number of cut rows (LEF ROWCOL) - a single cut if not given |
-| `-num_cut_cols` | `int` | no | Number of cut columns (LEF ROWCOL) - a single cut if not given |
-| `-origin` | `Point` | no | Offset of the cut array's own center from the via's own placement point, in microns (LEF VIARULE-inside-VIA ORIGIN) - the array is centered on the placement point if not given |
-| `-bot_offset` | `Point` | no | Offset of the bottom metal layer's own enclosure-rect center from the cut array's own center, in microns (LEF VIARULE-inside-VIA OFFSET, bottom pair) - the enclosure rect is centered on the cut array if not given |
-| `-top_offset` | `Point` | no | Same as bot_offset, for the top metal layer's own enclosure rect (LEF VIARULE-inside-VIA OFFSET, top pair) |
+| `-cut_spacing` | `Point` | no | The cut spacing, in microns (LEF CUTSPACING); an empty value clears it |
+| `-bot_enclosure` | `Point` | no | The bottom layer enclosure, in microns (LEF ENCLOSURE, bottom pair); an empty value clears it |
+| `-top_enclosure` | `Point` | no | The top layer enclosure, in microns (LEF ENCLOSURE, top pair); an empty value clears it |
+| `-num_cut_rows` | `int` | no | Number of cut rows (LEF ROWCOL) - a single cut if not given; an empty value clears it |
+| `-num_cut_cols` | `int` | no | Number of cut columns (LEF ROWCOL) - a single cut if not given; an empty value clears it |
+| `-origin` | `Point` | no | Offset of the cut array's own center from the via's own placement point, in microns (LEF VIARULE-inside-VIA ORIGIN) - the array is centered on the placement point if not given; an empty value clears it |
+| `-bot_offset` | `Point` | no | Offset of the bottom metal layer's own enclosure-rect center from the cut array's own center, in microns (LEF VIARULE-inside-VIA OFFSET, bottom pair) - the enclosure rect is centered on the cut array if not given; an empty value clears it |
+| `-top_offset` | `Point` | no | Same as bot_offset, for the top metal layer's own enclosure rect (LEF VIARULE-inside-VIA OFFSET, top pair); an empty value clears it |
 
 ## Abstract
 
@@ -1658,16 +1658,16 @@ Changes the given fields of a Abstract; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-design` | `token` | no | Move it to this Design (token) |
-| `-type` | `str` | no | Type or class of abstract, e.g. CORE, PAD, SPACER, ENDCAP, COVER etc (LEF MACRO CLASS) |
-| `-size` | `Point` | no | The width and height of the block |
-| `-origin` | `Point` | no | The origin of the block |
-| `-bbox` | `Rect` | no | The bbox of the boundary |
-| `-symmetry` | `Symmetry` | no | The symmetry of the abstract |
-| `-site` | `str` | no | The name of the SITE - mutually exclusive with site_placements |
-| `-eeq` | `str` | no | Electrically-equivalent macro name (LEF EEQ) |
-| `-leq` | `str` | no | Logically-equivalent macro name (LEF LEQ) |
-| `-power` | `double` | no | Macro-level power consumption, in the LEF file's own declared units (LEF POWER) |
-| `-source` | `str` | no | How this macro was created - USER, GENERATE or BLOCK (LEF SOURCE, obsolete since 5.6 but still parsed) |
+| `-type` | `str` | no | Type or class of abstract, e.g. CORE, PAD, SPACER, ENDCAP, COVER etc (LEF MACRO CLASS); an empty value clears it |
+| `-size` | `Point` | no | The width and height of the block; an empty value clears it |
+| `-origin` | `Point` | no | The origin of the block; an empty value clears it |
+| `-bbox` | `Rect` | no | The bbox of the boundary; an empty value clears it |
+| `-symmetry` | `Symmetry` | no | The symmetry of the abstract; an empty value clears it |
+| `-site` | `str` | no | The name of the SITE - mutually exclusive with site_placements; an empty value clears it |
+| `-eeq` | `str` | no | Electrically-equivalent macro name (LEF EEQ); an empty value clears it |
+| `-leq` | `str` | no | Logically-equivalent macro name (LEF LEQ); an empty value clears it |
+| `-power` | `double` | no | Macro-level power consumption, in the LEF file's own declared units (LEF POWER); an empty value clears it |
+| `-source` | `str` | no | How this macro was created - USER, GENERATE or BLOCK (LEF SOURCE, obsolete since 5.6 but still parsed); an empty value clears it |
 | `-is_fixed_mask` | `bool` | no | Whether FIXEDMASK was specified (LEF 5.8) |
 
 ### update_foreign
@@ -1679,8 +1679,8 @@ Changes the given fields of a Foreign; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-name` | `str` | no | The foreign cell name (usually the same as the design name) |
-| `-origin` | `Point` | no | The foreign origin - optional in LEF FOREIGN; if not given, no point was written (it is not (0,0)) |
-| `-orient` | `Orientation` | no | The foreign orientation - also optional independently of origin ('FOREIGN name ( x y ) ;' with no orientation is legal) |
+| `-origin` | `Point` | no | The foreign origin - optional in LEF FOREIGN; if not given, no point was written (it is not (0,0)); an empty value clears it |
+| `-orient` | `Orientation` | no | The foreign orientation - also optional independently of origin ('FOREIGN name ( x y ) ;' with no orientation is legal); an empty value clears it |
 
 ### update_macro_density_layer
 
@@ -1704,12 +1704,12 @@ Changes the given fields of a MacroSitePlacement; omitted flags leave a field un
 | --- | --- | --- | --- |
 | `-abstract` | `token` | no | Move it to this Abstract (token) |
 | `-site_name` | `str` | no | The name of the site |
-| `-origin` | `Point` | no | In microns |
+| `-origin` | `Point` | no | In microns; an empty value clears it |
 | `-orient` | `Orientation` | no | The orientation of this placement |
-| `-num_x` | `int` | no | Optional LEF DO n |
-| `-num_y` | `int` | no | Optional LEF BY m |
-| `-step_x` | `um` | no | Optional LEF STEP x, in microns |
-| `-step_y` | `um` | no | Optional LEF STEP y, in microns |
+| `-num_x` | `int` | no | Optional LEF DO n; an empty value clears it |
+| `-num_y` | `int` | no | Optional LEF BY m; an empty value clears it |
+| `-step_x` | `um` | no | Optional LEF STEP x, in microns; an empty value clears it |
+| `-step_y` | `um` | no | Optional LEF STEP y, in microns; an empty value clears it |
 
 ### update_obstruction
 
@@ -1743,18 +1743,18 @@ Changes the given fields of a Terminal; omitted flags leave a field unchanged.
 | `-abstract` | `token` | no | Move it to this Abstract (token) |
 | `-name` | `str` | no | Name of the terminal - unique within its abstract |
 | `-direction` | `SignalDirection` | no | The direction of the terminal |
-| `-shape` | `str` | no | ABUTMENT, RING or FEEDTHRU (LEF PIN SHAPE) |
-| `-use` | `SignalUse` | no | What the pin carries (LEF PIN USE) - SIGNAL when unset |
-| `-must_join` | `str` | no | The name of another pin this one must be joined with (LEF PIN MUSTJOIN) |
-| `-net_expr` | `str` | no | A verbatim NETEXPR string (LEF 5.6), round-tripped as-is rather than parsed |
-| `-leq` | `str` | no | This pin's own logically-equivalent-pin name (LEF PIN LEQ) - distinct from the macro-level Abstract.leq |
-| `-taper_rule` | `str` | no | LEF PIN TAPERRULE |
-| `-supply_sensitivity` | `str` | no | LEF PIN SUPPLYSENSITIVITY (5.6) - net name |
-| `-ground_sensitivity` | `str` | no | LEF PIN GROUNDSENSITIVITY (5.6) - net name |
-| `-rise_slew_limit` | `double` | no | LEF PIN RISESLEWLIMIT, in the LEF file's declared units - read-only, not written back by write_lef |
-| `-fall_slew_limit` | `double` | no | LEF PIN FALLSLEWLIMIT, in the LEF file's declared units - read-only, not written back by write_lef |
-| `-max_load` | `double` | no | LEF PIN MAXLOAD, in the LEF file's declared units - read-only, not written back by write_lef |
-| `-max_delay` | `double` | no | LEF PIN MAXDELAY, in the LEF file's declared units - read-only, not written back by write_lef |
+| `-shape` | `str` | no | ABUTMENT, RING or FEEDTHRU (LEF PIN SHAPE); an empty value clears it |
+| `-use` | `SignalUse` | no | What the pin carries (LEF PIN USE) - SIGNAL when unset; an empty value clears it |
+| `-must_join` | `str` | no | The name of another pin this one must be joined with (LEF PIN MUSTJOIN); an empty value clears it |
+| `-net_expr` | `str` | no | A verbatim NETEXPR string (LEF 5.6), round-tripped as-is rather than parsed; an empty value clears it |
+| `-leq` | `str` | no | This pin's own logically-equivalent-pin name (LEF PIN LEQ) - distinct from the macro-level Abstract.leq; an empty value clears it |
+| `-taper_rule` | `str` | no | LEF PIN TAPERRULE; an empty value clears it |
+| `-supply_sensitivity` | `str` | no | LEF PIN SUPPLYSENSITIVITY (5.6) - net name; an empty value clears it |
+| `-ground_sensitivity` | `str` | no | LEF PIN GROUNDSENSITIVITY (5.6) - net name; an empty value clears it |
+| `-rise_slew_limit` | `double` | no | LEF PIN RISESLEWLIMIT, in the LEF file's declared units - read-only, not written back by write_lef; an empty value clears it |
+| `-fall_slew_limit` | `double` | no | LEF PIN FALLSLEWLIMIT, in the LEF file's declared units - read-only, not written back by write_lef; an empty value clears it |
+| `-max_load` | `double` | no | LEF PIN MAXLOAD, in the LEF file's declared units - read-only, not written back by write_lef; an empty value clears it |
+| `-max_delay` | `double` | no | LEF PIN MAXDELAY, in the LEF file's declared units - read-only, not written back by write_lef; an empty value clears it |
 
 ### update_terminal_port
 
@@ -1765,7 +1765,7 @@ Changes the given fields of a TerminalPort; omitted flags leave a field unchange
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-terminal` | `token` | no | Move it to this Terminal (token) |
-| `-port_class` | `str` | no | LEF PORT CLASS (NONE/CORE/BUMP) |
+| `-port_class` | `str` | no | LEF PORT CLASS (NONE/CORE/BUMP); an empty value clears it |
 
 ### write_lef
 
@@ -2286,11 +2286,11 @@ Changes the given fields of a Blockage; omitted flags leave a field unchanged.
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-placement` | `token` | no | The placed instance this blockage is scoped to, if any |
 | `-kind` | `BlockageKind` | no | Whether this is a routing-layer or placement blockage |
-| `-layer_name` | `str` | no | The name of the blocked routing layer, as read - set only for a ROUTING blockage |
-| `-spacing` | `um` | no | Minimum spacing override, in microns (DEF BLOCKAGES SPACING) - ROUTING only, mutually exclusive with design_rule_width |
-| `-design_rule_width` | `um` | no | Effective width for design rule checks, in microns (DEF BLOCKAGES DESIGNRULEWIDTH) - ROUTING only, mutually exclusive with spacing |
+| `-layer_name` | `str` | no | The name of the blocked routing layer, as read - set only for a ROUTING blockage; an empty value clears it |
+| `-spacing` | `um` | no | Minimum spacing override, in microns (DEF BLOCKAGES SPACING) - ROUTING only, mutually exclusive with design_rule_width; an empty value clears it |
+| `-design_rule_width` | `um` | no | Effective width for design rule checks, in microns (DEF BLOCKAGES DESIGNRULEWIDTH) - ROUTING only, mutually exclusive with spacing; an empty value clears it |
 | `-is_soft` | `bool` | no | PLACEMENT ... SOFT - PLACEMENT only |
-| `-placement_max_density` | `double` | no | PLACEMENT ... PARTIAL maxDensity (0-100) |
+| `-placement_max_density` | `double` | no | PLACEMENT ... PARTIAL maxDensity (0-100); an empty value clears it |
 
 ### update_g_cell_grid
 
@@ -2338,12 +2338,12 @@ Changes the given fields of a PhysicalPort; omitted flags leave a field unchange
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-net` | `token` | no | The logical Net this pin connects to, resolved by `link` against `net_name`; an empty value clears it |
 | `-name` | `str` | no | The name of the pin - unique within its layout |
-| `-net_name` | `str` | no | The name of the net this pin connects to, as read (DEF PINS NET) - see `net` for the resolved link |
-| `-direction` | `SignalDirection` | no | The direction of the pin |
-| `-use` | `SignalUse` | no | What the pin carries (DEF PINS USE) - SIGNAL when unset |
-| `-placement_status` | `PlacementStatus` | no | Placement status |
-| `-location` | `Point` | no | The pin's location, in microns |
-| `-orientation` | `Orientation` | no | Placement orientation |
+| `-net_name` | `str` | no | The name of the net this pin connects to, as read (DEF PINS NET) - see `net` for the resolved link; an empty value clears it |
+| `-direction` | `SignalDirection` | no | The direction of the pin; an empty value clears it |
+| `-use` | `SignalUse` | no | What the pin carries (DEF PINS USE) - SIGNAL when unset; an empty value clears it |
+| `-placement_status` | `PlacementStatus` | no | Placement status; an empty value clears it |
+| `-location` | `Point` | no | The pin's location, in microns; an empty value clears it |
+| `-orientation` | `Orientation` | no | Placement orientation; an empty value clears it |
 
 ### update_physical_port_segment
 
@@ -2354,9 +2354,9 @@ Changes the given fields of a PhysicalPortSegment; omitted flags leave a field u
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-physical_port` | `token` | no | Move it to this PhysicalPort (token) |
-| `-placement_status` | `PlacementStatus` | no | This segment's own placement status - for a simple (non-multi-port) pin the placement is on the parent PhysicalPort instead |
-| `-location` | `Point` | no | This segment's own location, in microns |
-| `-orientation` | `Orientation` | no | This segment's own orientation |
+| `-placement_status` | `PlacementStatus` | no | This segment's own placement status - for a simple (non-multi-port) pin the placement is on the parent PhysicalPort instead; an empty value clears it |
+| `-location` | `Point` | no | This segment's own location, in microns; an empty value clears it |
+| `-orientation` | `Orientation` | no | This segment's own orientation; an empty value clears it |
 
 ### update_placement
 
@@ -2372,10 +2372,10 @@ Changes the given fields of a Placement; omitted flags leave a field unchanged.
 | `-name` | `str` | no | The name of the instance - unique within its layout |
 | `-physical_only` | `bool` | no | Set by `link` when no Instance in the sibling Schematic matches this Placement's name (e.g. a filler/decap cell with no logical counterpart) - not a DEF-native concept, always False until `link` runs |
 | `-placement_status` | `PlacementStatus` | no | Placement status (DEF COMPONENTS FIXED/COVER/PLACED/UNPLACED/SOFTFIXED) |
-| `-location` | `Point` | no | The location of the lower-left corner of this instance, in microns |
-| `-orientation` | `Orientation` | no | Placement orientation |
-| `-weight` | `double` | no | DEF COMPONENTS WEIGHT |
-| `-source` | `str` | no | DEF COMPONENTS SOURCE (NETLIST/DIST/USER/TIMING) |
+| `-location` | `Point` | no | The location of the lower-left corner of this instance, in microns; an empty value clears it |
+| `-orientation` | `Orientation` | no | Placement orientation; an empty value clears it |
+| `-weight` | `double` | no | DEF COMPONENTS WEIGHT; an empty value clears it |
+| `-source` | `str` | no | DEF COMPONENTS SOURCE (NETLIST/DIST/USER/TIMING); an empty value clears it |
 
 ### update_region
 
@@ -2387,7 +2387,7 @@ Changes the given fields of a Region; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-name` | `str` | no | The name of the region - unique within its layout |
-| `-region_type` | `str` | no | FENCE or GUIDE (DEF REGIONS TYPE) |
+| `-region_type` | `str` | no | FENCE or GUIDE (DEF REGIONS TYPE); an empty value clears it |
 | `-rects` | `Rect...` | no | The region's rects (a region can be a multi-rect rectilinear area) |
 
 ### update_route
@@ -2401,9 +2401,9 @@ Changes the given fields of a Route; omitted flags leave a field unchanged.
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-net` | `token` | no | The logical Net this routes, resolved by `link` against `name`; an empty value clears it |
 | `-name` | `str` | no | The name of the net this routes, as read - unique within its layout. See net for the resolved link |
-| `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only |
-| `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only |
-| `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset |
+| `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only; an empty value clears it |
+| `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only; an empty value clears it |
+| `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset; an empty value clears it |
 | `-shield_nets` | `str...` | no | The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index |
 
 ### update_row
@@ -2417,12 +2417,12 @@ Changes the given fields of a Row; omitted flags leave a field unchanged.
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-name` | `str` | no | The name of the row |
 | `-site_name` | `str` | no | The name of the site this row is built from, as read (DEF ROW macro name) - a plain name, not a reference to a Site |
-| `-origin` | `Point` | no | The row's origin, in microns |
+| `-origin` | `Point` | no | The row's origin, in microns; an empty value clears it |
 | `-orientation` | `Orientation` | no | The row's orientation |
-| `-num_x` | `int` | no | Number of site repeats in X (DEF ROW DO n) |
-| `-num_y` | `int` | no | Number of site repeats in Y (DEF ROW BY m) |
-| `-step_x` | `um` | no | Step in X between repeats, in microns (DEF ROW STEP) |
-| `-step_y` | `um` | no | Step in Y between repeats, in microns (DEF ROW STEP) |
+| `-num_x` | `int` | no | Number of site repeats in X (DEF ROW DO n); an empty value clears it |
+| `-num_y` | `int` | no | Number of site repeats in Y (DEF ROW BY m); an empty value clears it |
+| `-step_x` | `um` | no | Step in X between repeats, in microns (DEF ROW STEP); an empty value clears it |
+| `-step_y` | `um` | no | Step in Y between repeats, in microns (DEF ROW STEP); an empty value clears it |
 
 ### update_track
 
@@ -2438,7 +2438,7 @@ Changes the given fields of a Track; omitted flags leave a field unchanged.
 | `-count` | `int` | no | Number of tracks (DEF TRACKS DO ... n) |
 | `-step` | `um` | no | Spacing between tracks, in microns (DEF TRACKS STEP) |
 | `-layer_names` | `str...` | no | Layers this track pattern applies to, as read - plain name references, same convention as Abstract.site |
-| `-mask` | `int` | no | MASK color (DEF 5.8) |
+| `-mask` | `int` | no | MASK color (DEF 5.8); an empty value clears it |
 | `-same_mask` | `bool` | no | Whether SAMEMASK was specified (DEF 5.8) |
 
 ### update_wire
@@ -2451,9 +2451,9 @@ Changes the given fields of a Wire; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-route` | `token` | no | Move it to this Route (token) |
 | `-layer` | `token` | no | The routing layer, as a layer:<name> token |
-| `-routing_status` | `RoutingStatus` | no | Wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset |
-| `-route_shape` | `RouteShape` | no | What this wiring is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN) |
-| `-shield_index` | `int` | no | For SHIELD wiring: the index into its route's shield_nets of the net it shields |
+| `-routing_status` | `RoutingStatus` | no | Wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset; an empty value clears it |
+| `-route_shape` | `RouteShape` | no | What this wiring is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN); an empty value clears it |
+| `-shield_index` | `int` | no | For SHIELD wiring: the index into its route's shield_nets of the net it shields; an empty value clears it |
 | `-is_special` | `bool` | no | Whether this is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
 
 ### write_def
@@ -2849,11 +2849,11 @@ Changes the given fields of an instance; omitted flags leave a field unchanged.
 | `-schematic` | `token` | no | Move it to this schematic (token) |
 | `-reference_design` | `token` | no | The design it's an instance of, once resolved - never set for a placeholder instance |
 | `-name` | `str` | no | The instance's name - unique within its schematic |
-| `-reference_name` | `str` | no | The name of the referenced design, if known |
-| `-location` | `Point` | no | The location of the lower-left corner of this instance |
-| `-rtl_text` | `str` | no | The original source text, if this instance is a placeholder for source code that could not be fully read |
-| `-source_file` | `str` | no | The file rtl_text came from, if known |
-| `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available |
+| `-reference_name` | `str` | no | The name of the referenced design, if known; an empty value clears it |
+| `-location` | `Point` | no | The location of the lower-left corner of this instance; an empty value clears it |
+| `-rtl_text` | `str` | no | The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it |
+| `-source_file` | `str` | no | The file rtl_text came from, if known; an empty value clears it |
+| `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available; an empty value clears it |
 
 ### update_net
 
@@ -2866,8 +2866,8 @@ Changes the given fields of a net; omitted flags leave a field unchanged.
 | `-schematic` | `token` | no | Move it to this schematic (token) |
 | `-bus` | `token` | no | The NetBus this Net is one bit of, if it is part of a multi-bit net |
 | `-name` | `str` | no | The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic |
-| `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset |
-| `-bit_index` | `int` | no | Which bit of -bus this net is |
+| `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset; an empty value clears it |
+| `-bit_index` | `int` | no | Which bit of -bus this net is; an empty value clears it |
 
 ### update_net_bus
 
@@ -2910,9 +2910,9 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
 | `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
-| `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units) |
-| `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units) |
-| `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units) |
+| `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units); an empty value clears it |
+| `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units); an empty value clears it |
+| `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units); an empty value clears it |
 
 ### update_pin
 
@@ -2925,8 +2925,8 @@ Changes the given fields of a Pin; omitted flags leave a field unchanged.
 | `-instance` | `token` | no | Move it to this Instance (token) |
 | `-net` | `token` | no | The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index); an empty value clears it |
 | `-name` | `str` | no | The pin name as connected in source, e.g. the A in .A(net23) - unique within its instance |
-| `-direction` | `SignalDirection` | no | The pin's direction, if known |
-| `-raw_expression` | `str` | no | The connection expression exactly as written in the source |
+| `-direction` | `SignalDirection` | no | The pin's direction, if known; an empty value clears it |
+| `-raw_expression` | `str` | no | The connection expression exactly as written in the source; an empty value clears it |
 
 ### update_port
 
@@ -2941,8 +2941,8 @@ Changes the given fields of a Port; omitted flags leave a field unchanged.
 | `-net` | `token` | no | The net this port corresponds to, if any (Verilog gives every port an implicit net of the same name) - the matching per-bit Net for a multi-bit port; an empty value clears it |
 | `-name` | `str` | no | The name of the port - the DEF-style bracketed form ("address[7]") for one bit of a multi-bit port, plain for a scalar port - unique within its schematic |
 | `-direction` | `SignalDirection` | no | The direction of the port |
-| `-use` | `SignalUse` | no | What the port carries - SIGNAL when unset |
-| `-bit_index` | `int` | no | Which bit of .bus this Port represents |
+| `-use` | `SignalUse` | no | What the port carries - SIGNAL when unset; an empty value clears it |
+| `-bit_index` | `int` | no | Which bit of .bus this Port represents; an empty value clears it |
 
 ### update_port_bus
 
@@ -2966,10 +2966,10 @@ Changes the given fields of a RcCorner; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-name` | `str` | no | The corner's name, unique among RC corners |
-| `-temperature` | `double` | no | The temperature it was extracted at, in degrees Celsius |
-| `-resistance_scale` | `double` | no | The factor readers multiply its resistances by; unset is 1 |
-| `-capacitance_scale` | `double` | no | The factor readers multiply its ground capacitances by; unset is 1 |
-| `-coupling_scale` | `double` | no | The factor readers multiply its coupling capacitances by; unset is 1 |
+| `-temperature` | `double` | no | The temperature it was extracted at, in degrees Celsius; an empty value clears it |
+| `-resistance_scale` | `double` | no | The factor readers multiply its resistances by; unset is 1; an empty value clears it |
+| `-capacitance_scale` | `double` | no | The factor readers multiply its ground capacitances by; unset is 1; an empty value clears it |
+| `-coupling_scale` | `double` | no | The factor readers multiply its coupling capacitances by; unset is 1; an empty value clears it |
 
 ### update_schematic
 
@@ -4235,7 +4235,7 @@ Changes the given fields of a ReportTable; omitted flags leave a field unchanged
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-name` | `str` | no | The name of the table, unique among report tables |
-| `-description` | `str` | no | What the table reports |
+| `-description` | `str` | no | What the table reports; an empty value clears it |
 | `-source` | `str` | no | The tool or check that made the table |
 
 ### update_shape
@@ -4247,19 +4247,19 @@ Changes the given fields of a Shape; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | The physical layer this shape is on. Exactly one of layer and purpose is set - a shape with no physical layer (a diearea, an abstract boundary, a placement blockage) uses purpose instead. From TCL, a layer:<name> token; create_shape -layer debug means -purpose DEBUG.; an empty value clears it |
-| `-purpose` | `ShapePurpose` | no | What this shape is, when it isn't on a physical layer - a boundary, a placement blockage or debug geometry. Exactly one of layer and purpose is set. |
+| `-purpose` | `ShapePurpose` | no | What this shape is, when it isn't on a physical layer - a boundary, a placement blockage or debug geometry. Exactly one of layer and purpose is set.; an empty value clears it |
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |
 | `-rects` | `Rect...` | no | A list of rects |
 | `-rect_masks` | `int...` | no | MASK color per entry of rects (LEF RECT MASK n, 5.8) - parallel array, 0 meaning no mask; empty if no rect in this Shape ever set one |
 | `-polygon_masks` | `int...` | no | MASK color per entry of polygons (LEF POLYGON MASK n, 5.8) - parallel array, same convention as rect_masks |
 | `-path_masks` | `int...` | no | MASK color per entry of paths (LEF PATH MASK n, 5.8) - parallel array, same convention as rect_masks |
-| `-spacing` | `um` | no | LEF LAYER ... SPACING (OBS/PORT minimum-spacing override), in microns - the layer's own rules apply if not given. Mutually exclusive with design_rule_width. |
-| `-design_rule_width` | `um` | no | LEF LAYER ... DESIGNRULEWIDTH, in microns. Mutually exclusive with spacing. |
+| `-spacing` | `um` | no | LEF LAYER ... SPACING (OBS/PORT minimum-spacing override), in microns - the layer's own rules apply if not given. Mutually exclusive with design_rule_width.; an empty value clears it |
+| `-design_rule_width` | `um` | no | LEF LAYER ... DESIGNRULEWIDTH, in microns. Mutually exclusive with spacing.; an empty value clears it |
 | `-except_pg_net` | `bool` | no | LEF LAYER ... EXCEPTPGNET (5.7) - write_lef writes it for OBS only |
-| `-routing_status` | `RoutingStatus` | no | For a route's shape: its wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset |
-| `-route_shape` | `RouteShape` | no | For a route's shape: what it is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN) |
-| `-shield_index` | `int` | no | For a route's SHIELD shape: the index into its route's shield_nets of the net it shields |
+| `-routing_status` | `RoutingStatus` | no | For a route's shape: its wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset; an empty value clears it |
+| `-route_shape` | `RouteShape` | no | For a route's shape: what it is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN); an empty value clears it |
+| `-shield_index` | `int` | no | For a route's SHIELD shape: the index into its route's shield_nets of the net it shields; an empty value clears it |
 | `-is_special` | `bool` | no | For a route's shape: whether it is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
 
 ### write_db

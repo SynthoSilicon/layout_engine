@@ -162,6 +162,23 @@ expect "slews set in ps" [close_lists [get_properties $table .slews] {0.02 0.1}]
 expect "loads set in fF" [close_lists [get_properties $table .loads] {0.008}] 1
 expect_error "a bad unit" {set_user_units -time furlongs} "*isn't a time unit*"
 
+# An unset optional number reads as empty, not 0, and equals only {}.
+set unset_delay [create_hello_delay -library $delay_lib -name unset_load -delay 1]
+expect "an unset load" [get_properties $unset_delay .load] {}
+expect "in the property dict" [dict get [get_properties $unset_delay] load] {}
+expect "not equal to 0" [get_hello_delays -of $delay_lib -filter {.name == unset_load && .load == 0}] {}
+expect "equal to {}" [get_hello_delays -of $delay_lib -filter {.name == unset_load && .load == {}}] $unset_delay
+expect "never ordered" [get_hello_delays -of $delay_lib -filter {.name == unset_load && .load < 1000}] {}
+# update -<field> {} unsets an optional field; undo sets it again.
+update_hello_delay $unset_delay -load 3
+update_hello_delay $unset_delay -load {}
+expect "cleared by {}" [get_properties $unset_delay .load] {}
+undo
+expect "undo sets it again" [expr {[get_properties $unset_delay .load] == 3}] 1
+update_hello_delay $unset_delay -delay 2
+expect "left out, unchanged" [expr {[get_properties $unset_delay .load] == 3}] 1
+delete_hello_delay $unset_delay
+
 # Session-managed results: checked by hello_ext, with no update_hello_run,
 # a read-only slack, and outside undo history.
 set run [create_hello_run -name nightly]
@@ -201,6 +218,19 @@ current_hello_corner hello_corner:typ
 expect "the current corner" [current_hello_corner] hello_corner:typ
 expect "every corner, one current" [lsort [get_hello_corners]] {hello_corner:ff hello_corner:typ}
 expect "a bool default in -filter" [get_hello_corners -filter {.enabled}] hello_corner:typ
+expect "an unset optional bool is empty" [dict get [get_properties hello_corner:typ] signoff] {}
+expect "and only equals {}" [get_hello_corners -filter {.signoff == {}}] hello_corner:typ
+expect "a set one" [get_hello_corners -filter {.signoff}] hello_corner:ff
+expect "!unset" [get_hello_corners -filter {!.signoff}] hello_corner:typ
+update_hello_corner hello_corner:ff -signoff {} -derate {}
+expect "a cleared bool" [dict get [get_properties hello_corner:ff] signoff] {}
+expect "a cleared double with a default" [dict get [get_properties hello_corner:ff] derate] {}
+undo
+expect "both back" [dict get [get_properties hello_corner:ff] signoff] 1
+if {![string match "*an empty value clears it*" [man update_hello_corner]]} {
+    error "update_hello_corner's help doesn't say {} clears an optional field"
+}
+# Read again after a units change: the table isn't kept from before it.
 set_user_units -voltage mV
 expect "a default in user units" [dict get [get_properties hello_corner:typ] supply] 900
 set_user_units -voltage V

@@ -231,6 +231,15 @@ proc _return_usage_if_help {command arguments} {
 # Whether `flag` is one of the `-flag value` pairs in `arguments`, whatever
 # its value - so a list flag given as {} (clear the list) differs from one
 # left out (leave it unchanged).
+# An optional field's update has-flag: 1 given a value, 2 given as {}
+# (clear it), 0 left out.
+proc _clearable_flag {arguments flag value} {
+    if {$value ne {}} {
+        return 1
+    }
+    return [expr {[_flag_given $arguments $flag] ? 2 : 0}]
+}
+
 proc _flag_given {arguments flag} {
     foreach {given value} $arguments {
         if {$given eq $flag} {
@@ -836,7 +845,7 @@ proc generate_command_docs {{path {}}} {
     lappend lines ""
     lappend lines "A command that raises an error changes nothing: everything it did is rolled back. A script, loop or proc of your own stops at that command and keeps what ran before it, so you can look at the database as it was just before the failure. Each line typed at the console is one undo step."
     lappend lines ""
-    lappend lines "A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set)."
+    lappend lines "A `-filter` expression compares an object's properties: `.name =~ M* && .layer.name != M1`, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `=~` (a glob), `&&`, `||`, `!` and parentheses; `{}` is the empty string. A path hops through references and lists (`.shapes.layer.name`), and through a list it holds if any element matches. A bool field compares with `true` or `false`, or stands alone: `.is_special` means `.is_special == true`, and `!.is_special` the opposite (through a list, that no element's is set). An optional field that isn't set reads as `{}`: it equals only `{}` (`.load == {}`), so `!=` any value matches it and `<`/`>` never do."
     lappend lines ""
     # Each section's commands; one without a section (help_test keeps there
     # being none) goes under the last.
@@ -3523,7 +3532,7 @@ proc update_net {id args} {
     }
     array set opts [_parse_options update_net {-schematic {} -bus {} -name {} -use {} -bit_index {}} $args]
 
-    if {$opts(-name) ne {} && $opts(-schematic) eq {} && $opts(-bus) eq {} && $opts(-use) eq {} && $opts(-bit_index) eq {}} {
+    if {[llength $args] == 2 && $opts(-name) ne {}} {
         set new_id [rename_net_cmd $id $opts(-name)]
         if {$new_id eq {}} {
             error [last_error_cmd]
@@ -3531,13 +3540,13 @@ proc update_net {id args} {
         return $new_id
     }
 
-    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) $opts(-name) $opts(-use) [expr {$opts(-bit_index) ne {} ? 1 : 0}] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}]]
+    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) $opts(-name) [_clearable_flag $args -use $opts(-use)] $opts(-use) [_clearable_flag $args -bit_index $opts(-bit_index)] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}]]
     if {$new_id eq {}} {
         error [last_error_cmd]
     }
     return $new_id
 }
-register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset}}} {-bit_index {type int required 0 description {Which bit of -bus this net is}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset; an empty value clears it}}} {-bit_index {type int required 0 description {Which bit of -bus this net is; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
 proc update_instance {id args} {
     _return_usage_if_help update_instance [list $id {*}$args]
@@ -3546,9 +3555,7 @@ proc update_instance {id args} {
     }
     array set opts [_parse_options update_instance {-schematic {} -reference_design {} -name {} -reference_name {} -location {} -rtl_text {} -source_file {} -diagnostic_summary {}} $args]
 
-    if {$opts(-name) ne {} && $opts(-schematic) eq {} && $opts(-reference_design) eq {} \
-            && $opts(-reference_name) eq {} && [llength $opts(-location)] == 0 \
-            && $opts(-rtl_text) eq {} && $opts(-source_file) eq {} && $opts(-diagnostic_summary) eq {}} {
+    if {[llength $args] == 2 && $opts(-name) ne {}} {
         set new_id [rename_instance_cmd $id $opts(-name)]
         if {$new_id eq {}} {
             error [last_error_cmd]
@@ -3563,12 +3570,16 @@ proc update_instance {id args} {
     }
     if {!$has_location} { set location_vals {0 0} }
     lassign $location_vals location_x_um location_y_um
-    set new_id [update_instance_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-reference_design) ne {} ? 1 : 0}] $opts(-reference_design) $opts(-name) $opts(-reference_name) $has_location $location_x_um $location_y_um $opts(-rtl_text) $opts(-source_file) $opts(-diagnostic_summary)]
+    if {!$has_location && [_flag_given $args -location]} { set has_location 2 }
+    set new_id [update_instance_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-reference_design) ne {} ? 1 : 0}] $opts(-reference_design) $opts(-name) \
+        [_clearable_flag $args -reference_name $opts(-reference_name)] $opts(-reference_name) $has_location $location_x_um $location_y_um \
+        [_clearable_flag $args -rtl_text $opts(-rtl_text)] $opts(-rtl_text) [_clearable_flag $args -source_file $opts(-source_file)] $opts(-source_file) \
+        [_clearable_flag $args -diagnostic_summary $opts(-diagnostic_summary)] $opts(-diagnostic_summary)]
     if {$new_id eq {}} {
         error [last_error_cmd]
     }
     return $new_id
 }
-register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read}}} {-source_file {type str required 0 description {The file rtl_text came from, if known}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known; an empty value clears it}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance; an empty value clears it}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it}}} {-source_file {type str required 0 description {The file rtl_text came from, if known; an empty value clears it}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
 _trace_rollback_commands

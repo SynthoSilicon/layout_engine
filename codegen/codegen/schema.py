@@ -1151,6 +1151,12 @@ class Klass:
             members.append((f.root_value_cpp_type(qualified=False), f.name))
         return members
 
+    def update_clearable_fields(self) -> List["Field"]:
+        """The create fields update_<type> can unset (Field.update_clearable()):
+        each a `clear_<field>` member of <Klass>Changes and a trailing
+        `clear_<field>` parameter of Root::update_<klass>."""
+        return [f for f in self.get_create_fields() if f.update_clearable()]
+
     def update_root_params(self) -> str:
         """
         Full comma-joined parameter list for this class's generated
@@ -1178,6 +1184,9 @@ class Klass:
             parts.append(f"std::optional<{rf.ref_value_type(qualified=False)}> {rf.name}")
         for f in self.get_create_fields():
             parts.append(f"std::optional<{f.root_value_cpp_type(qualified=False)}> {f.name}")
+        # Last, with defaults, so a call that clears nothing can leave them out.
+        for f in self.update_clearable_fields():
+            parts.append(f"bool clear_{f.name} = false")
         return ", ".join(parts)
 
     def get_include_define(self) -> str:
@@ -1637,6 +1646,21 @@ class Field:
             bool: True if the field has a parent, False otherwise.
         """
         return self.parent is not None
+
+    def update_clearable(self) -> bool:
+        """
+        Whether update_<type> can unset this field: a single is_optional
+        value stored as std::optional (a number, bool, string, enum or
+        embedded struct). Not a reference (an invalid id clears one), a
+        list (an empty one clears it) or an indexed name.
+        """
+        return (
+            self._optional_value_needs_unwrap()
+            and not self.is_list
+            and not self.index
+            and not self.is_plain_reference_field()
+            and not self.has_parent()
+        )
 
     def has_default(self) -> bool:
         """
@@ -2356,10 +2380,8 @@ class Field:
           "explicitly provided as an empty list" (both flatten to count
           0), the same "zero is a legitimate value" reasoning `bool`
           needs one for in update mode.
-        - str/enum never need one: they already have an unambiguous
-          "omitted" signal at the C layer (nullptr, distinct from a real,
-          even empty, string/enum name) that a companion flag would be
-          redundant with, in both modes.
+        - str/enum need one only in mode="update" when update_clearable():
+          empty means omitted there, so the flag's 2 says "unset it".
         - `bool` needs one in mode="update", where "omitted" (leave
           unchanged) and "explicitly set to false" differ, and in create
           when the field is_optional (omitted means unset) or has a
@@ -2373,7 +2395,8 @@ class Field:
         if self.is_compound_create_field() or self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return True
         if mode == "update":
-            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES
+            # A clearable str/enum needs one too: 2 means "unset it".
+            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES or self.update_clearable()
         if self.type == "bool":
             return self.has_default() or self.is_optional
         return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
@@ -2681,7 +2704,9 @@ class Field:
             # field wraps its own value at.
             return f"has_{self.name} ? std::optional<{self.root_value_cpp_type()}>({self.name}_value) : std::nullopt"
         cpp_type = self.root_value_cpp_type()
-        return f"has_{self.name} ? std::optional<{cpp_type}>({self.cmd_value_expr()}) : std::nullopt"
+        # A clearable field's has-flag is 2 to unset it: only 1 is a value.
+        given = f"has_{self.name} == 1" if self.update_clearable() else f"has_{self.name}"
+        return f"{given} ? std::optional<{cpp_type}>({self.cmd_value_expr()}) : std::nullopt"
 
     def get_example(self) -> Any:
         """
@@ -2724,9 +2749,10 @@ class Field:
         """
         Whether an is_optional field's storage is actually
         std::optional<T>-wrapped in generated C++ (get_cpp_type()'s own
-        rule) and therefore needs a `.value_or(...)` before any of
-        wrap_with_to_string()/_to_property_string()/_to_property()/
-        _to_display_property() can treat its value as a plain T. True for
+        rule), so wrap_with_to_string() reads it with `.value_or(...)` and
+        the property wrappers check has_value() and show an unset one as
+        no value (`PropertyValue::make_none`, or `{}` in a
+        to_property_string() element). True for
         every is_optional field except a reference to another pooled
         (has_pool=True), non-enum Klass (Instance.reference_design,
         Shape.layer) - get_cpp_type() stores that as a bare <Type>Id
@@ -2741,35 +2767,6 @@ class Field:
             and self._type_klass is not None
             and not self._type_klass.is_enum
             and self._type_klass.has_pool
-        )
-
-    def _optional_enum_needs_unset_guard(self) -> bool:
-        """
-        Whether this is an is_optional enum field (Shape.purpose,
-        Placement.orientation, PhysicalPort.direction/placement_status/
-        orientation, ...) whose property-table display needs a real
-        has_value() check rather than the generic _optional_value_needs_
-        unwrap() `.value_or(<bare-type>{})` treatment every other
-        optional scalar field gets. `_optional_default_cpp()` value-
-        initializes an enum to its zero-valued member ("<Enum>{}" is
-        `static_cast<Enum>(0)`) - for a plain optional int/double/str
-        field that zero value (0, 0.0, "") already reads as "unset" to a
-        user, but an enum's zero-valued member is just whichever value
-        happened to be declared first in schema.py (e.g. ShapePurpose's
-        BOUNDARY, Orientation's N) - a real, meaningful-looking value, not
-        a recognizable "nothing set" sentinel. Without this guard, an
-        unset Shape.purpose (the common case - only a diearea/boundary/
-        placement-blockage Shape ever sets it; every real routing/
-        terminal/obstruction Shape leaves it unset and uses Shape.layer
-        instead) displayed as "BOUNDARY" in the Property Viewer, which
-        looked like a real, wrong classification rather than "not
-        applicable to this Shape".
-        """
-        return bool(
-            self.is_optional
-            and self.is_reference()
-            and self._type_klass is not None
-            and self._type_klass.is_enum
         )
 
     def wrap_with_to_string(self, code, namespace) -> str:
@@ -2813,7 +2810,7 @@ class Field:
             and not self._type_klass.has_pool
         )
 
-    def wrap_with_to_property_string(self, code, namespace, dbu_var="dbu_per_um") -> str:
+    def wrap_with_to_property_string(self, code, namespace, dbu_var="dbu_per_um", unwrapped=False) -> str:
         """
         Fully-expanded string form of this field, used by
         to_property_string() - the get_properties()-facing analog of
@@ -2867,11 +2864,10 @@ class Field:
                 )
             return f"std::to_string({code}.size())"
 
-        if self._optional_enum_needs_unset_guard():
-            return f'({code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        if self._optional_value_needs_unwrap():
-            code = f"{code}.value_or({self._optional_default_cpp()})"
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            # An unset optional field is an empty element.
+            value = self.wrap_with_to_property_string(f"(*{code})", namespace, dbu_var, unwrapped=True)
+            return f'({code}.has_value() ? {value} : std::string("{{}}"))'
 
         if self.is_reference():
             if self._references_embedded_klass():
@@ -2886,7 +2882,7 @@ class Field:
 
         return f"std::to_string({code})"
 
-    def wrap_with_to_property(self, code, namespace) -> str:
+    def wrap_with_to_property(self, code, namespace, unwrapped=False) -> str:
         """
         PropertyValue::make_*(name, ...) call for this field - the
         property-table analog of wrap_with_to_string. A list of a
@@ -2931,17 +2927,11 @@ class Field:
                 return f'{namespace}::PropertyValue::make_string("{name}", {namespace}::to_property_list_string({code}, 1.0))'
             return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
-        if self._optional_enum_needs_unset_guard():
-            return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        # .value_or(...), not .value() - see wrap_with_to_string's own
-        # comment for why an unset optional field must degrade to a
-        # default instead of throwing.
-        value = (
-            f"{code}.value_or({self._optional_default_cpp()})"
-            if self._optional_value_needs_unwrap()
-            else code
-        )
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            # An unset optional field has no value (not 0).
+            value = self.wrap_with_to_property(f"(*{code})", namespace, unwrapped=True)
+            return f'({code}.has_value() ? {value} : {namespace}::PropertyValue::make_none("{name}"))'
+        value = code
 
         if self.is_reference():
             if not self._references_embedded_klass():
@@ -2995,7 +2985,7 @@ class Field:
             return f"{self.name}_count"
         return self.name
 
-    def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um") -> str:
+    def wrap_with_to_display_property(self, code, namespace, dbu_var="dbu_per_um", unwrapped=False) -> str:
         """
         The to_properties()-facing sibling of wrap_with_to_property(),
         used for every user-visible property table (get_properties/
@@ -3027,14 +3017,10 @@ class Field:
                 )
             return f'{namespace}::PropertyValue::make_int("{self.property_row_name()}", static_cast<int64_t>({code}.size()))'
 
-        if self._optional_enum_needs_unset_guard():
-            return f'{namespace}::PropertyValue::make_string("{name}", {code}.has_value() ? {namespace}::to_string(*{code}) : std::string())'
-
-        value = (
-            f"{code}.value_or({self._optional_default_cpp()})"
-            if self._optional_value_needs_unwrap()
-            else code
-        )
+        if self._optional_value_needs_unwrap() and not unwrapped:
+            value = self.wrap_with_to_display_property(f"(*{code})", namespace, dbu_var, unwrapped=True)
+            return f'({code}.has_value() ? {value} : {namespace}::PropertyValue::make_none("{name}"))'
+        value = code
 
         if self.is_reference():
             if not self._references_embedded_klass():

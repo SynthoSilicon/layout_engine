@@ -128,6 +128,11 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   alone: `{.flag}` means `== true`, `{!.flag}` the opposite. Through a
   list, `.pins.flag` holds if any pin's does, so `!.pins.flag` means no
   pin's does. `get_properties` prints them as `1`/`0`.
+- **Unset optional fields** read as `{}` in `get_properties`, not 0,
+  and in `-filter` equal only `{}` (`.load == {}`; `!=` a value matches
+  them, `<`/`>` never do). In C++ their `PropertyValue` is
+  `Type::NONE` (`has_value()` is false). `update_<type> -<field> {}`
+  unsets one (C++: `<Type>Changes{.clear_<field> = true}`).
 - **Core classes are read-only to an extension.** To attach data to a
   Layer, Net, Placement and so on, make a class of your own with `parent=`
   on theirs.

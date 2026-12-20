@@ -2,7 +2,8 @@ TEMPLATE = """#pragma once
 // GENERATED - do not edit by hand. The build regenerates it
 // (codegen --target tcl). One <Klass>Changes per class: what
 // update_<type> changes (le::WriteView, le::edit). A set member is
-// applied, an unset one left as it is; lengths are in dbu.
+// applied, an unset one left as it is; `clear_<field>` unsets an optional
+// field; lengths are in dbu.
 #include "database.hpp"
 
 #include <optional>
@@ -48,6 +49,10 @@ namespace le
     {
 {% for type, name in klass.edit_changes_members() %}
         std::optional<{{type}}> {{name}};
+{% endfor %}
+{% for field in klass.update_clearable_fields() %}
+        /// @brief Unsets {{field.name}} (refused with {{field.name}} set too).
+        bool clear_{{field.name}} = false;
 {% endfor %}
     };
 
