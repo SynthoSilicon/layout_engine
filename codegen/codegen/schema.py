@@ -1151,6 +1151,12 @@ class Klass:
             members.append((f.root_value_cpp_type(qualified=False), f.name))
         return members
 
+    def update_clearable_fields(self) -> List["Field"]:
+        """The create fields update_<type> can unset (Field.update_clearable()):
+        each a `clear_<field>` member of <Klass>Changes and a trailing
+        `clear_<field>` parameter of Root::update_<klass>."""
+        return [f for f in self.get_create_fields() if f.update_clearable()]
+
     def update_root_params(self) -> str:
         """
         Full comma-joined parameter list for this class's generated
@@ -1178,6 +1184,9 @@ class Klass:
             parts.append(f"std::optional<{rf.ref_value_type(qualified=False)}> {rf.name}")
         for f in self.get_create_fields():
             parts.append(f"std::optional<{f.root_value_cpp_type(qualified=False)}> {f.name}")
+        # Last, with defaults, so a call that clears nothing can leave them out.
+        for f in self.update_clearable_fields():
+            parts.append(f"bool clear_{f.name} = false")
         return ", ".join(parts)
 
     def get_include_define(self) -> str:
@@ -1637,6 +1646,21 @@ class Field:
             bool: True if the field has a parent, False otherwise.
         """
         return self.parent is not None
+
+    def update_clearable(self) -> bool:
+        """
+        Whether update_<type> can unset this field: a single is_optional
+        value stored as std::optional (a number, bool, string, enum or
+        embedded struct). Not a reference (an invalid id clears one), a
+        list (an empty one clears it) or an indexed name.
+        """
+        return (
+            self._optional_value_needs_unwrap()
+            and not self.is_list
+            and not self.index
+            and not self.is_plain_reference_field()
+            and not self.has_parent()
+        )
 
     def has_default(self) -> bool:
         """
@@ -2356,10 +2380,8 @@ class Field:
           "explicitly provided as an empty list" (both flatten to count
           0), the same "zero is a legitimate value" reasoning `bool`
           needs one for in update mode.
-        - str/enum never need one: they already have an unambiguous
-          "omitted" signal at the C layer (nullptr, distinct from a real,
-          even empty, string/enum name) that a companion flag would be
-          redundant with, in both modes.
+        - str/enum need one only in mode="update" when update_clearable():
+          empty means omitted there, so the flag's 2 says "unset it".
         - `bool` needs one in mode="update", where "omitted" (leave
           unchanged) and "explicitly set to false" differ, and in create
           when the field is_optional (omitted means unset) or has a
@@ -2373,7 +2395,8 @@ class Field:
         if self.is_compound_create_field() or self.list_compound_kind() is not None or self.scalar_list_kind() is not None:
             return True
         if mode == "update":
-            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES
+            # A clearable str/enum needs one too: 2 means "unset it".
+            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES or self.update_clearable()
         if self.type == "bool":
             return self.has_default() or self.is_optional
         return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
@@ -2681,7 +2704,9 @@ class Field:
             # field wraps its own value at.
             return f"has_{self.name} ? std::optional<{self.root_value_cpp_type()}>({self.name}_value) : std::nullopt"
         cpp_type = self.root_value_cpp_type()
-        return f"has_{self.name} ? std::optional<{cpp_type}>({self.cmd_value_expr()}) : std::nullopt"
+        # A clearable field's has-flag is 2 to unset it: only 1 is a value.
+        given = f"has_{self.name} == 1" if self.update_clearable() else f"has_{self.name}"
+        return f"{given} ? std::optional<{cpp_type}>({self.cmd_value_expr()}) : std::nullopt"
 
     def get_example(self) -> Any:
         """

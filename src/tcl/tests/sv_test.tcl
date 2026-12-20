@@ -94,6 +94,11 @@ check "get_ports -filter .use == GROUND" {port:VSS} [get_ports -filter {.use == 
 check "update_net -use" net:n1 [update_net net:n1 -use CLOCK]
 check "get_nets -filter .use == CLOCK" {net:n1} [get_nets -filter {.use == CLOCK}]
 check "update_net -use rejects an unknown use" 1 [catch {update_net net:n1 -use BOGUS}]
+check "update_net -use {} clears it" {} [get_properties [update_net net:n1 -use {}] .use]
+update_net net:n1 -use CLOCK
+set renamed [update_net net:n1 -name n1b -use {}]
+check "update_net -name with -use {} renames" n1b [get_properties $renamed .name]
+check "and clears" {} [get_properties $renamed .use]
 set port_a [create_port -name a2 -direction INPUT -use RESET]
 check "create_port -use" RESET [get_properties $port_a .use]
 

@@ -17,8 +17,9 @@ namespace le::edit
         // move, or move and lock.
         if (!placement_is_locked(before.placement_status) || !placement_is_locked(changes.placement_status.value_or(before.placement_status)))
             return std::nullopt;
-        const bool moves = changes.location &&
-                           (!before.location || changes.location->x != before.location->x || changes.location->y != before.location->y);
+        const bool moves = (changes.clear_location && before.location) ||
+                           (changes.location &&
+                            (!before.location || changes.location->x != before.location->x || changes.location->y != before.location->y));
         const bool turns = changes.orientation && *changes.orientation != before.orientation;
         if (!moves && !turns)
             return std::nullopt;
