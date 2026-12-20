@@ -1,11 +1,11 @@
-"""Interactive le_shell on a pseudo-terminal runs a GUI-queued Tcl command.
+"""Interactive le_shell's line editing, on a pseudo-terminal.
 
-Readline only calls le_shell's event hook, which runs commands queued by
-GUI actions, when stdin is a terminal. The test queues one with
-`le_shell_enqueue_tcl_command` while a half-typed line sits at the prompt:
-the command must run, the shell must survive, and the half-typed line
-must still be there to finish. HOME points at the work directory so the
-user's saved settings are neither read nor written.
+The test queues a command with `le_shell_enqueue_tcl_command`, as a GUI
+action does, while a half-typed line sits at the prompt: the command must
+run, the shell must survive, and the half-typed line must still be there
+to finish. Then Up recalls the last line, Tab completes a command name,
+and Ctrl-C drops a half-typed line. HOME points at the work directory so
+the user's saved settings are neither read nor written.
 
 Usage: shell_gui_command_test.py <le_shell> <le_tcl module> <procs> <work dir>
 """
@@ -66,6 +66,27 @@ def main() -> int:
     os.write(primary, b"c\n")
     if not read_until(b"abc", 10):
         return fail("half-typed line lost")
+    # Up recalls the last line.
+    del output[:]
+    os.write(primary, b"\x1b[A\n")
+    if not read_until(b"\nabc", 20):
+        return fail("Up didn't recall the last line")
+    # Tab completes the only command starting with this, adding a space;
+    # Ctrl-C then drops the line.
+    del output[:]
+    os.write(primary, b"read_le\t")
+    if not read_until(b"le_shell > read_lef ", 20):
+        return fail("Tab didn't complete the command name")
+    os.write(primary, b"\x03")
+    # Ctrl-C drops the half-typed line; the next one runs on its own.
+    os.write(primary, b"puts never_[string toupper run]\x03")
+    if not read_until(b"le_shell > ", 10):
+        return fail("no prompt after Ctrl-C")
+    os.write(primary, b"puts after_[string toupper interrupt]\n")
+    if not read_until(b"after_INTERRUPT", 10):
+        return fail("the line after Ctrl-C didn't run")
+    if b"never_RUN" in output:
+        return fail("Ctrl-C didn't drop the line")
     # ::le_shell_builtin_exit skips the interactive `exit`'s unsaved-changes prompt.
     os.write(primary, b"::le_shell_builtin_exit 3\n")
     try:

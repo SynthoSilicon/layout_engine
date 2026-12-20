@@ -201,9 +201,9 @@ TEST(SessionHandle, DirectReadThenSingleTclInterpReadBothSucceed)
 // the matching view member directly is so the action leaves a
 // command_history entry a user can see, same as a typed line would. This drives the queue +
 // drain + le_repl_eval chain exactly like le_shell.cpp's own
-// drain_pending_gui_commands does (minus its own readline terminal-
-// display bookkeeping, irrelevant here - readline itself isn't under
-// test, just that draining actually applies the command and records it).
+// run_queued_requests does (minus its terminal bookkeeping, which
+// shell_gui_command_test.py covers), checking that draining applies the
+// command and records it.
 TEST(SessionHandle, EnqueuedTclCommandDrainsThroughLeReplEvalAndRecordsHistory)
 {
     le::Session session;

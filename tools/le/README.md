@@ -28,7 +28,7 @@ How Layout Engine itself is installed:
   and `[build] toolchain` is off, `le` downloads that release's SDK and
   its signature, checks it the same way, and compiles only the extensions,
   relinking `le_shell` and `le_tcl.so` (`build.build_with_sdk`). Needs
-  cmake, SWIG, Tcl and readline development files and the SDK's compiler
+  cmake, SWIG and Tcl development files and the SDK's compiler
   (GCC 13; `g++-13` is used if the default `c++` is another version). A
   release without an SDK falls back to a source build.
 - **Built from source**: otherwise (an extension schema, a `rev` pin, a
@@ -63,7 +63,7 @@ le shell                               # builds if needed, then runs le_shell
 | `le shell [args...]` | Runs Layout Engine's `le_shell` with the project's extensions, reinstalling first if anything changed (including files in a `--path` extension). |
 | `le bundle <dir>` | Copies the installed project (Layout Engine, its extensions, the startup script) into a new or empty directory: self-contained and relocatable, to deploy. |
 | `le toolchain [--off]` | Builds the project with le's own toolchain from now on (`[build] toolchain = true`), then installs: GCC 14, cmake, every library a source build needs and Python with codegen's packages, from conda-forge without root (Layout Engine's `toolchain/pixi.toml`/`pixi.lock`), made once by a pinned, checksum-verified pixi and shared by every project on the same lock. The machine needs only git, tar, ssh-keygen, CA certificates and x86_64 Linux. `--off` goes back to the machine's own compilers. |
-| `le doctor [--source]` | Checks this machine has what the project needs, one line per item: `ok`, `missing` (with the package to install for apt or dnf) or `optional`. A release-bundle project needs git, tar and ssh-keygen; a source build also a C++23 compiler (GCC 13+ or Clang 17+), cmake 3.25+, make, bison, SWIG 4+, Python 3.11-3.13 and the Boost, zlib, oneTBB, Tcl, readline, X11 and OpenGL headers (ccache is optional). Outside a project, or with `--source`, it checks for a source build. Exits 1 if anything required is missing. `le install` runs the same checks before a project's first source build. |
+| `le doctor [--source]` | Checks this machine has what the project needs, one line per item: `ok`, `missing` (with the package to install for apt or dnf) or `optional`. A release-bundle project needs git, tar and ssh-keygen; a source build also a C++23 compiler (GCC 13+ or Clang 17+), cmake 3.25+, make, bison, SWIG 4+, Python 3.11-3.13 and the Boost, zlib, oneTBB, Tcl, X11 and OpenGL headers (ccache is optional). Outside a project, or with `--source`, it checks for a source build. Exits 1 if anything required is missing. `le install` runs the same checks before a project's first source build. |
 | `le check <file.led>` | Whether a `.led` file loads in this project: for Layout Engine and each extension the file holds objects of, `matches`, `will migrate`, `missing` (with the `le add` line) or `too new`. Exits 1 if it can't load. |
 | `le --version` | Prints `le <version>`: the Layout Engine version this `le` came with, whether it runs from a pip install, a release bundle or a source checkout. |
 

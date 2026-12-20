@@ -17,7 +17,7 @@ if(NOT result EQUAL 0)
 endif()
 
 foreach(file le_shell le_shell.bin le_tcl.so le_tcl_procs.tcl le_tcl_procs_generated.tcl extensions.json
-        fonts/DejaVuSansMono.ttf fonts/Quicksand-Medium.ttf)
+        fonts/DejaVuSansMono.ttf fonts/Quicksand-Medium.ttf licenses/linenoise/LICENSE)
     if(NOT EXISTS "${WORK_DIR}/${file}")
         message(FATAL_ERROR "the bundle is missing ${file}")
     endif()
@@ -76,7 +76,7 @@ endif()
 file(WRITE "${WORK_DIR}/probe.tcl" [=[
 set maps [open /proc/self/maps]
 foreach line [split [read $maps] \n] {
-    if {[regexp {(/\S*/(libstdc\+\+|libtcl8\.6|libreadline|libtinfo)\S*)$} $line -> path name] && ![info exists loaded($name)]} {
+    if {[regexp {(/\S*/(libstdc\+\+|libtcl8\.6|libz)\S*)$} $line -> path name] && ![info exists loaded($name)]} {
         set loaded($name) $path
         puts "$name $path"
     }
@@ -192,14 +192,14 @@ foreach(case older newer)
 endforeach()
 
 # A bundled library brings the bundled dependencies it was built against:
-# with the host offering libtinfo but no readline, the bundled readline
-# comes with the bundled libtinfo, not the host's.
-if(EXISTS "${WORK_DIR}/runtime/libreadline.so.8" AND EXISTS "${WORK_DIR}/runtime/libtinfo.so.6")
+# with the host offering zlib but no Tcl, the bundled Tcl comes with the
+# bundled zlib, not the host's.
+if(EXISTS "${WORK_DIR}/runtime/libtcl8.6.so" AND EXISTS "${WORK_DIR}/runtime/libz.so.1")
     file(WRITE "${WORK_DIR}/fake/bin/ldconfig"
-        "#!/bin/sh\nprintf '\\tlibtinfo.so.6 (libc6,${arch}) => /usr/lib/libtinfo.so.6\\n'\n")
+        "#!/bin/sh\nprintf '\\tlibz.so.1 (libc6,${arch}) => /usr/lib/libz.so.1\\n'\n")
     file(CHMOD "${WORK_DIR}/fake/bin/ldconfig" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
     run_probe(output "PATH=${WORK_DIR}/fake/bin:$ENV{PATH}")
-    expect_loaded("${output}" "libreadline" bundled)
-    expect_loaded("${output}" "libtinfo" bundled)
+    expect_loaded("${output}" "libtcl8.6" bundled)
+    expect_loaded("${output}" "libz" bundled)
 endif()
 

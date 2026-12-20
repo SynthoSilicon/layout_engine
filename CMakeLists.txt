@@ -510,6 +510,49 @@ le_fetch_declare(
 )
 FetchContent_MakeAvailable(portable_file_dialogs_header)
 
+# linenoise - le_shell's line editing, history and Tab completion at a
+# terminal (BSD-2-Clause; GNU readline would make a distributed le_shell
+# GPLv3). Pinned to a commit: its multiplexed API (linenoiseEditStart/
+# Feed/Stop, linenoiseHide/Show) lets the console poll for GUI requests
+# between keys. Built as a static library, so the SDK's GUI archive
+# carries it.
+le_fetch_declare(
+    linenoise
+    URL https://github.com/antirez/linenoise/archive/a473823d74b93eab2ba83480df16ed37617493f2.tar.gz
+    URL_HASH SHA256=3db03aba739bc96f3da3133b9615ccc43246ba2c3628b403b00a470abd3b6a8d
+)
+FetchContent_MakeAvailable(linenoise)
+# The copy compiled here changes three things. Its raw-mode switches use
+# TCSAFLUSH, which discards input that has arrived but not been read, so
+# a line typed ahead or pasted with others would be lost at the next
+# prompt: it uses TCSADRAIN. It accepts a line on a newline as well as
+# a carriage return, since raw mode passes a pasted or piped newline
+# through unmapped. And Tab goes to a callback given the editing state
+# (linenoiseSetTabCallback), which le_shell uses to list every candidate
+# at once: linenoise's own completion only cycles through them, and
+# handles every key while it does.
+file(READ ${linenoise_SOURCE_DIR}/linenoise.c le_linenoise_source)
+string(REPLACE "TCSAFLUSH" "TCSADRAIN" le_linenoise_patched "${le_linenoise_source}")
+string(REPLACE "    case ENTER:    /* enter */\n" "    case ENTER:    /* enter */\n    case 10:       /* newline */\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REPLACE "char *linenoiseEditFeed(struct linenoiseState *l) {\n"
+    "static void (*leTabCallback)(struct linenoiseState *) = NULL;\nvoid linenoiseSetTabCallback(void (*fn)(struct linenoiseState *)) { leTabCallback = fn; }\n\nchar *linenoiseEditFeed(struct linenoiseState *l) {\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REPLACE "    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
+    "    if (c == 9 && leTabCallback != NULL) {\n        leTabCallback(l);\n        return linenoiseEditMore;\n    }\n    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REGEX MATCHALL "TCSADRAIN|case 10:|leTabCallback = fn|leTabCallback\\(l\\)" le_linenoise_changes "${le_linenoise_patched}")
+list(LENGTH le_linenoise_changes le_linenoise_change_count)
+if(NOT le_linenoise_change_count EQUAL 5)
+    message(FATAL_ERROR "linenoise.c changed: its TCSAFLUSH calls, Enter case or Tab handling no longer match what CMakeLists.txt patches")
+endif()
+file(CONFIGURE OUTPUT ${PROJECT_BINARY_DIR}/linenoise/linenoise.c CONTENT "${le_linenoise_patched}" @ONLY)
+add_library(linenoise STATIC ${PROJECT_BINARY_DIR}/linenoise/linenoise.c)
+target_include_directories(linenoise SYSTEM PUBLIC ${linenoise_SOURCE_DIR})
+set_target_properties(linenoise PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# BSD-2-Clause asks for its notice with every binary.
+install(FILES ${linenoise_SOURCE_DIR}/LICENSE DESTINATION licenses/linenoise COMPONENT bundle)
+
 le_write_fetched_sources()
 enable_testing()
 include(GoogleTest)
@@ -1056,7 +1099,7 @@ if(SWIG_FOUND AND TCL_FOUND)
     # directly for that. Links `api` to call le_create()/le_destroy()
     # itself and own the LeHandle it injects into the console via
     # set_session_handle (see le_shell.cpp's own comment), `gui` for its
-    # own `show_gui` window, and readline for its own interactive prompt
+    # own `show_gui` window, and linenoise for its own interactive prompt
     # (real line editing/recall history/Tab completion - see
     # le_shell.cpp's own header comment for why this replaced Tcl_Main's
     # own hardcoded REPL) - all three unconditional, not optional
@@ -1103,19 +1146,7 @@ if(SWIG_FOUND AND TCL_FOUND)
     target_include_directories(le_shell PRIVATE ${nlohmann_json_header_SOURCE_DIR})
     add_dependencies(le_shell le_tcl)
 
-    # GNU readline is GPLv3, so a distributed le_shell that links it is
-    # GPLv3 as a whole. REQUIRED, same as e.g. Boost above - a missing
-    # readline is a configure-time error, not a silent feature downgrade.
-    set(READLINE_ROOT "" CACHE PATH
-        "Path to a readline install for le_shell's own interactive editing/history/Tab-completion, if not on the default search path")
-    find_path(READLINE_INCLUDE_DIR readline/readline.h HINTS ${READLINE_ROOT}/include)
-    find_library(READLINE_LIBRARY NAMES readline HINTS ${READLINE_ROOT}/lib)
-    find_library(READLINE_HISTORY_LIBRARY NAMES history HINTS ${READLINE_ROOT}/lib)
-    if(NOT (READLINE_INCLUDE_DIR AND READLINE_LIBRARY AND READLINE_HISTORY_LIBRARY))
-        message(FATAL_ERROR "readline not found (checked ${READLINE_ROOT}) - install it (e.g. libreadline-dev) or set READLINE_ROOT")
-    endif()
-    target_include_directories(le_shell PRIVATE ${READLINE_INCLUDE_DIR})
-    target_link_libraries(le_shell PRIVATE ${READLINE_LIBRARY} ${READLINE_HISTORY_LIBRARY})
+    target_link_libraries(le_shell PRIVATE linenoise)
 
     # Both le_shell and le_tcl (its dynamically `load`ed Tcl module) link
     # TBB::tbb (via api -> pipelines) as a real shared library, not a
@@ -1167,7 +1198,7 @@ if(SWIG_FOUND AND TCL_FOUND)
     endif()
 
     # The shared libraries a host can't be relied on to provide (the C++
-    # runtime, readline, Tcl, zlib, GL dispatch and X11 client libraries) go in
+    # runtime, Tcl, zlib, GL dispatch and X11 client libraries) go in
     # runtime/<soname>/, with Tcl's script library when libtcl is among them;
     # the installed le_shell is a launcher that takes each from there only
     # when the host lacks it (or has an older C++ runtime), then starts
@@ -1295,8 +1326,9 @@ if(SWIG_FOUND AND TCL_FOUND)
     )
     set_tests_properties(le_tcl_shell_eof PROPERTIES TIMEOUT 60)
 
-    # A command a GUI action queues runs at the interactive prompt, on a
-    # pseudo-terminal, without crashing readline or losing a half-typed line.
+    # Line editing on a pseudo-terminal: a command a GUI action queues runs
+    # at the prompt without losing a half-typed line; Tab completion,
+    # history recall and Ctrl-C.
     set(shell_gui_command_test
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/shell_gui_command_test.py
         $<TARGET_FILE:le_shell> $<TARGET_FILE:le_tcl>
@@ -1306,41 +1338,6 @@ if(SWIG_FOUND AND TCL_FOUND)
         COMMAND ${shell_gui_command_test} ${CMAKE_CURRENT_BINARY_DIR}/shell_gui_command_test
     )
     set_tests_properties(le_tcl_shell_gui_command PROPERTIES TIMEOUT 120)
-
-    # All three again with each other readline build in LE_TEST_READLINE_DIRS
-    # (a library directory, through LD_LIBRARY_PATH): le_shell must work with
-    # readlines it wasn't built against, such as an unpatched 8.3, which never
-    # reads input while an event hook is set and crashes on some redisplays
-    # from one. CI passes one.
-    set(LE_TEST_READLINE_DIRS "" CACHE STRING
-        "Readline library directories to also run le_shell's piped-input tests with")
-    set(readline_index 0)
-    foreach(readline_dir IN LISTS LE_TEST_READLINE_DIRS)
-        math(EXPR readline_index "${readline_index} + 1")
-        set(readline_id ${readline_index})
-        foreach(test shell_eof shell_gui_exit)
-            add_test(
-                NAME le_tcl_${test}.readline${readline_id}
-                COMMAND ${CMAKE_COMMAND}
-                    -DLE_SHELL=$<TARGET_FILE:le_shell>
-                    -DLE_TCL_MODULE=$<TARGET_FILE:le_tcl>
-                    -DLE_TCL_PROCS=${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
-                    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}_test${readline_id}
-                    -DITERATIONS=5
-                    -P ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/${test}_test.cmake
-            )
-            set_tests_properties(le_tcl_${test}.readline${readline_id} PROPERTIES
-                TIMEOUT 120
-                ENVIRONMENT "LD_LIBRARY_PATH=${readline_dir}")
-        endforeach()
-        add_test(
-            NAME le_tcl_shell_gui_command.readline${readline_id}
-            COMMAND ${shell_gui_command_test} ${CMAKE_CURRENT_BINARY_DIR}/shell_gui_command_test${readline_id}
-        )
-        set_tests_properties(le_tcl_shell_gui_command.readline${readline_id} PROPERTIES
-            TIMEOUT 120
-            ENVIRONMENT "LD_LIBRARY_PATH=${readline_dir}")
-    endforeach()
 
     # Session-handle regression check (src/tcl/tests/session_handle_test.cpp) -
     # a plain GTest binary, not a Tcl script: proves set_session_handle()

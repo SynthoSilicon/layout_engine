@@ -147,7 +147,7 @@ jobs:
             Layout Engine release key - see docs/RELEASING.md to verify it.
 
             **Runtime requirements**: a desktop Linux system with X11, Mesa
-            GL/EGL, Tcl/Tk, and GNU readline installed - these can't be
+            GL/EGL and Tcl/Tk installed - these can't be
             bundled into the release (dynamic linking throughout). Any
             reasonably current desktop distro already has them.
 

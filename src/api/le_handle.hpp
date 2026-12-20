@@ -337,8 +337,8 @@ struct LeHandle
     // its own to evaluate one directly (src/gui/ deliberately has no
     // Tcl/SWIG dependency - see le_gui.hpp's own doc comment), so it can
     // only leave the command here for whichever thread *does* own one -
-    // le_shell.cpp's own console thread, via its readline event hook
-    // (run_interactive's own comment) - to pick up and evaluate through
+    // le_shell.cpp's own console thread, which polls for it while
+    // waiting for input (run_queued_requests) - to pick up and evaluate through
     // le_repl_eval shortly after, same as it would a typed line. A real
     // mutex (not lock-free, unlike is_rendering_/gui_show_requested_
     // above) since this is a genuine multi-item FIFO, not a single flag/

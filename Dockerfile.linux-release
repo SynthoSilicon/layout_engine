@@ -21,7 +21,7 @@
 # Bonus: since this uses the same base OS as the user's own locked-down
 # Rocky 8 work machine (see docs/BUILD.md), the resulting binary is
 # glibc/ABI-matched to it too - plausibly runnable there directly without
-# needing the full rootless bootstrap+build, once X11/Tcl-Tk/readline are
+# needing the full rootless bootstrap+build, once X11/Tcl-Tk are
 # confirmed present.
 
 # ---- base: gcc-toolset-13 (RHEL8's stock GCC 8.5 can't do C++20/23) plus
@@ -46,9 +46,6 @@ RUN dnf install -y dnf-plugins-core \
     # configure its X11 backend at all.
     libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel \
     libXext-devel \
-    # le_shell links GNU readline unconditionally now (real line editing/
-    # history/Tab completion) - see CLAUDE.md's src/tcl/ bullet.
-    readline-devel \
     git curl tar gzip unzip which python3 python3.12 python3.12-pip pkgconfig \
     autoconf automake libtool gettext-devel texinfo m4 \
  && dnf clean all
