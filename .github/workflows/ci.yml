@@ -198,6 +198,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.le == 'true'
     runs-on: ubuntu-latest
+    # Two jobs, not three: when ccache misses the generated-code TUs (any
+    # codegen or schema change), three of them at 6-9 GB each exhaust the
+    # runner's 16 GB.
+    env:
+      BUILD_JOBS: "2"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
