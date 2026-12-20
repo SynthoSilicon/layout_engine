@@ -10,7 +10,8 @@ namespace {{schema.namespace}}
 {
     /**
         @brief One name/value row of an object's schema-derived property
-        table (see each generated to_properties() function).
+        table (see each generated to_properties() function). An unset
+        optional field's row is NONE: it reads as empty, not as 0.
     */
     struct PropertyValue
     {
@@ -19,6 +20,7 @@ namespace {{schema.namespace}}
             STRING,
             INT,
             DOUBLE,
+            NONE,
         };
 
         // What a value measures - DBU (a length in database units) or
@@ -63,6 +65,15 @@ namespace {{schema.namespace}}
         {
             return PropertyValue{.name = std::move(name), .type = Type::DOUBLE, .double_value = value, .unit = unit};
         }
+
+        /// @brief No value: an unset optional field.
+        static PropertyValue make_none(std::string name)
+        {
+            return PropertyValue{.name = std::move(name), .type = Type::NONE};
+        }
+
+        /// @brief Whether there is a value (the field isn't an unset optional).
+        bool has_value() const { return type != Type::NONE; }
     };
 
     /// @brief `value` as text: a double in the shortest form that reads
@@ -77,6 +88,8 @@ namespace {{schema.namespace}}
             return std::to_string(value.int_value);
         case PropertyValue::Type::DOUBLE:
             return std::format("{}", value.double_value);
+        case PropertyValue::Type::NONE:
+            return {};
         }
         return {};
     }

@@ -157,6 +157,8 @@ namespace
             return "1";
         if (is("false") || literal == "0")
             return "0";
+        if (literal.empty())
+            return ""; // unset, for an optional bool
         return std::nullopt;
     }
 
@@ -207,7 +209,7 @@ namespace
                 return fmt::format("'{}' is a bool field: compare it with == or !=", path_text(expr.path));
             std::optional<std::string> value = bool_literal(expr.literal);
             if (!value)
-                return fmt::format("'{}' is a bool field: compare it with true or false, not '{}'", path_text(expr.path), expr.literal);
+                return fmt::format("'{}' is a bool field: compare it with true, false or {{}} (unset), not '{}'", path_text(expr.path), expr.literal);
             expr.literal = std::move(*value);
             return std::nullopt;
         }

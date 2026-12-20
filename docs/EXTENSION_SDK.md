@@ -1495,3 +1495,11 @@ The first version.
   to be required for a number, or 0, `""` or false otherwise). An omitted
   `is_optional` bool is created unset instead of false. A `dbu` field
   can't have a default.
+- Unset optional fields (changed in 0.3, without a version bump): an
+  unset `is_optional` field's `PropertyValue` is the new
+  `PropertyValue::Type::NONE` (`make_none`, `has_value()`) instead of its
+  type's zero (or an empty string for an enum). It shows as `{}` in
+  `get_properties` and blank in the Properties panel, and in `-filter`
+  equals only `{}` (`.load == {}`), so `!=` a value matches it and `<`/`>`
+  never do; a bool field accepts `== {}`. Code switching on
+  `PropertyValue::type` needs a `NONE` case.
