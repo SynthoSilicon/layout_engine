@@ -27,8 +27,8 @@ namespace le::gui
         // for - `backend_value` is only current as of the *last* frame's
         // own provider.refresh(), and a click here enqueues a Tcl
         // command (see GuiProvider::run_tcl_command) that won't actually
-        // land on the backend for up to ~100ms (le_shell.cpp's own
-        // readline event-hook poll interval) rather than applying
+        // land on the backend for up to ~100ms (le_shell.cpp's console
+        // poll interval) rather than applying
         // immediately. Without this, the checkbox would visibly toggle
         // on click, then snap back to the old value for the next few
         // frames once this function re-reads `backend_value` and finds

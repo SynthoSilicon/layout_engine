@@ -74,6 +74,7 @@ le_bundle_license(asmjit "${asmjit_SOURCE_DIR}" LICENSE.md)
 le_bundle_license(imgui "${imgui_SOURCE_DIR}" LICENSE.txt)
 le_bundle_license(zstd "${zstd_SOURCE_DIR}" LICENSE) # zstd is BSD or GPLv2; this is the BSD one
 le_bundle_license(nlohmann_json "${nlohmann_json_license_SOURCE_DIR}" LICENSE.MIT)
+le_bundle_license(linenoise "${linenoise_SOURCE_DIR}" LICENSE)
 le_bundle_header_license(portable_file_dialogs "${portable_file_dialogs_header_SOURCE_DIR}/portable-file-dialogs.h")
 
 # Fetched only when the system has none.

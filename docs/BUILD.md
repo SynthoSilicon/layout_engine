@@ -102,7 +102,7 @@ codegen's and `le`'s unit tests under coverage.py into
 
 `le doctor --source` checks each item: a C++23 compiler (GCC 13+ or
 Clang 19+), CMake 3.25+, make, bison, SWIG 4+, Python 3.11-3.13 and the
-Boost, zlib, oneTBB, Tcl 8.6, readline, X11 and OpenGL development
+Boost, zlib, oneTBB, Tcl 8.6, X11 and OpenGL development
 packages. Install codegen's packages for the Python CMake will use, then
 configure as usual:
 
@@ -128,7 +128,7 @@ cmake --install build_release --component bundle --prefix ~/le_bundle
 
 The bundle's own files always win over the build tree's, so it can be
 copied to another machine as-is. It carries the shared libraries a machine
-may lack or have too old (libstdc++, libgcc_s, readline, Tcl, zlib, and
+may lack or have too old (libstdc++, libgcc_s, Tcl, zlib, and
 libglvnd's GL dispatch and the X11 client libraries) in `runtime/`; its
 `le_shell` is a small launcher that uses each only when the machine doesn't
 provide it, or provides an older C++ runtime, then starts `le_shell.bin`.

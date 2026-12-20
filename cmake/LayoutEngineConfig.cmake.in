@@ -117,12 +117,6 @@ macro(le_sdk_build)
     if(NOT TCL_FOUND)
         message(FATAL_ERROR "Tcl's development files weren't found (e.g. tcl-dev or tcl-devel)")
     endif()
-    find_path(READLINE_INCLUDE_DIR readline/readline.h)
-    find_library(READLINE_LIBRARY NAMES readline)
-    find_library(READLINE_HISTORY_LIBRARY NAMES history)
-    if(NOT (READLINE_INCLUDE_DIR AND READLINE_LIBRARY AND READLINE_HISTORY_LIBRARY))
-        message(FATAL_ERROR "readline's development files weren't found (e.g. libreadline-dev or readline-devel)")
-    endif()
     enable_testing()
     include(GoogleTest)
 
@@ -155,7 +149,7 @@ macro(le_sdk_build)
         CONTENT "// le_shell's code is in the SDK's liblayout_engine_gui.a.\n")
     add_executable(le_shell "${PROJECT_BINARY_DIR}/generated/le_shell_sdk.cpp")
     target_link_libraries(le_shell PRIVATE le_sdk_gui_archive le_extensions_gui le_extensions le_sdk_engine
-        ${TCL_LIBRARY} ${READLINE_LIBRARY} ${READLINE_HISTORY_LIBRARY})
+        ${TCL_LIBRARY})
     add_dependencies(le_shell le_extensions_index le_tcl)
 
     # Both run from this tree, with the bundle's files beside them.

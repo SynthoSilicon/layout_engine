@@ -26,14 +26,14 @@ foreach(binary le_shell.bin le_tcl.so)
 endforeach()
 
 # Only these, and only what le_shell or le_tcl.so actually loads: the C++
-# runtime, readline, Tcl, zlib, and the GL dispatch (libglvnd) and X11
+# runtime, Tcl, zlib, and the GL dispatch (libglvnd) and X11
 # client libraries, without which le_shell can't start even for a batch
 # script. Never glibc (the ABI everything else depends on) or a GL driver:
 # libglvnd loads the host's (Mesa or a vendor's) when a window opens.
 # ldd asks the dynamic loader, through the binaries' own RPATH, so each is
 # the copy the build tree runs with - not whichever the host's system
 # directories happen to hold first.
-set(bundled "^(libstdc\\+\\+|libgcc_s|libreadline|libhistory|libtinfo|libncursesw?|libtcl8\\.6|libz|libGL|libOpenGL|libGLX|libGLdispatch|libX11|libxcb|libXau|libXdmcp|libbsd|libmd)\\.so")
+set(bundled "^(libstdc\\+\\+|libgcc_s|libtcl8\\.6|libz|libGL|libOpenGL|libGLX|libGLdispatch|libX11|libxcb|libXau|libXdmcp|libbsd|libmd)\\.so")
 set(resolved "")
 foreach(binary "${LE_BUNDLE_SHELL}" "${LE_BUNDLE_TCL_MODULE}")
     execute_process(COMMAND ldd "${binary}" OUTPUT_VARIABLE ldd_output RESULT_VARIABLE ldd_result)
@@ -70,7 +70,7 @@ endforeach()
 # Each library's bundled dependencies, in runtime/<soname>/needs: the
 # launcher takes those along with it, since a bundled library can need
 # symbol versions only its own build of a dependency has (the toolchain's
-# readline and a host's unversioned libtinfo). The C++ runtime is left out:
+# Tcl and a host's older zlib). The C++ runtime is left out:
 # the launcher always takes the newer of the host's and the bundle's.
 foreach(entry IN LISTS resolved)
     string(REGEX MATCH "^([^=]+)=(.*)$" _ "${entry}")
