@@ -415,6 +415,9 @@ becomes an `XxxData` struct, an `XxxId` `{index, generation}` handle,
 and a generational
 `Pool<XxxData, XxxId>`. `Root` (generated `root.hpp`) owns every pool and
 index and exposes `create_x`/`get_x`/`update_x`/`delete_x` per class.
+Only its trivial members and templates are inline: the rest compile once,
+in `root.cpp` and `LE_ROOT_SPLIT` `root_<n>.cpp` files (`--split`), each
+class's in one, since every translation unit includes `root.hpp`.
 `update_x` is the only way a pooled field changes after creation (each
 parameter is `std::optional`: present means apply). A `Klass` is pooled
 unless `has_pool=False` (an embedded value type like `Point`/`Rect`).

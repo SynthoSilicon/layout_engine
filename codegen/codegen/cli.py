@@ -63,6 +63,13 @@ codegen --schema <path to schema file> --output <backend src dir> --target tcl
     help="An extension directory whose le_extension.toml declares a schema; repeat in dependency order. "
     "Its classes are merged into the generated code.",
 )
+@click.option(
+    "--split",
+    type=click.IntRange(min=1),
+    default=generator.DEFAULT_SPLIT,
+    show_default=True,
+    help="'database' target: how many root_<n>.cpp files Root's per-class members are spread across.",
+)
 def cli(
     schema: str,
     output: str | None,
@@ -75,6 +82,7 @@ def cli(
     non_interactive: bool,
     extension_dirs: tuple,
     migrate_extension: str | None,
+    split: int,
 ):
     """
     Generate code from a schema file.
@@ -133,6 +141,7 @@ def cli(
             update_snapshot=update_snapshot,
             migrations_dir=migrations_dir,
             extensions=extensions,
+            split=split,
         )
     if exit_code != 0:
         logger.error(f"codegen {target} failed.")

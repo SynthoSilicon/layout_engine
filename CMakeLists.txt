@@ -565,6 +565,15 @@ foreach(name IN LISTS LE_EXTENSIONS)
 endforeach()
 
 set(LE_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated)
+# Root's members are compiled in root.cpp plus LE_ROOT_SPLIT root_<n>.cpp
+# files, each class's in one of them, so no translation unit compiles every
+# class's and none that includes root.hpp compiles any.
+set(LE_ROOT_SPLIT 8)
+set(LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root.cpp)
+math(EXPR le_root_last "${LE_ROOT_SPLIT} - 1")
+foreach(n RANGE ${le_root_last})
+    list(APPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root_${n}.cpp)
+endforeach()
 set(LE_SCHEMA ${CMAKE_CURRENT_SOURCE_DIR}/src/database/schema.py)
 file(GLOB_RECURSE LE_CODEGEN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/codegen/codegen/*.py)
 file(GLOB LE_SCHEMA_HISTORY CONFIGURE_DEPENDS
@@ -575,11 +584,11 @@ set(LE_CODEGEN ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/co
     ${Python3_EXECUTABLE} -m codegen.cli)
 add_custom_command(
     OUTPUT ${LE_GENERATED_DIR}/codegen.stamp
-    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/database --target database ${LE_CODEGEN_EXTENSION_ARGS}
+    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/database --target database --split ${LE_ROOT_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/pipelines --target render ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${CMAKE_COMMAND} -E touch ${LE_GENERATED_DIR}/codegen.stamp
-    BYPRODUCTS ${LE_GENERATED_TESTS}
+    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES}
     DEPENDS ${LE_SCHEMA} ${LE_CODEGEN_SOURCES} ${LE_SCHEMA_HISTORY} ${LE_EXTENSION_SCHEMA_FILES}
     COMMENT "Generating database, C API, Tcl and render code from schema.py"
     VERBATIM
@@ -634,11 +643,12 @@ function(le_depend_on_codegen target)
     endif()
 endfunction()
 
-# --- database: header-only, generated from src/database/schema.py via codegen ---
-add_library(database INTERFACE)
+# --- database: generated from src/database/schema.py via codegen; Root's
+# members in LE_ROOT_SOURCES, everything else header-only ---
+add_library(database STATIC ${LE_ROOT_SOURCES})
 # Generated code is included as "generated/<module>/...", from the build
 # tree's root.
-target_include_directories(database INTERFACE src/database ${PROJECT_BINARY_DIR})
+target_include_directories(database PUBLIC src/database ${PROJECT_BINARY_DIR})
 add_dependencies(database le_codegen)
 
 # --- geometry: header-only Boost.Geometry wrapper over database types ---
