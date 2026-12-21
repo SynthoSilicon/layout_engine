@@ -2097,3 +2097,30 @@ create costs about 0.28 us more per listed Pin, mostly the per-Net
 `unordered_map` entry and vector growth - the same structure child lists
 use. A dense array by Net index would be cheaper but has to cope with a
 retired Net's slot being reused.
+
+## 2026-12-21 — Optimisation loop baseline (#488)
+
+`optimization_loop_benchmark` (Release, 5 passes each): a fake optimiser
+makes `edits` edits a pass through `WriteView` (40% resize, 20% pin swap,
+20% buffer insertion, 10% NAND2 remap, 10% try-and-revert resize), then a
+fake STA reads `ReadView::connectivity(top)` and propagates arrival times
+over the whole flat netlist. This is the baseline: the snapshot rebuilds
+after any Schematic edit, and with no change feed the STA re-times
+everything. Means per pass, in ms. Machine: AMD Ryzen 9 7950X, WSL2.
+
+| Cells | Edits | Pass | Edits | Connectivity | STA |
+|---|---|---|---|---|---|
+| 10k | 1 | 3.27 | 0.02 | 2.73 | 0.52 |
+| 10k | 1000 | 4.93 | 1.27 | 3.05 | 0.61 |
+| 100k | 1 | 45.8 | 0.03 | 39.3 | 6.52 |
+| 100k | 1000 | 58.1 | 4.41 | 46.7 | 7.05 |
+| 1M | 1 | 657 | 0.01 | 493 | 165 |
+| 1M | 10 | 677 | 0.40 | 512 | 165 |
+| 1M | 100 | 696 | 2.40 | 527 | 166 |
+| 1M | 1000 | 726 | 27.3 | 533 | 166 |
+
+An edit costs about 15-30 us; a refresh costs the same whatever was
+edited, about 0.7 s at a million cells, so a pass of one edit is 99.99%
+refresh. Peak RSS at a million cells is 1.9 GB (netlist, snapshot, undo
+history and the STA's arrays). Incremental connectivity and a change feed
+for the STA have to take the refresh down to the size of the edit.

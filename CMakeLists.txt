@@ -1634,6 +1634,13 @@ target_link_libraries(flat_connectivity_benchmark PRIVATE database benchmark::be
 add_executable(inverse_benchmark src/database/benchmarks/inverse_benchmark.cpp)
 target_link_libraries(inverse_benchmark PRIVATE database benchmark::benchmark)
 
+# --- optimization_loop_benchmark: dev-only benchmark - a fake optimiser
+# editing a flat netlist and a fake STA re-timing it after each pass,
+# through the real views. Not run by ctest or the coverage target. ---
+add_executable(optimization_loop_benchmark src/api/benchmarks/optimization_loop_benchmark.cpp)
+target_link_libraries(optimization_loop_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
+target_include_directories(optimization_loop_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
+
 # --- shared_array_benchmark: dev-only benchmark - memory and copy time of
 # SharedArray against std::vector. Not run by ctest or the coverage target. ---
 add_executable(shared_array_benchmark src/database/benchmarks/shared_array_benchmark.cpp)
