@@ -482,6 +482,21 @@ namespace le
     {
         return edit::get_instances_by_path(*handle_, of, path, filter);
     }
+    std::expected<std::shared_ptr<const FlatConnectivity>, std::string> ReadView::connectivity(DesignId top,
+                                                                                              const ConnectivityOptions &options) const
+    {
+        return handle_->connectivity(top, options);
+    }
+    std::expected<std::vector<OccurrenceOf<PinId>>, std::string> ReadView::get_leaf_pin_occurrences(const OccurrenceOf<NetId> &net, const std::string &name,
+                                                                                                  const std::string &filter) const
+    {
+        return edit::get_leaf_pin_occurrences(*handle_, net, name, filter);
+    }
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> ReadView::get_connected_net_occurrences(const OccurrenceOf<NetId> &net, const std::string &name,
+                                                                                                       const std::string &filter) const
+    {
+        return edit::get_connected_net_occurrences(*handle_, net, name, filter);
+    }
     std::expected<std::vector<NetId>, std::string> ReadView::get_nets_by_path(SchematicId of, const std::string &path, const std::string &filter) const
     {
         return edit::get_nets_by_path(*handle_, of, path, filter);
@@ -695,4 +710,64 @@ namespace le
     LeHandle *Session::release() { return std::exchange(handle_, nullptr); }
 
     void Session::destroy(LeHandle *handle) { delete handle; }
+}
+
+namespace
+{
+    // The classes FlatConnectivity::build reads that edits change: a
+    // Schematic and its children. It also reads cells' Abstracts and
+    // Terminals, which are fixed (a read replacing them saturates the log),
+    // and an Instance's new reference_design is an Instance change.
+    bool connectivity_reads(le::ChangeKlass klass)
+    {
+        using enum le::ChangeKlass;
+        switch (klass)
+        {
+        case Schematic:
+        case Instance:
+        case Pin:
+        case Net:
+        case Port:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // How many snapshots (tops and leaf sets) are kept.
+    constexpr std::size_t kConnectivityCacheSize = 4;
+}
+
+std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> LeHandle::connectivity(le::DesignId top,
+                                                                                                const le::ConnectivityOptions &options) const
+{
+    std::vector<le::DesignId> leaf_designs = options.leaf_designs;
+    std::ranges::sort(leaf_designs);
+    leaf_designs.erase(std::ranges::unique(leaf_designs).begin(), leaf_designs.end());
+    const le::ChangeLog &log = root.change_log();
+
+    std::lock_guard<std::mutex> lock(connectivity_mutex_);
+    const auto cached = std::ranges::find_if(connectivity_, [&](const ConnectivityEntry &entry) {
+        return entry.top == top && entry.leaf_designs == leaf_designs;
+    });
+    if (cached != connectivity_.end())
+    {
+        bool current = log.covers(cached->sequence);
+        if (current)
+            log.for_each_since(cached->sequence, [&](const le::ChangeLogEntry &change) { current = current && !connectivity_reads(change.klass); });
+        if (current)
+        {
+            cached->sequence = log.end_sequence();
+            std::rotate(connectivity_.begin(), cached, cached + 1);
+            return connectivity_.front().snapshot;
+        }
+        connectivity_.erase(cached);
+    }
+    auto built = le::FlatConnectivity::build(root, top, {.leaf_designs = leaf_designs});
+    if (!built)
+        return std::unexpected(std::move(built.error()));
+    connectivity_.insert(connectivity_.begin(), ConnectivityEntry{.top = top, .leaf_designs = std::move(leaf_designs), .sequence = log.end_sequence(), .snapshot = *built});
+    if (connectivity_.size() > kConnectivityCacheSize)
+        connectivity_.pop_back();
+    return *built;
 }

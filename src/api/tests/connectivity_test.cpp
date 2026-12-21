@@ -1,0 +1,135 @@
+#include "views.hpp"
+
+#include <gtest/gtest.h>
+
+namespace
+{
+    // TOP: net w, Instance u of MID (Pin IN -> w); MID: Port IN on net in,
+    // Instance c of CELL (Pin A -> in); CELL has no Schematic.
+    struct Design
+    {
+        le::Session session;
+        le::LibraryId library;
+        le::DesignId top, mid, cell;
+        le::SchematicId top_s, mid_s;
+        le::NetId w, in;
+        le::InstanceId c;
+
+        Design()
+        {
+            le::WriteView view = session.write();
+            library = view.create_library({.name = "lib"}).value();
+            cell = view.create_design({.library = library, .name = "CELL"}).value();
+            mid = view.create_design({.library = library, .name = "MID"}).value();
+            mid_s = view.create_schematic({.design = mid}).value();
+            in = view.create_net({.schematic = mid_s, .name = "in"}).value();
+            view.create_port({.schematic = mid_s, .name = "IN", .direction = le::SignalDirection::INPUT, .net = in}).value();
+            c = view.create_instance({.schematic = mid_s, .name = "c", .reference_design = cell}).value();
+            view.create_pin({.instance = c, .name = "A", .net = in}).value();
+            top = view.create_design({.library = library, .name = "TOP"}).value();
+            top_s = view.create_schematic({.design = top}).value();
+            w = view.create_net({.schematic = top_s, .name = "w"}).value();
+            const le::InstanceId u = view.create_instance({.schematic = top_s, .name = "u", .reference_design = mid}).value();
+            view.create_pin({.instance = u, .name = "IN", .net = w}).value();
+        }
+
+        std::shared_ptr<const le::FlatConnectivity> connectivity(const le::ConnectivityOptions &options = {})
+        {
+            auto snapshot = session.read().connectivity(top, options);
+            EXPECT_TRUE(snapshot.has_value()) << (snapshot ? "" : snapshot.error());
+            return snapshot ? *snapshot : nullptr;
+        }
+    };
+}
+
+TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
+{
+    Design design;
+    const auto first = design.connectivity();
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(design.connectivity(), first);
+
+    // Classes it doesn't watch: the physical views, and a cell's Abstract,
+    // which is fixed.
+    {
+        le::WriteView view = design.session.write();
+        view.create_library({.name = "other"}).value();
+        const le::LayoutId layout = view.create_layout({.design = design.top}).value();
+        view.create_placement({.layout = layout, .name = "u", .reference_design = design.mid}).value();
+        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
+        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+    }
+    EXPECT_EQ(design.connectivity(), first);
+
+    design.session.write("add a net").create_net({.schematic = design.top_s, .name = "extra"}).value();
+    const auto second = design.connectivity();
+    EXPECT_NE(second, first);
+    EXPECT_EQ(second->nets().size(), first->nets().size() + 1);
+    EXPECT_EQ(design.connectivity(), second);
+
+    ASSERT_TRUE(design.session.write().undo().value());
+    const auto undone = design.connectivity();
+    EXPECT_NE(undone, second);
+    EXPECT_EQ(undone->nets().size(), first->nets().size());
+}
+
+TEST(Connectivity, AResizeReadsTheNewCellsTerminals)
+{
+    Design design;
+    le::DesignId big;
+    {
+        le::WriteView view = design.session.write();
+        const le::AbstractId cell = view.create_abstract({.design = design.cell}).value();
+        view.create_terminal({.abstract = cell, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+        big = view.create_design({.library = design.library, .name = "CELL_X2"}).value();
+        const le::AbstractId abstract = view.create_abstract({.design = big}).value();
+        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INOUT}).value();
+    }
+    const auto before = design.connectivity();
+    ASSERT_EQ(before->pins().size(), 1u);
+    EXPECT_EQ(before->pins()[0].direction, le::SignalDirection::INPUT);
+
+    design.session.write("resize").update_instance(design.c, {.reference_design = big}).value();
+    const auto after = design.connectivity();
+    EXPECT_NE(after, before);
+    EXPECT_EQ(after->pins()[0].direction, le::SignalDirection::INOUT);
+    EXPECT_EQ(after->leaves()[0].design, big);
+}
+
+TEST(Connectivity, EachLeafSetIsKeptApart)
+{
+    Design design;
+    const auto walked = design.connectivity();
+    const auto stopped = design.connectivity({.leaf_designs = {design.mid}});
+    ASSERT_NE(walked, nullptr);
+    ASSERT_NE(stopped, nullptr);
+    EXPECT_NE(walked, stopped);
+    EXPECT_EQ(walked->hiers().size(), 2u);
+    EXPECT_EQ(stopped->hiers().size(), 1u);
+    EXPECT_EQ(design.connectivity(), walked);
+    // A leaf set is a set: order and repeats don't matter.
+    EXPECT_EQ(design.connectivity({.leaf_designs = {design.mid, design.mid}}), stopped);
+}
+
+TEST(Connectivity, ASnapshotOutlivesItsView)
+{
+    Design design;
+    std::shared_ptr<const le::FlatConnectivity> snapshot;
+    {
+        const le::ReadView view = design.session.read();
+        snapshot = view.connectivity(design.top).value();
+    }
+    design.session.write().create_net({.schematic = design.mid_s, .name = "later"}).value();
+    const le::FlatConnectivity::Index w = snapshot->net({.id = design.w});
+    ASSERT_NE(w, le::FlatConnectivity::none);
+    EXPECT_EQ(snapshot->segments(w).size(), 2u);
+    EXPECT_EQ(snapshot->net_pins(w).size(), 1u);
+}
+
+TEST(Connectivity, ADesignWithoutSchematicIsAnError)
+{
+    Design design;
+    const auto snapshot = design.session.read().connectivity(design.cell);
+    ASSERT_FALSE(snapshot.has_value());
+    EXPECT_NE(snapshot.error().find("CELL"), std::string::npos);
+}

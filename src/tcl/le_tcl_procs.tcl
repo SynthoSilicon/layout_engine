@@ -2199,11 +2199,17 @@ register_command_help dump_png \
 # instead of silently ignoring it. `-of`'s own value is itself a Tcl list
 # (same idiom as `-rect {...}`/`-points {...}` elsewhere in this file) -
 # `-of design:A` and `-of {design:A design:B}` both work, the latter OR'd.
-proc parse_get_args {cmd_name args_list has_name_expr} {
+# `flags` lists a command's own extra boolean flags (`-leaf`), each a key
+# of the result without its dash, 1 when given.
+proc parse_get_args {cmd_name args_list has_name_expr {flags {}}} {
     set name_exprs {}
     set of_tokens {}
     set filter {}
     set help 0
+    set given {}
+    foreach flag $flags {
+        dict set given [string range $flag 1 end] 0
+    }
 
     set i 0
     set n [llength $args_list]
@@ -2226,6 +2232,9 @@ proc parse_get_args {cmd_name args_list has_name_expr} {
             }
             set filter [lindex $args_list [expr {$i + 1}]]
             incr i 2
+        } elseif {$token in $flags} {
+            dict set given [string range $token 1 end] 1
+            incr i
         } elseif {[string index $token 0] eq "-"} {
             error "$cmd_name: unknown flag $token"
         } else {
@@ -2237,7 +2246,7 @@ proc parse_get_args {cmd_name args_list has_name_expr} {
         }
     }
 
-    return [dict create name_exprs $name_exprs of_tokens $of_tokens filter $filter help $help]
+    return [dict merge [dict create name_exprs $name_exprs of_tokens $of_tokens filter $filter help $help] $given]
 }
 
 # Every -of token must be validated against `cmd_name`'s own valid
@@ -3425,14 +3434,32 @@ register_command_help get_instances \
     $get_instances_options
 
 proc get_nets {args} {
-    set parsed [parse_get_args get_nets $args 1]
+    set parsed [parse_get_args get_nets $args 1 {-connected}]
     if {[dict get $parsed help]} {
-        return "get_nets \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Logical connectivity net within a Schematic. A name-expr containing \"/\" is a hierarchical path (each segment may be a plain literal, a glob, or \"**\" for recursive descent) - e.g. \"top/a/b/**\" lists every net nested anywhere under \"b\"."
+        return "get_nets \[<name-expr>...\] \[-of <token>...\] \[-connected\] \[-filter <expr>\] \[-help\] - Logical connectivity net within a Schematic. A name-expr containing \"/\" is a hierarchical path (each segment may be a plain literal, a glob, or \"**\" for recursive descent) - e.g. \"top/a/b/**\" lists every net nested anywhere under \"b\". With -connected, -of takes nets: every net joined to them across hierarchy."
+    }
+    set filter [dict get $parsed filter]
+    set result {}
+    if {[dict get $parsed connected]} {
+        set of_tokens [dict get $parsed of_tokens]
+        if {[llength $of_tokens] == 0} {
+            error "get_nets: -connected needs -of with net: tokens"
+        }
+        check_of_prefixes get_nets $of_tokens {net}
+        foreach of_token $of_tokens {
+            foreach name_expr [default_to_unset [dict get $parsed name_exprs]] {
+                set count [get_connected_nets_cmd $of_token $name_expr $filter]
+                if {$count < 0} {
+                    error [last_error_cmd]
+                }
+                for {set i 0} {$i < $count} {incr i} {
+                    lappend result [get_nets_at $i]
+                }
+            }
+        }
+        return [lsort -unique $result]
     }
     check_of_prefixes get_nets [dict get $parsed of_tokens] {schematic}
-    set filter [dict get $parsed filter]
-
-    set result {}
     foreach of_token [default_to_unset [dict get $parsed of_tokens]] {
         set of_schematic {}
         if {[string match "schematic:*" $of_token]} {
@@ -3454,9 +3481,10 @@ proc get_nets {args} {
     }
     return [lsort -unique $result]
 }
+set get_nets_options [linsert $get_nets_options end-1 {-connected {type flag required 0 description {With -of net: tokens: every net joined to them through hierarchical pins and ports, each from the current schematic}}}]
 register_command_help get_nets \
-    "get_nets \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
-    "Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing \"/\" is a hierarchical path ending at a net: each part is a name or glob, and \"**\" matches any depth (e.g. \"u_block/u_aes/address\[7\]\", or \"top/a/b/**\" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens." \
+    "get_nets \[<name-expr>...\] \[-of <token>...\] \[-connected\] \[-filter <expr>\] \[-help\]" \
+    "Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing \"/\" is a hierarchical path ending at a net: each part is a name or glob, and \"**\" matches any depth (e.g. \"u_block/u_aes/address\[7\]\", or \"top/a/b/**\" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens. With -connected, -of takes nets and the result is every segment of the electrical net each is part of, across hierarchy: get_nets -connected -of net:u_mid2/n_mid gives net:w3, net:u_mid1/out and net:u_mid2/in when those are one net." \
     $get_nets_options
 
 proc get_ports {args} {
@@ -3493,6 +3521,53 @@ register_command_help get_ports \
     "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
     "Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing \"/\" is a hierarchical path ending at a port: each part is a name or glob, and \"**\" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a, once per place a path reaches it: a design placed twice gives two tokens." \
     $get_ports_options
+
+# The generated get_pins plus -leaf.
+proc get_pins {args} {
+    set parsed [parse_get_args get_pins $args 1 {-leaf}]
+    if {[dict get $parsed help]} {
+        return "get_pins \[<name-expr>...\] \[-of <token>...\] \[-leaf\] \[-filter <expr>\] \[-help\] - Logical connection point on an Instance (Verilog instance port connection). With -leaf, -of takes nets: the leaf pins on each across hierarchy."
+    }
+    set filter [dict get $parsed filter]
+    set of_tokens [dict get $parsed of_tokens]
+    set result {}
+    if {[dict get $parsed leaf]} {
+        if {[llength $of_tokens] == 0} {
+            error "get_pins: -leaf needs -of with net: tokens"
+        }
+        check_of_prefixes get_pins $of_tokens {net}
+        foreach of_token $of_tokens {
+            foreach name_expr [default_to_unset [dict get $parsed name_exprs]] {
+                set count [get_leaf_pins_cmd $of_token $name_expr $filter]
+                if {$count < 0} {
+                    error [last_error_cmd]
+                }
+                for {set i 0} {$i < $count} {incr i} {
+                    lappend result [get_pins_at $i]
+                }
+            }
+        }
+        return [lsort -unique $result]
+    }
+    check_of_prefixes get_pins $of_tokens {instance}
+    foreach of_token [default_to_unset $of_tokens] {
+        foreach name_expr [default_to_unset [dict get $parsed name_exprs]] {
+            set count [get_pins_cmd $of_token $name_expr $filter]
+            if {$count < 0} {
+                error [last_error_cmd]
+            }
+            for {set i 0} {$i < $count} {incr i} {
+                lappend result [get_pins_at $i]
+            }
+        }
+    }
+    return [lsort -unique $result]
+}
+set get_pins_options [linsert $get_pins_options end-1 {-leaf {type flag required 0 description {With -of net: tokens: the pins of leaf instances (cells and placeholders, not hierarchical instances) on the electrical net each is part of across hierarchy, each from the current schematic}}}]
+register_command_help get_pins \
+    "get_pins \[<name-expr>...\] \[-of <token>...\] \[-leaf\] \[-filter <expr>\] \[-help\]" \
+    "Returns the pins matching the given names and filters - a pin being an instance's connection, e.g. the A in .A(net23). With -leaf, -of takes nets and the result is the pins of leaf instances on the whole electrical net each net is part of, through every level of hierarchy: get_pins -leaf -of net:u_mid2/n_mid gives every cell pin that net reaches, however many hierarchical ports it passes through. A leaf instance is one whose design has no schematic, or a schematic with no instances." \
+    $get_pins_options {category Schematic}
 
 # --- delete_net/update_net/update_instance: mutation side-effect
 # overrides ---

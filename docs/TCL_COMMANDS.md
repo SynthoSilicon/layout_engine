@@ -2751,27 +2751,29 @@ Returns the NetParasitics objects matching the given names and filters, as token
 
 ### get_nets
 
-`get_nets [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+`get_nets [<name-expr>...] [-of <token>...] [-connected] [-filter <expr>] [-help]`
 
-Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing "/" is a hierarchical path ending at a net: each part is a name or glob, and "**" matches any depth (e.g. "u_block/u_aes/address[7]", or "top/a/b/**" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens.
+Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing "/" is a hierarchical path ending at a net: each part is a name or glob, and "**" matches any depth (e.g. "u_block/u_aes/address[7]", or "top/a/b/**" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens. With -connected, -of takes nets and the result is every segment of the electrical net each is part of, across hierarchy: get_nets -connected -of net:u_mid2/n_mid gives net:w3, net:u_mid1/out and net:u_mid2/in when those are one net.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
 | `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+| `-connected` | `flag` | no | With -of net: tokens: every net joined to them through hierarchical pins and ports, each from the current schematic |
 
 ### get_pins
 
-`get_pins [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+`get_pins [<name-expr>...] [-of <token>...] [-leaf] [-filter <expr>] [-help]`
 
-Returns the Pin objects matching the given names and filters, as tokens. Pin: Logical connection point on an Instance (Verilog instance port connection)
+Returns the pins matching the given names and filters - a pin being an instance's connection, e.g. the A in .A(net23). With -leaf, -of takes nets and the result is the pins of leaf instances on the whole electrical net each net is part of, through every level of hierarchy: get_pins -leaf -of net:u_mid2/n_mid gives every cell pin that net reaches, however many hierarchical ports it passes through. A leaf instance is one whose design has no schematic, or a schematic with no instances.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
 | `-of` | `token...` | no | Search only within these objects (tokens) - the current view if omitted |
 | `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+| `-leaf` | `flag` | no | With -of net: tokens: the pins of leaf instances (cells and placeholders, not hierarchical instances) on the electrical net each is part of across hierarchy, each from the current schematic |
 
 ### get_port_buss
 
