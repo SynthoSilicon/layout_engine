@@ -148,6 +148,8 @@ int write_verilog_stubs_cmd(const char *path, const char *library_token);
 int get_instances_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
+int get_leaf_pins_cmd(const char *net_token, const char *name_expression, const char *filter_expression);
+int get_connected_nets_cmd(const char *net_token, const char *name_expression, const char *filter_expression);
 int delete_net_cascade_cmd(const char *id);
 const char *rename_net_cmd(const char *id, const char *new_name);
 const char *rename_instance_cmd(const char *id, const char *new_name);

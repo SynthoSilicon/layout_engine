@@ -274,6 +274,15 @@ namespace le
         /// @brief get_instance_occurrences_by_path for Ports.
         std::expected<std::vector<OccurrenceOf<PortId>>, std::string> get_port_occurrences_by_path(SchematicId of, const std::string &path,
                                                                                                    const std::string &filter = {}) const;
+        /// @brief The leaf pins on the net `net` (an occurrence from the
+        /// current Schematic) is part of across hierarchy, from the current
+        /// Schematic, named like the glob `name` (any when empty) and
+        /// matching `filter`.
+        std::expected<std::vector<OccurrenceOf<PinId>>, std::string> get_leaf_pin_occurrences(const OccurrenceOf<NetId> &net, const std::string &name = {},
+                                                                                              const std::string &filter = {}) const;
+        /// @brief Every segment of that net, as get_leaf_pin_occurrences.
+        std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_connected_net_occurrences(const OccurrenceOf<NetId> &net, const std::string &name = {},
+                                                                                                   const std::string &filter = {}) const;
         /// @brief The object a Tcl object token (`net:VDD`, `design:lib/top`,
         /// `shape:12`) names, resolved as the Tcl commands resolve it:
         /// per-parent names within the current Abstract, Layout or Schematic

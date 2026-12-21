@@ -1030,6 +1030,17 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
     )
 
+    # get_pins -leaf, get_nets -connected and a net's .canonical_net/.segments
+    # (src/tcl/tests/connectivity_test.tcl).
+    add_test(
+        NAME le_tcl_connectivity
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/connectivity_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
+    )
+
     # Native database file commands (src/tcl/tests/native_db_test.tcl) -
     # write_db/db_info in one session,
     # read_db in a second tclsh process (read_db needs an empty session).
@@ -1598,6 +1609,12 @@ target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
 add_executable(create_benchmark src/api/benchmarks/create_benchmark.cpp)
 target_link_libraries(create_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
 target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
+
+# --- flat_connectivity_benchmark: dev-only benchmark - building a
+# FlatConnectivity, hierarchical and flat, up to a million leaves. Not run
+# by ctest or the coverage target. ---
+add_executable(flat_connectivity_benchmark src/database/benchmarks/flat_connectivity_benchmark.cpp)
+target_link_libraries(flat_connectivity_benchmark PRIVATE database benchmark::benchmark)
 
 # --- shared_array_benchmark: dev-only benchmark - memory and copy time of
 # SharedArray against std::vector. Not run by ctest or the coverage target. ---

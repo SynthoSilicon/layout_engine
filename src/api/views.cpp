@@ -487,6 +487,16 @@ namespace le
     {
         return handle_->connectivity(top, options);
     }
+    std::expected<std::vector<OccurrenceOf<PinId>>, std::string> ReadView::get_leaf_pin_occurrences(const OccurrenceOf<NetId> &net, const std::string &name,
+                                                                                                  const std::string &filter) const
+    {
+        return edit::get_leaf_pin_occurrences(*handle_, net, name, filter);
+    }
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> ReadView::get_connected_net_occurrences(const OccurrenceOf<NetId> &net, const std::string &name,
+                                                                                                       const std::string &filter) const
+    {
+        return edit::get_connected_net_occurrences(*handle_, net, name, filter);
+    }
     std::expected<std::vector<NetId>, std::string> ReadView::get_nets_by_path(SchematicId of, const std::string &path, const std::string &filter) const
     {
         return edit::get_nets_by_path(*handle_, of, path, filter);

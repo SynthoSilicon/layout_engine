@@ -2045,3 +2045,28 @@ Tracing unregistered helper procs too (`parse_get_args`, ...) roughly
 tripled the overhead on `get_*` (16 us for `get_libraries`), so only
 registered commands are traced. A C-level command wrapper would avoid both
 Tcl costs.
+
+## 2026-12-21 — Building a FlatConnectivity (#481)
+
+`flat_connectivity_benchmark` (Release, mean of 5): a top with N instances
+of a block of K chained inverters (hierarchical), and the same cells in the
+top itself (flat). `ReadView::connectivity` rebuilds the snapshot after any
+netlist edit, so this is what the first query after an edit costs.
+Machine: AMD Ryzen 9 7950X, WSL2.
+
+| Design                 | Leaf pins | Hash-map net positions | Vector net positions |
+| ---------------------- | --------- | ---------------------- | -------------------- |
+| hierarchical 10 x 1000   | 20k     | 2.43 ms                | 2.27 ms              |
+| hierarchical 100 x 1000  | 200k    | 30.3 ms                | 22.7 ms              |
+| hierarchical 1000 x 1000 | 2M      | 255 ms                 | 234 ms               |
+| flat 10k cells         | 20k       | 3.39 ms                | 3.01 ms              |
+| flat 100k cells        | 200k      | 50.6 ms                | 48.1 ms              |
+| flat 1M cells          | 2M        | 683 ms                 | 634 ms               |
+
+Time per pin stays roughly flat with size. A Net's position in its
+Schematic, kept in one vector by Net index rather than a hash map per
+Schematic, saves 7-25%. The flat design costs more per pin because every
+cell is a different object in the database, where the hierarchical one
+reads one block's thousand again and again. A full rebuild after an edit
+(under a second at a million cells) is kept; patching the snapshot
+incrementally would wait for a case where it isn't enough.

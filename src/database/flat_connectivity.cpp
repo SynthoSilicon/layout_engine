@@ -138,10 +138,19 @@ namespace le
         {
             base_.reserve(out_->hiers_.size() + 1);
             Index slots = 0;
+            std::unordered_set<SchematicId> positioned;
             for (const FlatConnectivity::Hier &hier : out_->hiers_)
             {
+                const auto &nets = root_.get_schematic_nets(hier.schematic);
                 base_.push_back(slots);
-                slots += Index(root_.get_schematic_nets(hier.schematic).size());
+                slots += Index(nets.size());
+                if (positioned.insert(hier.schematic).second)
+                    for (Index at = 0; at < nets.size(); ++at)
+                    {
+                        if (nets[at].index >= positions_.size())
+                            positions_.resize(nets[at].index + 1, none);
+                        positions_[nets[at].index] = at;
+                    }
             }
             parent_.resize(slots);
             std::iota(parent_.begin(), parent_.end(), Index(0));
@@ -182,22 +191,7 @@ namespace le
             const NetData *data = root_.get_net(net);
             if (!data || data->schematic != out_->hiers_[hier].schematic)
                 return none;
-            const auto &positions = net_positions(data->schematic);
-            const auto it = positions.find(net.index);
-            return it == positions.end() ? none : base_[hier] + it->second;
-        }
-
-        const std::unordered_map<std::uint32_t, Index> &net_positions(SchematicId schematic) const
-        {
-            auto [it, inserted] = positions_.try_emplace(schematic.index);
-            if (inserted)
-            {
-                const auto &nets = root_.get_schematic_nets(schematic);
-                it->second.reserve(nets.size());
-                for (Index at = 0; at < nets.size(); ++at)
-                    it->second.emplace(nets[at].index, at);
-            }
-            return it->second;
+            return net.index < positions_.size() && positions_[net.index] != none ? base_[hier] + positions_[net.index] : none;
         }
 
         Index find(Index slot)
@@ -274,6 +268,7 @@ namespace le
             out_->nets_.reserve(roots.size());
             out_->segment_offsets_.reserve(roots.size() + 1);
             out_->segments_.reserve(slots);
+            out_->segment_nets_.reserve(slots);
             for (Index r : roots)
             {
                 const Index net = Index(out_->nets_.size());
@@ -389,7 +384,9 @@ namespace le
         std::shared_ptr<FlatConnectivity> out_;
         std::vector<Index> base_;
         std::vector<Index> parent_;
-        mutable std::unordered_map<std::uint32_t, std::unordered_map<std::uint32_t, Index>> positions_;
+        // A Net's position in its Schematic, by Net index (one Schematic
+        // per Net, whichever occurrence).
+        std::vector<Index> positions_;
     };
 
     std::expected<std::shared_ptr<const FlatConnectivity>, std::string> FlatConnectivity::build(const Root &root, DesignId top,

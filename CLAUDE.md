@@ -35,7 +35,13 @@ fails on a temp path that isn't unique to its process.
   `hierarchical_resolver.hpp`/`schematic_layout_linker.hpp`/
   `rename_propagation.hpp` (Schematic<->Layout linking, design in
   `plans/LINKING_STRATEGY_RESEARCH.md`), `wire_helpers.hpp` (Wire <->
-  Shape conversion, `WireBuilder`, and `GeometryId`, a Shape or a Wire).
+  Shape conversion, `WireBuilder`, and `GeometryId`, a Shape or a Wire),
+  `flat_connectivity.*` (`FlatConnectivity`: one top Design's nets merged
+  across hierarchy with their leaf pins and top ports, leaf/hierarchical
+  occurrences and Placements, as dense indices; immutable, built by
+  `ReadView::connectivity` and cached on the `LeHandle` per top and leaf
+  set until the change log shows a netlist class changed; Tcl `get_pins
+  -leaf`, `get_nets -connected`, a Net's `.canonical_net`/`.segments`).
 - `src/geometry/` — `Geometry`, a Boost.Geometry wrapper over the
   database's `Point`/`Rect`/`Polygon`/`Path`/`Shape`: all static, one
   header per concern (`geometry_core.hpp` bboxes and Boost conversions,
