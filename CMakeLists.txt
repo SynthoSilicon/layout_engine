@@ -480,6 +480,15 @@ le_fetch_declare(
     DOWNLOAD_NO_EXTRACT TRUE
 )
 FetchContent_MakeAvailable(nlohmann_json_header)
+# Its license text for the release bundle (cmake/bundle_licenses.cmake):
+# the header carries only an SPDX line.
+le_fetch_declare(
+    nlohmann_json_license
+    URL https://raw.githubusercontent.com/nlohmann/json/v3.11.3/LICENSE.MIT
+    URL_HASH SHA256=86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14
+    DOWNLOAD_NO_EXTRACT TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json_license)
 
 # zstd - block compression for the native database file format
 # (src/io/native_format.cpp). Pinned release
@@ -550,8 +559,6 @@ file(CONFIGURE OUTPUT ${PROJECT_BINARY_DIR}/linenoise/linenoise.c CONTENT "${le_
 add_library(linenoise STATIC ${PROJECT_BINARY_DIR}/linenoise/linenoise.c)
 target_include_directories(linenoise SYSTEM PUBLIC ${linenoise_SOURCE_DIR})
 set_target_properties(linenoise PROPERTIES POSITION_INDEPENDENT_CODE ON)
-# BSD-2-Clause asks for its notice with every binary.
-install(FILES ${linenoise_SOURCE_DIR}/LICENSE DESTINATION licenses/linenoise COMPONENT bundle)
 
 le_write_fetched_sources()
 enable_testing()
@@ -1223,10 +1230,13 @@ if(SWIG_FOUND AND TCL_FOUND)
             endif()
         endif()
     endif()
+    include(cmake/bundle_licenses.cmake)
     install(CODE "
         set(LE_BUNDLE_SHELL \"$<TARGET_FILE:le_shell>\")
         set(LE_BUNDLE_TCL_MODULE \"$<TARGET_FILE:le_tcl>\")
-        set(LE_BUNDLE_TCL_LIBRARY \"${LE_TCL_SCRIPT_LIBRARY}\")" COMPONENT bundle)
+        set(LE_BUNDLE_TCL_LIBRARY \"${LE_TCL_SCRIPT_LIBRARY}\")
+        set(LE_BUNDLE_PACKAGE_LICENSES \"${LE_BUNDLE_PACKAGE_LICENSES}\")
+        set(LE_BUNDLE_LICENSES_REQUIRED ${LE_BUNDLE_LICENSES_REQUIRED})" COMPONENT bundle)
     install(SCRIPT cmake/bundle_runtime.cmake COMPONENT bundle)
     install(PROGRAMS src/tcl/le_shell_launcher.sh DESTINATION . RENAME le_shell COMPONENT bundle)
 
