@@ -435,6 +435,17 @@ namespace le::edit
     std::expected<std::vector<OccurrenceOf<PortId>>, std::string> get_port_occurrences_by_path(const LeHandle &handle, SchematicId of,
                                                                                                const std::string &path, const std::string &filter);
 
+    /// @brief The leaf pins on the net `net` is a segment of, across
+    /// hierarchy (the current Schematic's Design's FlatConnectivity), each
+    /// with the Instances walked to it from the current Schematic, whose
+    /// name matches the glob `name` (any when empty) and `filter`.
+    std::expected<std::vector<OccurrenceOf<PinId>>, std::string> get_leaf_pin_occurrences(const LeHandle &handle, const OccurrenceOf<NetId> &net,
+                                                                                          const std::string &name, const std::string &filter);
+    /// @brief get_leaf_pin_occurrences for every segment of that net, the
+    /// canonical one included.
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_connected_net_occurrences(const LeHandle &handle, const OccurrenceOf<NetId> &net,
+                                                                                               const std::string &name, const std::string &filter);
+
     // --- Netlist edits that keep the Layout linked ---
 
     /// @brief Resolves Instances whose design wasn't read yet (e.g. by a

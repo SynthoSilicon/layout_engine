@@ -86,6 +86,12 @@ int get_instances_by_path_cmd(const char *of_schematic, const char *path, const 
 int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 
+/// @brief get_pins -leaf and get_nets -connected: the leaf pins, or every
+/// segment, of the net `net_token`'s segment is part of across hierarchy,
+/// read back with get_pins_at/get_nets_at.
+int get_leaf_pins_cmd(const char *net_token, const char *name_expression, const char *filter_expression);
+int get_connected_nets_cmd(const char *net_token, const char *name_expression, const char *filter_expression);
+
 /// @brief Netlist edits that keep the Layout linked (WriteView's
 /// delete_net_cascade/rename_net/rename_instance): delete_net, and
 /// update_net/update_instance when they rename.

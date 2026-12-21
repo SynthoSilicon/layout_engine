@@ -13,6 +13,7 @@
 #include "../database/filter.hpp"
 #include "../pipelines/pipeline_options.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <expected>
@@ -65,6 +66,17 @@ namespace le::api_detail
     /// @brief Whether `klass` (a class name) has a `.full_name`.
     bool has_full_name(std::string_view klass);
 
+    /// @brief A Net's properties from its FlatConnectivity, after its
+    /// stored ones: `.canonical_net` and `.segments`.
+    inline constexpr std::array<std::string_view, 2> kConnectivityProperties{"canonical_net", "segments"};
+    inline bool is_connectivity_property(std::string_view name) { return std::ranges::find(kConnectivityProperties, name) != kConnectivityProperties.end(); }
+    /// @brief Their computed-leaf indices, as kFullNameLeaf.
+    inline constexpr int kCanonicalNetLeaf = kFullNameLeaf - 1;
+    inline constexpr int kSegmentsLeaf = kFullNameLeaf - 2;
+    /// @brief A Net's `name` (one of kConnectivityProperties) in
+    /// `occurrence`; nullopt for another class.
+    std::optional<PropertyValue> connectivity_property(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence, std::string_view name);
+
     /// @brief evaluate_filter's computed-property values, under the
     /// caller's lock on `handle`.
     struct ComputedLeaves
@@ -79,6 +91,12 @@ namespace le::api_detail
             const ObjectId object = id;
             if (index == kFullNameLeaf)
                 return full_name(handle, object, occurrence ? *occurrence : Occurrence{});
+            if (index == kCanonicalNetLeaf || index == kSegmentsLeaf)
+            {
+                std::optional<PropertyValue> value = connectivity_property(handle, object, occurrence ? *occurrence : Occurrence{},
+                                                                           kConnectivityProperties[index == kCanonicalNetLeaf ? 0 : 1]);
+                return value && !value->has_value() ? std::nullopt : value;
+            }
             const std::vector<ComputedProperty> &list = computed_properties(object.index());
             if (index < 0 || static_cast<size_t>(index) >= list.size())
                 return std::nullopt;

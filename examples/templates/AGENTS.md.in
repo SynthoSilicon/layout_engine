@@ -268,6 +268,18 @@ SWIG can't express goes in `le_ext_xyz_ext_init_tcl(Tcl_Interp *)` with
 `TCL_INIT`. A script extension writes only the proc layer, calling
 existing Tcl commands.
 
+**Connectivity.** One electrical net is a Net in each placement it passes
+through. Don't flatten the design yourself: `view.connectivity(top)`
+gives a shared, immutable `le::FlatConnectivity` (merged nets with their
+leaf pins, top ports and canonical segment; leaf and hierarchical
+occurrences), from Schematics plus cells' Terminals, never Placements;
+dense indices with lookups to and from
+occurrences, cached until the netlist changes and readable after the view
+ends. `{.leaf_designs = {...}}` stops at Designs that have a netlist (a
+macro). Name a net by its canonical segment wherever two tools must
+agree. In Tcl: `get_pins -leaf -of net:...`, `get_nets -connected -of
+net:...`, `.canonical_net`, `.segments`.
+
 **GUI.** `GUI_SOURCES` define `void le_ext_xyz_ext_register_gui(
 le::ext::GuiRegistry &registry)`, drawing with Dear ImGui: `add_window`
 (dock `LEFT`/`RIGHT`/`BOTTOM`/`CENTER`), `add_menu_item` (Extensions →

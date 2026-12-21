@@ -515,6 +515,43 @@ int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char
                                    return format_port_id(lk, item.id); });
 }
 
+// Searches over the net a token's segment is part of across hierarchy
+// (get_pins -leaf, get_nets -connected): the count found (-1 for an
+// unknown net or a bad -filter), read back by get_pins_at/get_nets_at,
+// each named from the current Schematic.
+
+int get_leaf_pins_cmd(const char *net_token, const char *name_expression, const char *filter_expression)
+{
+    const le::ReadView view = read_view();
+    const Lookup lk = lookup(view);
+    const le::OccurrenceOf<le::NetId> net = resolve_occurrence<le::NetId>(lk, net_token, resolve_net_id);
+    if (!net.id.valid())
+        return fail(std::format("get_pins: unknown net '{}'", net_token ? net_token : ""), -1);
+    const auto found = view.get_leaf_pin_occurrences(net, name_expression ? name_expression : "", filter_expression ? filter_expression : "");
+    if (!found)
+        return fail("get_pins: " + found.error(), -1);
+    return keep_search_results(*found, [&](const le::OccurrenceOf<le::PinId> &item)
+                               {
+                                   lk.occurrence = item.occurrence;
+                                   return format_pin_id(lk, item.id); });
+}
+
+int get_connected_nets_cmd(const char *net_token, const char *name_expression, const char *filter_expression)
+{
+    const le::ReadView view = read_view();
+    const Lookup lk = lookup(view);
+    const le::OccurrenceOf<le::NetId> net = resolve_occurrence<le::NetId>(lk, net_token, resolve_net_id);
+    if (!net.id.valid())
+        return fail(std::format("get_nets: unknown net '{}'", net_token ? net_token : ""), -1);
+    const auto found = view.get_connected_net_occurrences(net, name_expression ? name_expression : "", filter_expression ? filter_expression : "");
+    if (!found)
+        return fail("get_nets: " + found.error(), -1);
+    return keep_search_results(*found, [&](const le::OccurrenceOf<le::NetId> &item)
+                               {
+                                   lk.occurrence = item.occurrence;
+                                   return format_net_id(lk, item.id); });
+}
+
 // Netlist edits that keep the Layout linked: le_tcl_procs.tcl's
 // delete_net, and update_net/update_instance when they rename, call these
 // instead of the generated commands.

@@ -186,8 +186,10 @@ namespace
             const auto *reached = expr.path.back() == "full_name" ? path_target_table(root_class, hops) : nullptr;
             const bool full_name = reached && le::api_detail::has_full_name(reached->first);
             const int computed = full_name ? le::api_detail::kFullNameLeaf
-                                 : expr.path.size() == 1 ? computed_property_index(root_class, expr.path[0])
-                                                         : -1;
+                                 : expr.path.size() != 1 ? -1
+                                 : root_class == "Net" && expr.path[0] == "canonical_net" ? le::api_detail::kCanonicalNetLeaf
+                                 : root_class == "Net" && expr.path[0] == "segments"      ? le::api_detail::kSegmentsLeaf
+                                                                                           : computed_property_index(root_class, expr.path[0]);
             if (full_name || computed >= 0)
             {
                 if (expr.bare)
@@ -1062,6 +1064,36 @@ namespace le::edit
             return PropertyValue::make_string("full_name", name);
         }
 
+        // A Net's connectivity properties in the occurrence `lk` names it
+        // in: `canonical_net`, the token of the canonical segment of the net
+        // it is part of across hierarchy (the current Schematic's Design's
+        // FlatConnectivity), and `segments`, every segment's. None when it
+        // isn't in that hierarchy; nullopt for another class or name.
+        std::optional<PropertyValue> connectivity_property(const LeHandle &handle, const tokens::Lookup &lk, const ObjectId &id, std::string_view name)
+        {
+            const NetId *net = std::get_if<NetId>(&id);
+            if (!net || !api_detail::is_connectivity_property(name))
+                return std::nullopt;
+            std::shared_ptr<const FlatConnectivity> snapshot;
+            if (const SchematicData *current = handle.root.get_schematic(handle.current_schematic_id))
+                if (auto built = handle.connectivity(current->design, {}))
+                    snapshot = std::move(*built);
+            const FlatConnectivity::Index merged = snapshot ? snapshot->net({.id = *net, .occurrence = lk.occurrence}) : FlatConnectivity::none;
+            if (merged == FlatConnectivity::none)
+                return PropertyValue::make_none(std::string(name));
+            const auto token = [&](const FlatConnectivity::Segment &segment)
+            {
+                const Occurrence occurrence = snapshot->path(segment.hier);
+                return in_occurrence(lk, &occurrence, [&](const tokens::Lookup &named) { return tokens::format_net_id(named, segment.net); });
+            };
+            if (name == "canonical_net")
+                return PropertyValue::make_string("canonical_net", token(snapshot->nets()[merged].canonical));
+            std::vector<std::string> tokens;
+            for (const FlatConnectivity::Segment &segment : snapshot->segments(merged))
+                tokens.push_back(token(segment));
+            return PropertyValue::make_string("segments", to_tcl_list(tokens, [](const std::string &text) { return text; }));
+        }
+
         tokens::Lookup occurrence_lookup(const LeHandle &handle, const Occurrence &occurrence)
         {
             tokens::Lookup lk = token_lookup(handle);
@@ -1079,6 +1111,10 @@ namespace le::edit
         if (!properties.empty())
             if (std::optional<PropertyValue> name = full_name(lk, id))
                 properties.push_back(std::move(*name));
+        if (!properties.empty())
+            for (std::string_view name : api_detail::kConnectivityProperties)
+                if (std::optional<PropertyValue> value = connectivity_property(handle, lk, id, name))
+                    properties.push_back(std::move(*value));
         const std::vector<ComputedProperty> &computed = computed_properties(id.index());
         if (computed.empty() || properties.empty())
             return properties;
@@ -1100,6 +1136,9 @@ namespace le::edit
             if (path == std::vector<std::string>{"full_name"})
                 if (std::optional<PropertyValue> name = full_name(lk, id))
                     return name;
+            if (path.size() == 1)
+                if (std::optional<PropertyValue> value = connectivity_property(handle, lk, id, path.front()))
+                    return !value->has_value() ? std::nullopt : std::optional(std::move(*value));
             if (path.size() == 1)
                 if (const ComputedProperty *computed = find_computed(id.index(), path.front()))
                 {
@@ -1128,7 +1167,8 @@ namespace le::edit
         {
             const auto &[klass, target] = target_class;
             if (!target.leaf_fields.contains(field) && !target.properties.contains(field) && !target.hops.contains(field) &&
-                computed_property_index(klass, field) < 0 && !(field == "full_name" && api_detail::has_full_name(klass)))
+                computed_property_index(klass, field) < 0 && !(field == "full_name" && api_detail::has_full_name(klass)) &&
+                !(klass == "Net" && api_detail::is_connectivity_property(field)))
                 return std::unexpected(fmt::format("unknown field '{}' on {}", field, klass));
             std::vector<PathObject> unique;
             std::unordered_map<ObjectId, std::vector<const Occurrence *>> seen;
@@ -1293,6 +1333,73 @@ namespace le::edit
         return search_occurrences_by_path<PortId>(handle, "Port", of, path, filter, hierarchy::resolve_port_occurrences,
                                                   [](const Root &root, PortId id)
                                                   { return root.get_port(id); });
+    }
+
+    namespace
+    {
+        // The merged net of `net` in the current Schematic's Design's
+        // connectivity, whose occurrences are walks from that Schematic.
+        std::expected<std::pair<std::shared_ptr<const FlatConnectivity>, FlatConnectivity::Index>, std::string>
+        merged_net(const LeHandle &handle, const OccurrenceOf<NetId> &net)
+        {
+            const SchematicData *current = handle.root.get_schematic(handle.current_schematic_id);
+            if (!current)
+                return std::unexpected("no current schematic");
+            auto snapshot = handle.connectivity(current->design, {});
+            if (!snapshot)
+                return std::unexpected(snapshot.error());
+            const FlatConnectivity::Index index = (*snapshot)->net(net);
+            if (index == FlatConnectivity::none)
+                return std::unexpected("the net isn't in the current schematic's hierarchy");
+            return std::pair{std::move(*snapshot), index};
+        }
+
+        // The occurrences of `items` whose object's name matches `name` and `filter`.
+        template <typename IdT, typename GetFn>
+        std::expected<std::vector<OccurrenceOf<IdT>>, std::string> keep_matching(const LeHandle &handle, const char *klass,
+                                                                                 std::vector<OccurrenceOf<IdT>> items,
+                                                                                 const std::string &name, const std::string &filter, GetFn &&get)
+        {
+            std::expected<std::optional<FilterExpr>, std::string> expr = api_detail::parse_search_filter(klass, filter);
+            if (!expr)
+                return std::unexpected(expr.error());
+            const le::FilterUnits units = api_detail::filter_units(handle);
+            std::erase_if(items, [&](const OccurrenceOf<IdT> &item)
+                          {
+                              const auto *data = get(handle.root, item.id);
+                              if (!data || (!name.empty() && !filter_detail::glob_match(name, data->name)))
+                                  return true;
+                              return *expr && !evaluate_filter(**expr, handle.root, item.id, *data, units,
+                                                               api_detail::ComputedLeaves{handle, &item.occurrence}); });
+            std::ranges::sort(items);
+            return items;
+        }
+    }
+
+    std::expected<std::vector<OccurrenceOf<PinId>>, std::string> get_leaf_pin_occurrences(const LeHandle &handle, const OccurrenceOf<NetId> &net,
+                                                                                          const std::string &name, const std::string &filter)
+    {
+        const auto merged = merged_net(handle, net);
+        if (!merged)
+            return std::unexpected(merged.error());
+        const auto &[snapshot, index] = *merged;
+        std::vector<OccurrenceOf<PinId>> pins;
+        for (FlatConnectivity::Index pin : snapshot->net_pins(index))
+            pins.push_back(snapshot->pin_occurrence(pin));
+        return keep_matching<PinId>(handle, "Pin", std::move(pins), name, filter, [](const Root &root, PinId id) { return root.get_pin(id); });
+    }
+
+    std::expected<std::vector<OccurrenceOf<NetId>>, std::string> get_connected_net_occurrences(const LeHandle &handle, const OccurrenceOf<NetId> &net,
+                                                                                               const std::string &name, const std::string &filter)
+    {
+        const auto merged = merged_net(handle, net);
+        if (!merged)
+            return std::unexpected(merged.error());
+        const auto &[snapshot, index] = *merged;
+        std::vector<OccurrenceOf<NetId>> nets;
+        for (const FlatConnectivity::Segment &segment : snapshot->segments(index))
+            nets.push_back(snapshot->segment_occurrence(segment));
+        return keep_matching<NetId>(handle, "Net", std::move(nets), name, filter, [](const Root &root, NetId id) { return root.get_net(id); });
     }
 
     std::expected<size_t, std::string> link_unresolved_instances(LeHandle &handle)
@@ -1614,6 +1721,11 @@ namespace le::api_detail
     std::optional<PropertyValue> full_name(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence)
     {
         return edit::full_name(edit::occurrence_lookup(handle, occurrence), id);
+    }
+
+    std::optional<PropertyValue> connectivity_property(const LeHandle &handle, const ObjectId &id, const Occurrence &occurrence, std::string_view name)
+    {
+        return edit::connectivity_property(handle, edit::occurrence_lookup(handle, occurrence), id, name);
     }
 
     bool has_full_name(std::string_view klass)

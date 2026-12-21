@@ -23,7 +23,7 @@ placement's network at that corner.
 
 | Field | |
 |---|---|
-| `net` | The net, in the placement it was extracted for (an occurrence reference: `net:u_core/n42`) |
+| `net` | The net, in the placement it was extracted for (an occurrence reference: `net:u_core/n42`): its canonical segment (see the contract) |
 | `source` | What made it: an extractor's name, `spef:<file>`, or `sta_estimate` |
 | `node_count` | Nodes are numbered `0 .. node_count-1` |
 | `node_pins`, `node_pin_index` | Each pin that is a node (in its placement), and the node it's on |
@@ -43,6 +43,12 @@ changing it.
 
 - Values are SI: ohms and farads. Tcl shows and takes them in the session's
   units (`set_user_units`).
+- A net that crosses hierarchy is several (placement, Net) segments; its
+  object names the canonical one, so producer and reader agree: the highest
+  segment, the first by Net name among several in one Schematic
+  (`ReadView::connectivity(top)`'s `net_occurrence(net)`, Tcl
+  `.canonical_net`). Its pins are the leaf pins of every segment
+  (`net_pins(net)`, `get_pins -leaf`).
 - Every pin of the net is a node.
 - Paired arrays have the same length. Every node index is below
   `node_count`, and every `cc_other_node` is below the other net's.

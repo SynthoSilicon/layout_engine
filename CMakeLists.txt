@@ -707,7 +707,7 @@ endfunction()
 
 # --- database: generated from src/database/schema.py via codegen; Root's
 # members in LE_ROOT_SOURCES, everything else header-only ---
-add_library(database STATIC ${LE_ROOT_SOURCES})
+add_library(database STATIC ${LE_ROOT_SOURCES} src/database/flat_connectivity.cpp)
 # Generated code is included as "generated/<module>/...", from the build
 # tree's root.
 target_include_directories(database PUBLIC src/database ${PROJECT_BINARY_DIR})
@@ -1032,6 +1032,17 @@ if(SWIG_FOUND AND TCL_FOUND)
         NAME le_tcl_hier_token
         COMMAND ${TCL_TCLSH}
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/hier_token_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
+    )
+
+    # get_pins -leaf, get_nets -connected and a net's .canonical_net/.segments
+    # (src/tcl/tests/connectivity_test.tcl).
+    add_test(
+        NAME le_tcl_connectivity
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/connectivity_test.tcl
             $<TARGET_FILE:le_tcl>
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
@@ -1404,6 +1415,7 @@ add_executable(backend_tests
     src/database/tests/shared_array_test.cpp
     src/database/tests/filter_test.cpp
     src/database/tests/hierarchical_resolver_test.cpp
+    src/database/tests/flat_connectivity_test.cpp
     src/database/tests/schematic_layout_linker_test.cpp
     src/database/tests/signal_use_inference_test.cpp
     src/database/tests/schema_version_test.cpp
@@ -1424,6 +1436,7 @@ add_executable(backend_tests
     src/api/tests/le_handle_test.cpp
     src/api/tests/extension_test.cpp
     src/api/tests/views_test.cpp
+    src/api/tests/connectivity_test.cpp
     src/api/tests/object_tokens_test.cpp
     src/api/tests/interaction_test.cpp
     src/api/tests/view_options_test.cpp
@@ -1608,6 +1621,12 @@ target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
 add_executable(create_benchmark src/api/benchmarks/create_benchmark.cpp)
 target_link_libraries(create_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
 target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
+
+# --- flat_connectivity_benchmark: dev-only benchmark - building a
+# FlatConnectivity, hierarchical and flat, up to a million leaves. Not run
+# by ctest or the coverage target. ---
+add_executable(flat_connectivity_benchmark src/database/benchmarks/flat_connectivity_benchmark.cpp)
+target_link_libraries(flat_connectivity_benchmark PRIVATE database benchmark::benchmark)
 
 # --- inverse_benchmark: dev-only benchmark - what inverse lists
 # (Pin.net -> Net.pins) cost creates, reconnects and memory. Not run by
