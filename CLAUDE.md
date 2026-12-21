@@ -467,6 +467,17 @@ unless `has_pool=False` (an embedded value type like `Point`/`Rect`).
   `Registry::add_create_check`...). Every class gets
   `create_<type>_batch` (`edit_ops.cpp`'s `create_batch`): all or nothing,
   one `ChangeOp::BULK` change-log entry, one undo step (`BatchCreateCommand`).
+- `Field.inverse="name"` on a plain, single reference adds a derived list
+  to the referenced class (`Pin.net` -> `Net.pins`, `Port.net` ->
+  `Net.ports`, `Placement.instance` -> `Instance.placements`,
+  `Instance.reference_design` -> `Design.instances`;
+  `Root::get_net_pins(id)`): an is_child list that owns nothing
+  (`Field.is_inverse()`, left out of `owned_child_list_fields()`'s
+  cascades and scopes, and of the descriptor), unordered with O(1)
+  removal (`Index::<source>_<field>_slot`), maintained by the source
+  class's index ops, rebuilt on load. A deleted target keeps the objects
+  still naming it. Change such a field only through `update_<type>`
+  (`InverseFieldsRule`).
 - `Field.shared_array=True` (a list of float/double/unsigned int/dbu or a
   physical quantity)
   stores a `SharedArray<T>` (generated `shared_array.hpp`: one pointer,

@@ -1440,27 +1440,13 @@ namespace le::edit
         };
 
         const SchematicData *schematic = root.get_schematic(schematic_id);
-        if (schematic)
-        {
-            for (const InstanceId instance_id : root.get_schematic_instances(schematic_id))
-                for (const PinId pin_id : root.get_instance_pins(instance_id))
-                {
-                    const PinData *pin = root.get_pin(pin_id);
-                    if (!pin || pin->net != net_id)
-                        continue;
-                    if (std::expected<void, std::string> cleared = update_pin(handle, pin_id, {.net = NetId{}}); !cleared)
-                        return fail(cleared);
-                }
-
-            for (const PortId port_id : root.get_schematic_ports(schematic_id))
-            {
-                const PortData *port = root.get_port(port_id);
-                if (!port || port->net != net_id)
-                    continue;
-                if (std::expected<void, std::string> cleared = update_port(handle, port_id, {.net = NetId{}}); !cleared)
-                    return fail(cleared);
-            }
-        }
+        // Copies: clearing each reference takes it out of the list.
+        for (const PinId pin_id : std::vector<PinId>(root.get_net_pins(net_id)))
+            if (std::expected<void, std::string> cleared = update_pin(handle, pin_id, {.net = NetId{}}); !cleared)
+                return fail(cleared);
+        for (const PortId port_id : std::vector<PortId>(root.get_net_ports(net_id)))
+            if (std::expected<void, std::string> cleared = update_port(handle, port_id, {.net = NetId{}}); !cleared)
+                return fail(cleared);
 
         const LayoutId layout_id = schematic ? root.get_design_layout(schematic->design) : LayoutId{};
         if (layout_id.valid())

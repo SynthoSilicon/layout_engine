@@ -194,7 +194,7 @@ def delete_op_body(klass) -> str:
     The statement-list body of le::edit::delete_<type>(LeHandle &handle,
     <Klass>Id id) (edit_ops_<n>.cpp); the caller holds the handle's
     exclusive lock. Deleting a <Klass> also deletes every descendant
-    reachable through tcl_child_list_fields() (an owned child such as
+    reachable through owned_child_list_fields() (an owned child such as
     a TerminalPort is only reachable through its parent, so leaving it
     behind would orphan it), however deep the schema subtree goes.
 
@@ -235,7 +235,7 @@ def delete_body(klass, batch: bool) -> str:
         lines.append(f"{indent}{text}" if text else "")
 
     snake = klass.to_snake_case()
-    root_fields = klass.tcl_child_list_fields()
+    root_fields = klass.owned_child_list_fields()
 
     def add_delete_checks(id_expr: str, prefix: str) -> None:
         if klass.delete_check:
@@ -286,7 +286,7 @@ def delete_body(klass, batch: bool) -> str:
             add(f"    for (const le::{fld.type}Id child_id : handle.root.get_{owner_snake}_{fld.name}(owner_id))")
             add(f"        {ids_var}.push_back(child_id);")
 
-        for grandchild_field in child_klass.tcl_child_list_fields():
+        for grandchild_field in child_klass.owned_child_list_fields():
             plan_edge(child_klass, grandchild_field, ids_var, False)
 
         levels.append({"type": fld.type, "ids_var": ids_var})

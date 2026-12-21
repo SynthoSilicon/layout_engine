@@ -272,7 +272,7 @@ register_command_help update_{{snake}} "{{emit.tcl_procs.update_tcl_usage(klass)
 
 # --- delete_<type> - `delete_<type> <ids> [-help]` - deletes one object,
 # or a list of them of one class, and everything each owns
-# (Klass.tcl_child_list_fields(), however deep). A list goes to C in one
+# (Klass.owned_child_list_fields(), however deep). A list goes to C in one
 # call, so it costs one pass per child list it leaves instead of one per
 # object; all or nothing, one undo step. `-help` is checked before the
 # argument count so it works with no id. Returns 0 on success, raises a

@@ -300,11 +300,32 @@ class Schema:
 
     def link(self) -> None:
         """
-        Link the schema to its classes and fields.
+        Link the schema to its classes and fields, first adding the list
+        each `inverse=` reference names to the class it references.
         """
+        self._synthesize_inverses()
         for klass in self.classes:
             klass._schema = self
             klass.link()
+
+    def _synthesize_inverses(self) -> None:
+        by_name = {klass.name: klass for klass in self.classes}
+        for klass in self.classes:
+            for source in list(klass.fields):
+                if not source.inverse or source.type not in by_name:
+                    continue
+                target = by_name[source.type]
+                if any(f._inverse_of is source for f in target.fields):
+                    continue
+                inverse = Field(
+                    name=source.inverse,
+                    description=f"Every {klass.name} whose {source.name} is this {target.name}",
+                    type=klass.name,
+                    is_list=True,
+                    is_child=True,
+                )
+                inverse._inverse_of = source
+                target.fields.append(inverse)
 
     def get_klass(self, name: str) -> "Klass":
         """
@@ -698,6 +719,11 @@ class Klass:
         """
         return [f for f in self.fields if f.is_child and f.is_list]
 
+    def owned_child_list_fields(self) -> List["Field"]:
+        """tcl_child_list_fields() without inverse lists: the children this
+        class owns, which a delete cascades through."""
+        return [f for f in self.tcl_child_list_fields() if not f.is_inverse()]
+
     def tcl_plural_snake_case(self) -> str:
         """
         snake_case, pluralized - the search naming convention
@@ -716,7 +742,8 @@ class Klass:
 
     def tcl_child_fields(self) -> List["Field"]:
         """
-        Every one of this class's own is_child fields, list or scalar
+        Every one of this class's own is_child fields, list or scalar, but
+        not inverse lists
         (e.g. both Technology.layers - a list - and Design.abstract - a
         single field, since a Design has at most one Abstract). Used by
         codegen/codegen/tcl_scope.py's default-scope graph walk, which
@@ -724,7 +751,7 @@ class Klass:
         Design->Schematic) - tcl_child_list_fields() alone (list-only)
         would miss them.
         """
-        return [f for f in self.fields if f.is_child]
+        return [f for f in self.fields if f.is_child and not f.is_inverse()]
 
     def list_parent_fields(self) -> List["Field"]:
         """
@@ -1415,6 +1442,8 @@ class Klass:
             if field.has_parent():
                 field._parent_klass = self._schema.get_klass(field.type)
                 field._parent_field = self._schema.get_field(field.type, field.parent)  # type: ignore
+            elif field.is_inverse():
+                field._child_klass = self._schema.get_klass(field.type)
             elif field.is_child:
                 # Look for the opposite field in the child klass whose own
                 # `parent=` names *this* field specifically - matching by
@@ -1605,6 +1634,12 @@ class Field:
     # No update_<type> flag in Tcl: set at create time (or by C++, whose
     # <Type>Changes still has it) and read-only to a user.
     read_only: bool = False
+    # On a plain reference: the name of a list Schema.link() adds to the
+    # referenced class, holding every object whose reference names it (Pin.net
+    # with inverse="pins" gives Net.pins). Derived like a child list, but
+    # owning nothing: unordered, never stored, and a deleted target keeps the
+    # objects still naming it.
+    inverse: Optional[str] = None
     # The extension whose class's parent= this derived child list was
     # synthesized for (None: declared in the schema). Kept out of every
     # descriptor: a child list isn't stored, and the class it's on doesn't
@@ -1614,12 +1649,20 @@ class Field:
     # implies on the child class is synthesized (codegen.extension_schema),
     # and the descriptor records the declaration here, on the list.
     declares_owner: bool = field(default=False, repr=False, init=False, compare=False)
+    # On a list Schema.link() synthesized for an `inverse=` reference: that
+    # reference.
+    _inverse_of: Optional["Field"] = field(default=None, repr=False, init=False, compare=False)
     _parent_klass: Optional[Klass] = field(default=None, repr=False, init=False)
     _parent_field: Optional["Field"] = field(default=None, repr=False, init=False)
     _child_klass: Optional[Klass] = field(default=None, repr=False, init=False)
     _child_field: Optional["Field"] = field(default=None, repr=False, init=False)
     _klass: Optional[Klass] = field(default=None, repr=False, init=False)
     _type_klass: Optional[Klass] = field(default=None, repr=False, init=False)
+
+    def is_inverse(self) -> bool:
+        """Whether this is a list synthesized for another class's
+        `inverse=` reference (an is_child list that owns nothing)."""
+        return self._inverse_of is not None
 
     def list_container(self) -> str:
         """The C++ template a list field is stored in: CompactVector for a

@@ -1,6 +1,7 @@
 TEMPLATE = """
 #pragma once
 #include <string>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -21,6 +22,10 @@ namespace {{schema.namespace}} {
         std::unordered_map<{{klass.get_parent_field().type}}Id, std::unordered_map<{{field.get_cpp_type()}}, {{klass.name}}Id>> {{klass.to_snake_case()}}_by_{{field.name}};
             {%- elif field.index %}
         std::unordered_map<{{field.get_cpp_type()}}, {{klass.name}}Id> {{klass.to_snake_case()}}_by_{{field.name}};
+            {%- endif %}
+            {%- if field.inverse %}
+        // Where each {{klass.name}} (by pool index) is in its {{field.name}}'s {{field.inverse}} list.
+        std::vector<uint32_t> {{klass.to_snake_case()}}_{{field.name}}_slot;
             {%- endif %}
         {%- endfor %}
     {%- endfor %}
