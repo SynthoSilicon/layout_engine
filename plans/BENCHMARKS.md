@@ -2098,6 +2098,7 @@ edited, about 0.7 s at a million cells, so a pass of one edit is 99.99%
 refresh. Peak RSS at a million cells is 1.9 GB (netlist, snapshot, undo
 history and the STA's arrays). Incremental connectivity and a change feed
 for the STA have to take the refresh down to the size of the edit.
+
 ## 2026-12-21 — Inverse lists (#486)
 
 `inverse_benchmark` (Release, mean of 5): what `Pin.net`'s inverse,
