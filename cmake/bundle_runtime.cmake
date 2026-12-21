@@ -106,11 +106,42 @@ if(have_tcl)
     endif()
 endif()
 
+# The license files the rpm packages in ARGN list: each one's %license
+# files, else its docs named like a license (tcl's license.terms).
+function(le_rpm_license_files out)
+    set(files "")
+    foreach(package IN LISTS ARGN)
+        foreach(query -qL -qd)
+            execute_process(COMMAND "${le_rpm}" ${query} "${package}"
+                OUTPUT_VARIABLE listed ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+            string(REPLACE "\n" ";" listed "${listed}")
+            set(package_files "")
+            foreach(file IN LISTS listed)
+                get_filename_component(name "${file}" NAME)
+                string(TOLOWER "${name}" name)
+                if(EXISTS "${file}" AND NOT IS_DIRECTORY "${file}" AND (query STREQUAL "-qL" OR name MATCHES "copying|licen[cs]e|copyright"))
+                    list(APPEND package_files "${file}")
+                endif()
+            endforeach()
+            if(package_files)
+                list(APPEND files ${package_files})
+                break()
+            endif()
+        endforeach()
+    endforeach()
+    set(${out} "${files}" PARENT_SCOPE)
+endfunction()
+
 # The license files of the package that owns `path`, copied into `dest`;
-# `found` says whether there were any. rpm gives a package's %license
-# files (else its COPYING/LICENSE docs), dpkg its
-# /usr/share/doc/<package>/copyright. With a merged /usr, the package
-# database may name /usr/lib where ldd says /lib, so both are tried.
+# `found` says whether there were any. rpm gives a package's license files
+# (le_rpm_license_files), else those of the other installed packages built
+# from the same source package, whatever its version (libstdc++'s are
+# libgcc's, libX11's libX11-common's), else what
+# /usr/share/licenses/<package>/ holds without a package listing it, else
+# a README of theirs with a copyright notice in it (libglvnd's).
+# dpkg gives its /usr/share/doc/<package>/copyright. With a merged /usr,
+# the package database may name /usr/lib where ldd says /lib, so both are
+# tried.
 function(le_copy_package_licenses path dest found)
     set(${found} FALSE PARENT_SCOPE)
     if(NOT EXISTS "${path}")
@@ -131,26 +162,60 @@ function(le_copy_package_licenses path dest found)
     set(files "")
     foreach(candidate IN LISTS candidates)
         if(le_rpm)
-            execute_process(COMMAND "${le_rpm}" -qf --queryformat "%{NAME}\n" "${candidate}"
-                OUTPUT_VARIABLE packages RESULT_VARIABLE result ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
-            if(result EQUAL 0 AND packages)
-                string(REPLACE "\n" ";" packages "${packages}")
-                foreach(package IN LISTS packages)
-                    foreach(query -qL -qd)
-                        execute_process(COMMAND "${le_rpm}" ${query} "${package}"
+            execute_process(COMMAND "${le_rpm}" -qf --queryformat "%{NAME} %{SOURCERPM}\n" "${candidate}"
+                OUTPUT_VARIABLE owners RESULT_VARIABLE result ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if(result EQUAL 0 AND owners)
+                string(REPLACE "\n" ";" owners "${owners}")
+                set(packages "")
+                set(sources "")
+                foreach(owner IN LISTS owners)
+                    if(owner MATCHES "^([^ ]+) (.+)-[^-]+-[^-]+\\.src\\.rpm$")
+                        list(APPEND packages "${CMAKE_MATCH_1}")
+                        list(APPEND sources "${CMAKE_MATCH_2}")
+                    endif()
+                endforeach()
+                le_rpm_license_files(files ${packages})
+                set(siblings "")
+                if(NOT files AND sources)
+                    execute_process(COMMAND "${le_rpm}" -qa --queryformat "%{NAME} %{SOURCERPM}\n"
+                        OUTPUT_VARIABLE installed ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+                    string(REPLACE "\n" ";" installed "${installed}")
+                    foreach(entry IN LISTS installed)
+                        if(entry MATCHES "^([^ ]+) (.+)-[^-]+-[^-]+\\.src\\.rpm$")
+                            set(name "${CMAKE_MATCH_1}")
+                            set(source "${CMAKE_MATCH_2}")
+                            list(FIND sources "${source}" source_at)
+                            list(FIND packages "${name}" package_at)
+                            if(source_at GREATER -1 AND package_at EQUAL -1)
+                                list(APPEND siblings "${name}")
+                            endif()
+                        endif()
+                    endforeach()
+                    le_rpm_license_files(files ${siblings})
+                endif()
+                if(NOT files)
+                    foreach(package IN LISTS packages siblings)
+                        file(GLOB unlisted LIST_DIRECTORIES false "/usr/share/licenses/${package}/*")
+                        list(APPEND files ${unlisted})
+                    endforeach()
+                endif()
+                if(NOT files)
+                    foreach(package IN LISTS packages siblings)
+                        execute_process(COMMAND "${le_rpm}" -qd "${package}"
                             OUTPUT_VARIABLE listed ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
                         string(REPLACE "\n" ";" listed "${listed}")
                         foreach(file IN LISTS listed)
                             get_filename_component(name "${file}" NAME)
-                            if(EXISTS "${file}" AND NOT IS_DIRECTORY "${file}" AND (query STREQUAL "-qL" OR name MATCHES "^(COPYING|LICEN[CS]E|copyright)"))
-                                list(APPEND files "${file}")
+                            if(name MATCHES "^README" AND EXISTS "${file}" AND NOT IS_DIRECTORY "${file}")
+                                file(READ "${file}" text)
+                                string(TOLOWER "${text}" text)
+                                if(text MATCHES "copyright")
+                                    list(APPEND files "${file}")
+                                endif()
                             endif()
                         endforeach()
-                        if(files)
-                            break()
-                        endif()
                     endforeach()
-                endforeach()
+                endif()
             endif()
         endif()
         if(NOT files AND le_dpkg_query)
