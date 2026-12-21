@@ -487,6 +487,11 @@ namespace le
     {
         return handle_->connectivity(top, options);
     }
+    std::expected<std::shared_ptr<const FlatConnectivity>, std::string> WriteView::connectivity(DesignId top,
+                                                                                               const ConnectivityOptions &options) const
+    {
+        return handle_->connectivity(top, options);
+    }
     std::expected<std::vector<OccurrenceOf<PinId>>, std::string> ReadView::get_leaf_pin_occurrences(const OccurrenceOf<NetId> &net, const std::string &name,
                                                                                                   const std::string &filter) const
     {
@@ -738,36 +743,70 @@ namespace
     constexpr std::size_t kConnectivityCacheSize = 4;
 }
 
+bool LeHandle::patch_connectivity(ConnectivityEntry &entry, bool copy) const
+{
+    const le::ChangeLog &log = root.change_log();
+    if (entry.stale || entry.sequence == log.end_sequence())
+        return !entry.stale;
+    if (!log.covers(entry.sequence))
+        return !(entry.stale = true);
+    bool reads = false;
+    log.for_each_since(entry.sequence, [&](const le::ChangeLogEntry &change) { reads = reads || connectivity_reads(change.klass); });
+    if (reads)
+    {
+        if (entry.snapshot.use_count() > 1)
+        {
+            if (!copy)
+                return true;
+            entry.snapshot = std::make_shared<le::FlatConnectivity>(*entry.snapshot);
+        }
+        if (!entry.snapshot->update(root, log, entry.sequence))
+            return !(entry.stale = true);
+    }
+    entry.sequence = log.end_sequence();
+    return true;
+}
+
+void LeHandle::patch_connectivity()
+{
+    std::lock_guard<std::mutex> lock(connectivity_mutex_);
+    for (ConnectivityEntry &entry : connectivity_)
+        patch_connectivity(entry, /*copy=*/false);
+}
+
 std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> LeHandle::connectivity(le::DesignId top,
                                                                                                 const le::ConnectivityOptions &options) const
 {
     std::vector<le::DesignId> leaf_designs = options.leaf_designs;
     std::ranges::sort(leaf_designs);
     leaf_designs.erase(std::ranges::unique(leaf_designs).begin(), leaf_designs.end());
-    const le::ChangeLog &log = root.change_log();
 
     std::lock_guard<std::mutex> lock(connectivity_mutex_);
-    const auto cached = std::ranges::find_if(connectivity_, [&](const ConnectivityEntry &entry) {
+    auto cached = std::ranges::find_if(connectivity_, [&](const ConnectivityEntry &entry) {
         return entry.top == top && entry.leaf_designs == leaf_designs;
     });
     if (cached != connectivity_.end())
     {
-        bool current = log.covers(cached->sequence);
-        if (current)
-            log.for_each_since(cached->sequence, [&](const le::ChangeLogEntry &change) { current = current && !connectivity_reads(change.klass); });
-        if (current)
+        std::rotate(connectivity_.begin(), cached, cached + 1);
+        ConnectivityEntry &entry = connectivity_.front();
+        if (patch_connectivity(entry, /*copy=*/true))
+            return entry.snapshot;
+        auto built = le::FlatConnectivity::build(root, top, {.leaf_designs = leaf_designs});
+        if (!built)
         {
-            cached->sequence = log.end_sequence();
-            std::rotate(connectivity_.begin(), cached, cached + 1);
-            return connectivity_.front().snapshot;
+            connectivity_.erase(connectivity_.begin());
+            return std::unexpected(std::move(built.error()));
         }
-        connectivity_.erase(cached);
+        (*built)->succeed(*entry.snapshot);
+        entry = ConnectivityEntry{.top = top, .leaf_designs = std::move(leaf_designs), .sequence = root.change_log().end_sequence(), .snapshot = *built};
+        return entry.snapshot;
     }
     auto built = le::FlatConnectivity::build(root, top, {.leaf_designs = leaf_designs});
     if (!built)
         return std::unexpected(std::move(built.error()));
-    connectivity_.insert(connectivity_.begin(), ConnectivityEntry{.top = top, .leaf_designs = std::move(leaf_designs), .sequence = log.end_sequence(), .snapshot = *built});
+    connectivity_.insert(connectivity_.begin(),
+                         ConnectivityEntry{.top = top, .leaf_designs = std::move(leaf_designs), .sequence = root.change_log().end_sequence(), .snapshot = *built});
     if (connectivity_.size() > kConnectivityCacheSize)
         connectivity_.pop_back();
-    return *built;
+    return connectivity_.front().snapshot;
 }

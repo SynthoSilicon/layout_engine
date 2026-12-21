@@ -4,9 +4,14 @@
 // Net) segments are one electrical net, and which leaf pins and top ports are
 // on it. Built from Schematics (Instances, Pins, Nets, Ports) plus a leaf
 // cell's LEF Terminals for its pins' direction and use, never Placements or
-// Layouts; then immutable: shared freely and read without a view. Everything is a dense index, so a tool can keep
-// per-pin or per-net arrays alongside; the lookups map occurrences (paths
-// from the top Design's Schematic) to indices and back.
+// Layouts. Everything is a dense index, so a tool can keep per-pin or per-net
+// arrays alongside; the lookups map occurrences (paths from the top Design's
+// Schematic) to indices and back.
+//
+// update() patches it from Root's change log: new leaves, pins and nets are
+// appended and removed ones stay as dead slots, so an index keeps naming the
+// same object until a rebuild. version() and changes_since() say what an
+// update changed.
 
 #include "database.hpp"
 #include "occurrence.hpp"
@@ -59,6 +64,8 @@ namespace le
             /// @brief Its pins: pins()[first_pin, first_pin + pin_count).
             Index first_pin = 0;
             Index pin_count = 0;
+            /// @brief Its Instance was deleted; its pins are unconnected.
+            bool removed = false;
         };
 
         /// @brief A leaf occurrence's Pin. Direction and use are the Pin's
@@ -72,6 +79,10 @@ namespace le
             SignalUse use = SignalUse::SIGNAL;
             /// @brief none when unconnected.
             Index net = none;
+            /// @brief Deleted, or moved to a new slot with its leaf's
+            /// other pins when a Pin was added to or removed from its
+            /// Instance; unconnected.
+            bool removed = false;
         };
 
         /// @brief One of the top Schematic's Ports.
@@ -101,26 +112,57 @@ namespace le
             /// @brief A POWER or GROUND net: a segment Net, a top Port or a
             /// leaf pin says so.
             bool supply = false;
+            /// @brief Its Net was deleted.
+            bool removed = false;
+        };
+
+        /// @brief What changed since a version(): every index whose object
+        /// was added, removed or changed (a net's pins, a leaf's Design, a
+        /// pin's net, direction or use), sorted. `all` when it can't say
+        /// (it was rebuilt, renumbering everything, or the version is too
+        /// old).
+        struct Changes
+        {
+            bool all = false;
+            std::vector<Index> nets;
+            std::vector<Index> leaves;
+            std::vector<Index> pins;
         };
 
         /// @brief Flattens `top`. Errors: `top` has no Schematic, or a
         /// Design is instantiated inside itself.
-        static std::expected<std::shared_ptr<const FlatConnectivity>, std::string> build(const Root &root, DesignId top,
-                                                                                          const ConnectivityOptions &options = {});
+        static std::expected<std::shared_ptr<FlatConnectivity>, std::string> build(const Root &root, DesignId top,
+                                                                                    const ConnectivityOptions &options = {});
+
+        /// @brief Applies Root's changes from sequence `since` on. False
+        /// when the log no longer covers `since` or a change can't be
+        /// patched - it changes how segments merge (a Port, a hierarchical
+        /// Instance or Pin, a walked Schematic losing its last Instance),
+        /// is in a Schematic walked more than once, is a BULK entry, or
+        /// touches a leaf Design's Schematic or its Ports - and this must
+        /// be rebuilt: it may be partly updated.
+        bool update(const Root &root, const ChangeLog &log, std::uint64_t since);
+
+        /// @brief Numbers this, a rebuild, as the version after
+        /// `previous`, so changes_since() an earlier version is `all`.
+        void succeed(const FlatConnectivity &previous);
+
+        /// @brief Bumped by every update() that changed something.
+        std::uint64_t version() const { return version_; }
+        Changes changes_since(std::uint64_t version) const;
 
         DesignId top() const { return top_; }
         std::span<const Hier> hiers() const { return hiers_; }
         std::span<const Leaf> leaves() const { return leaves_; }
         std::span<const Pin> pins() const { return pins_; }
         std::span<const Port> ports() const { return ports_; }
-        /// @brief Signal nets first, then supply nets from supply_net_begin().
+        /// @brief Removed ones included, as in leaves() and pins().
         std::span<const Net> nets() const { return nets_; }
-        Index supply_net_begin() const { return supply_net_begin_; }
 
         /// @brief Every segment of `net`, its canonical one first.
         std::span<const Segment> segments(Index net) const { return span_of(segments_, segment_offsets_, net); }
-        /// @brief The leaf pins on `net`, as indices into pins().
-        std::span<const Index> net_pins(Index net) const { return span_of(net_pins_, net_pin_offsets_, net); }
+        /// @brief The leaf pins on `net`, as indices into pins(), in no order.
+        std::span<const Index> net_pins(Index net) const { return net_pins_[net]; }
         /// @brief The top ports on `net`, as indices into ports().
         std::span<const Index> net_ports(Index net) const { return span_of(net_ports_, net_port_offsets_, net); }
 
@@ -142,6 +184,10 @@ namespace le
 
     private:
         friend class FlatConnectivityBuilder;
+        friend class FlatConnectivityPatcher;
+
+        // A Schematic placed by more than one hierarchical occurrence.
+        static constexpr Index kMany = none - 1;
 
         static std::uint64_t key(Index hier, std::uint32_t index) { return (std::uint64_t{hier} << 32) | index; }
         template <typename T>
@@ -156,11 +202,11 @@ namespace le
         std::vector<Pin> pins_;
         std::vector<Port> ports_;
         std::vector<Net> nets_;
-        Index supply_net_begin_ = 0;
         std::vector<Segment> segments_;
         std::vector<Index> segment_offsets_;
-        std::vector<Index> net_pins_;
-        std::vector<Index> net_pin_offsets_;
+        std::vector<std::vector<Index>> net_pins_;
+        // Each pin's position in its net's net_pins_ list.
+        std::vector<Index> pin_net_slots_;
         std::vector<Index> net_ports_;
         std::vector<Index> net_port_offsets_;
 
@@ -178,5 +224,26 @@ namespace le
         };
         std::unordered_map<std::uint32_t, PinPosition> pin_positions_;
         std::unordered_map<std::uint32_t, Index> port_indices_;
+
+        // Sorted.
+        std::vector<DesignId> leaf_designs_;
+        // How many live leaves are of each Design.
+        std::unordered_map<DesignId, Index> design_leaves_;
+        // Each walked Schematic's hierarchical occurrence, or kMany.
+        std::unordered_map<SchematicId, Index> schematic_hiers_;
+
+        static constexpr std::uint8_t kNetChange = 0;
+        static constexpr std::uint8_t kLeafChange = 1;
+        static constexpr std::uint8_t kPinChange = 2;
+        struct Change
+        {
+            std::uint64_t version = 0;
+            std::uint8_t kind = 0;
+            Index index = 0;
+        };
+        std::uint64_t version_ = 0;
+        // changes_since() answers for any version from this one on.
+        std::uint64_t oldest_version_ = 0;
+        std::vector<Change> changes_;
     };
 }

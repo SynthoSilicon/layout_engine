@@ -1416,6 +1416,7 @@ add_executable(backend_tests
     src/database/tests/filter_test.cpp
     src/database/tests/hierarchical_resolver_test.cpp
     src/database/tests/flat_connectivity_test.cpp
+    src/database/tests/flat_connectivity_update_test.cpp
     src/database/tests/schematic_layout_linker_test.cpp
     src/database/tests/signal_use_inference_test.cpp
     src/database/tests/schema_version_test.cpp

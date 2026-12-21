@@ -1,13 +1,16 @@
 // An optimisation loop: a fake optimiser edits a flat netlist, then asks a
 // fake STA for a timing update, and repeats. Each pass makes `edits` edits
-// through WriteView (one undo step), then the STA reads
-// ReadView::connectivity(top) and propagates arrival times over the whole
-// netlist: with no change feed it can't tell what changed.
+// through WriteView (one undo step), choosing them from
+// WriteView::connectivity, then the STA reads ReadView::connectivity(top)
+// and propagates arrival times: over the whole netlist (sta:0), or from
+// what changes_since its last version names (sta:1).
 //
-//  - BM_OptimizationLoop/cells/edits: one iteration is one pass.
+//  - BM_OptimizationLoop/cells/edits/sta: one iteration is one pass.
 //
 // Counters (per pass): edits_ms, connectivity_ms, sta_ms; initial_ms is
-// the first connectivity build plus timing; peak_rss_mb the process's.
+// the first connectivity build plus timing; peak_rss_mb the process's;
+// slack_error how far the incremental STA's worst slack ends from a full
+// re-time's (0 when it's right).
 //
 // The netlist: INV, BUF, NAND2, NOR2 and DFF in X1/X2/X4, each a Design
 // with an Abstract whose Terminals give pin directions. Each cell's inputs
@@ -22,11 +25,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <chrono>
 #include <fstream>
 #include <random>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace le;
@@ -209,11 +214,8 @@ namespace
                 else if (waiting[leaf] == 0)
                     ready.push_back(leaf);
             }
-            // Flop outputs are known before any combinational cell runs.
-            for (Index leaf = 0; leaf < leaves.size(); ++leaf)
-                if (sequential[leaf])
-                    if (const Index q = output_of(leaf); q != FlatConnectivity::none)
-                        release(flat, q, sequential, waiting, ready);
+            // Flop outputs are known before any combinational cell runs, so
+            // `waiting` counts only combinational drivers.
 
             while (!ready.empty())
             {
@@ -247,9 +249,154 @@ namespace
             for (const FlatConnectivity::Index p : flat.net_pins(net))
             {
                 const FlatConnectivity::Pin &sink = flat.pins()[p];
-                if (sink.direction == SignalDirection::INPUT && !sequential[sink.leaf] && waiting[sink.leaf] > 0 && --waiting[sink.leaf] == 0)
+                if (sink.direction == SignalDirection::INPUT && !sequential[sink.leaf] && --waiting[sink.leaf] == 0)
                     ready.push_back(sink.leaf);
             }
+        }
+    };
+
+    // Timing kept across passes, by the snapshot's stable indices: only the
+    // leaves an update names, and the cones their arrival changes reach,
+    // are evaluated again, in level order.
+    struct IncrementalSta
+    {
+        using Index = FlatConnectivity::Index;
+        static constexpr Index none = FlatConnectivity::none;
+
+        double worst_slack = 0;
+        std::uint64_t version = 0;
+        bool started = false;
+        std::vector<Index> driver;
+        std::vector<double> arrival;
+        std::vector<std::uint32_t> level;
+        std::vector<Cell> cell;
+        std::vector<std::uint8_t> sequential, queued;
+        std::vector<std::pair<std::uint32_t, Index>> heap;
+
+        void update(const FlatConnectivity &flat, const std::unordered_map<DesignId, Cell> &cells)
+        {
+            const FlatConnectivity::Changes changes = flat.changes_since(version);
+            const bool all = !started || changes.all;
+            started = true;
+            version = flat.version();
+            if (all)
+            {
+                driver.assign(flat.nets().size(), none);
+                arrival.assign(flat.nets().size(), 0.0);
+                level.assign(flat.leaves().size(), 0);
+                cell.assign(flat.leaves().size(), Cell{INV, 0});
+                sequential.assign(flat.leaves().size(), 0);
+                queued.assign(flat.leaves().size(), 0);
+            }
+            else
+            {
+                driver.resize(flat.nets().size(), none);
+                arrival.resize(flat.nets().size(), 0.0);
+                level.resize(flat.leaves().size(), 0);
+                cell.resize(flat.leaves().size(), Cell{INV, 0});
+                sequential.resize(flat.leaves().size(), 0);
+                queued.resize(flat.leaves().size(), 0);
+            }
+            const auto touch_leaf = [&](Index leaf) {
+                const FlatConnectivity::Leaf &data = flat.leaves()[leaf];
+                const auto it = cells.find(data.design);
+                cell[leaf] = it == cells.end() ? Cell{INV, 0} : it->second;
+                sequential[leaf] = !data.removed && it != cells.end() && it->second.function == DFF;
+                push(leaf);
+            };
+            const auto touch_net = [&](Index net) {
+                driver[net] = none;
+                for (Index p : flat.net_pins(net))
+                    if (flat.pins()[p].direction == SignalDirection::OUTPUT)
+                        driver[net] = flat.pins()[p].leaf;
+                if (driver[net] != none)
+                    push(driver[net]);
+                else
+                    set_arrival(flat, net, 0.0);
+            };
+            if (all)
+            {
+                for (Index leaf = 0; leaf < flat.leaves().size(); ++leaf)
+                    touch_leaf(leaf);
+                for (Index net = 0; net < flat.nets().size(); ++net)
+                    touch_net(net);
+            }
+            else
+            {
+                for (Index leaf : changes.leaves)
+                    touch_leaf(leaf);
+                for (Index pin : changes.pins)
+                    push(flat.pins()[pin].leaf);
+                for (Index net : changes.nets)
+                    touch_net(net);
+            }
+            while (!heap.empty())
+            {
+                std::ranges::pop_heap(heap, std::greater<>{});
+                const Index leaf = heap.back().second;
+                heap.pop_back();
+                queued[leaf] = 0;
+                evaluate(flat, leaf);
+            }
+            worst_slack = 1e9;
+            for (Index leaf = 0; leaf < flat.leaves().size(); ++leaf)
+                if (sequential[leaf])
+                {
+                    const FlatConnectivity::Leaf &l = flat.leaves()[leaf];
+                    for (Index p = l.first_pin; p < l.first_pin + l.pin_count; ++p)
+                        if (flat.pins()[p].direction == SignalDirection::INPUT && flat.pins()[p].net != none)
+                            worst_slack = std::min(worst_slack, 2000.0 - arrival[flat.pins()[p].net]);
+                }
+        }
+
+        void push(Index leaf)
+        {
+            if (queued[leaf])
+                return;
+            queued[leaf] = 1;
+            heap.emplace_back(level[leaf], leaf);
+            std::ranges::push_heap(heap, std::greater<>{});
+        }
+
+        // Its output's arrival from its inputs'; its level one past its
+        // combinational drivers'.
+        void evaluate(const FlatConnectivity &flat, Index leaf)
+        {
+            const FlatConnectivity::Leaf &l = flat.leaves()[leaf];
+            if (l.removed)
+                return;
+            double in = 0;
+            std::uint32_t depth = 0;
+            Index out = none;
+            for (Index p = l.first_pin; p < l.first_pin + l.pin_count; ++p)
+            {
+                const FlatConnectivity::Pin &pin = flat.pins()[p];
+                if (pin.net == none)
+                    continue;
+                if (pin.direction == SignalDirection::OUTPUT)
+                    out = pin.net;
+                else if (!sequential[leaf])
+                {
+                    in = std::max(in, arrival[pin.net]);
+                    if (const Index d = driver[pin.net]; d != none && !sequential[d])
+                        depth = std::max(depth, level[d] + 1);
+                }
+            }
+            level[leaf] = depth;
+            if (out == none)
+                return;
+            const double fanout = static_cast<double>(flat.net_pins(out).size()) - 1.0;
+            set_arrival(flat, out, (sequential[leaf] ? 0.0 : in) + (cell[leaf].function == DFF ? 50.0 : 20.0) + 5.0 * fanout / kDrive[cell[leaf].size]);
+        }
+
+        void set_arrival(const FlatConnectivity &flat, Index net, double value)
+        {
+            if (arrival[net] == value)
+                return;
+            arrival[net] = value;
+            for (Index p : flat.net_pins(net))
+                if (const FlatConnectivity::Pin &sink = flat.pins()[p]; sink.direction == SignalDirection::INPUT && !sequential[sink.leaf])
+                    push(sink.leaf);
         }
     };
 
@@ -305,7 +452,7 @@ namespace
         void insert_buffer(WriteView &view, const FlatConnectivity &flat)
         {
             const Root &root = view.root();
-            if (flat.supply_net_begin() == 0)
+            if (flat.nets().empty())
                 return void(++skipped);
             // A net with at least two sinks still on it, a few tries.
             NetId id;
@@ -313,7 +460,9 @@ namespace
             for (int attempt = 0; attempt < 16 && sinks.size() < 2; ++attempt)
             {
                 sinks.clear();
-                const auto net = static_cast<FlatConnectivity::Index>(std::uniform_int_distribution<size_t>(0, flat.supply_net_begin() - 1)(n.rng));
+                const auto net = static_cast<FlatConnectivity::Index>(std::uniform_int_distribution<size_t>(0, flat.nets().size() - 1)(n.rng));
+                if (flat.nets()[net].supply || flat.nets()[net].removed)
+                    continue;
                 id = flat.nets()[net].canonical.net;
                 for (const FlatConnectivity::Index p : flat.net_pins(net))
                     if (const PinId pin = flat.pins()[p].pin; flat.pins()[p].direction == SignalDirection::INPUT)
@@ -357,9 +506,13 @@ namespace
             n.instances[INV].push_back(inv);
         }
 
-        void pass(int64_t edits, const FlatConnectivity &flat)
+        void pass(int64_t edits)
         {
             WriteView view(n.handle.get(), "optimize");
+            // Dropped before the view ends, so the end of the write
+            // patches it in place.
+            const std::shared_ptr<const FlatConnectivity> current = view.connectivity(n.top).value();
+            const FlatConnectivity &flat = *current;
             for (int64_t e = 0; e < edits; ++e)
             {
                 const double r = unit(n.rng);
@@ -391,29 +544,44 @@ namespace
     {
         Netlist netlist(state.range(0));
         const int64_t edits = state.range(1);
-        FakeSta sta;
+        const bool incremental = state.range(2) != 0;
+        FakeSta full;
+        IncrementalSta sta;
         FakeOptimizer optimizer{netlist};
+        const auto time = [&](const FlatConnectivity &flat) {
+            if (incremental)
+                sta.update(flat, netlist.cells);
+            else
+                full.update(flat, netlist.cells);
+        };
 
         auto start = std::chrono::steady_clock::now();
-        std::shared_ptr<const FlatConnectivity> flat = connectivity(netlist);
-        sta.update(*flat, netlist.cells);
+        time(*connectivity(netlist));
         state.counters["initial_ms"] = ms_since(start);
 
         double edits_ms = 0, connectivity_ms = 0, sta_ms = 0;
         for (auto _ : state)
         {
             start = std::chrono::steady_clock::now();
-            optimizer.pass(edits, *flat);
+            optimizer.pass(edits);
             edits_ms += ms_since(start);
 
             start = std::chrono::steady_clock::now();
-            flat = connectivity(netlist);
+            const std::shared_ptr<const FlatConnectivity> flat = connectivity(netlist);
             connectivity_ms += ms_since(start);
 
             start = std::chrono::steady_clock::now();
-            sta.update(*flat, netlist.cells);
+            time(*flat);
             sta_ms += ms_since(start);
-            benchmark::DoNotOptimize(sta.worst_slack);
+            // Const: GCC can put a double in a general register for the
+            // non-const overload's "+m,r", corrupting it.
+            benchmark::DoNotOptimize(std::as_const(sta.worst_slack));
+            benchmark::DoNotOptimize(std::as_const(full.worst_slack));
+        }
+        if (incremental)
+        {
+            full.update(*connectivity(netlist), netlist.cells);
+            state.counters["slack_error"] = std::abs(full.worst_slack - sta.worst_slack);
         }
         const auto per_pass = [&](double total) { return benchmark::Counter(total, benchmark::Counter::kAvgIterations); };
         state.counters["edits_ms"] = per_pass(edits_ms);
@@ -425,8 +593,8 @@ namespace
 }
 
 BENCHMARK(BM_OptimizationLoop)
-    ->ArgsProduct({{10'000, 100'000, 1'000'000}, {1, 10, 100, 1000}})
-    ->ArgNames({"cells", "edits"})
+    ->ArgsProduct({{10'000, 100'000, 1'000'000}, {1, 10, 100, 1000}, {0, 1}})
+    ->ArgNames({"cells", "edits", "sta"})
     ->Iterations(5)
     ->Unit(benchmark::kMillisecond);
 BENCHMARK_MAIN();

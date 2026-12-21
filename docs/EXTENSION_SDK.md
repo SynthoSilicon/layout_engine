@@ -579,7 +579,7 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   merged nets: `segments(net)`, `net_pins(net)`, `net_ports(net)`, and a
   canonical segment. Every one is a dense index, so you can keep arrays
   alongside; `hier`/`leaf`/`pin`/`net`/`port` map
-  occurrences (paths from the top's Schematic) to indices, and
+  occurrences (paths from the top's Schematic) to live indices, and
   `path`/`leaf_occurrence`/`pin_occurrence`/`segment_occurrence` back.
 - **Leaves:** an Instance of a Design with no Schematic, or one with no
   Instances, or a placeholder. `connectivity(top, {.leaf_designs = {...}})`
@@ -594,14 +594,25 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
 - **Pins:** direction and use are the Pin's own, else the same-named
   Terminal's of the leaf cell's Abstract (a cell has no Schematic), else
   its Schematic's Port's.
-  Supply nets (a segment Net, top Port or leaf pin POWER/GROUND) come after
-  signal nets, from `supply_net_begin()`.
-- **Cost and lifetime:** built on first use and kept until a Schematic,
-  Instance, Pin, Net or Port changes (a resize, a new `reference_design`,
-  is an Instance change), or a read or `link`; until then every call
-  returns the same snapshot. Cells' Abstracts and Terminals are taken as
-  fixed. A rebuild takes about 0.6 s for a million flat cells. It's immutable and needs no view: read it from any thread,
-  after the view ends.
+  A net is a supply (`Net::supply`) when a segment Net, top Port or leaf
+  pin is POWER or GROUND.
+- **Cost and lifetime:** built on first use, then patched as each write
+  ends: a resize, a pin reconnected, a cell or Net added, removed or
+  renamed costs about the size of the edit. What changes how segments
+  merge (a Port, a hierarchical Instance or Pin, an edit in a Schematic
+  placed more than once), a read or `link`, or a leaf Design gaining a
+  Schematic makes the next call rebuild it (about 0.6 s for a million flat
+  cells). Cells' Abstracts and Terminals are taken as fixed. What you get
+  is a snapshot: it never changes and needs no view, so read it from any
+  thread. Drop it when you're done: one still held when the next change
+  arrives is copied before the patch.
+- **Stable indices and changes:** a patch appends new leaves, pins and
+  nets and leaves removed ones in place (`removed`, unconnected), so an
+  index keeps naming the same object; a pin moves to a new slot when its
+  Instance gains or loses a Pin. `net_pins(net)` is in no order. Keep
+  `version()` and ask a later snapshot `changes_since(version)` for the
+  nets, leaves and pins added, removed or changed since; `all` means it
+  was rebuilt (every index may have moved) or the version is too old.
 - **Tcl:** `get_pins -leaf -of net:...`, `get_nets -connected -of net:...`,
   and a net's `.canonical_net` and `.segments`, from the current
   Schematic's Design.

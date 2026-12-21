@@ -118,10 +118,11 @@ namespace le
         /// shown, filtered and set from Tcl in.
         UserUnits user_units() const;
         /// @brief Only when valid(): the connectivity of `top` across its
-        /// hierarchy - merged nets, leaf pins, top ports - shared and
-        /// readable after the view ends. The same snapshot until a netlist
-        /// object changes; each set of leaf Designs is kept apart. An error
-        /// if `top` has no Schematic or contains itself.
+        /// hierarchy - merged nets, leaf pins, top ports - an immutable
+        /// snapshot, readable after the view ends. Patched as edits end;
+        /// one still held then is copied before the next patch. Each set
+        /// of leaf Designs is kept apart. An error if `top` has no
+        /// Schematic or contains itself.
         std::expected<std::shared_ptr<const FlatConnectivity>, std::string> connectivity(DesignId top, const ConnectivityOptions &options = {}) const;
         /// @brief Only when valid(): the selection, in the order it was made.
         std::span<const SelectedObject> selection() const;
@@ -388,6 +389,10 @@ namespace le
         /// @brief Micron conversion; an error if no Technology has been read.
         std::expected<Units, std::string> units() const;
         /// @brief The session's units for physical quantities.
+        /// @brief The connectivity of `top`, as ReadView's, with this
+        /// view's edits so far. Drop it before making more: a held one is
+        /// copied before the next patch.
+        std::expected<std::shared_ptr<const FlatConnectivity>, std::string> connectivity(DesignId top, const ConnectivityOptions &options = {}) const;
         UserUnits user_units() const;
         /// @brief Sets the session's units for physical quantities: what
         /// get_properties, -filter, create_/update_<type> and the

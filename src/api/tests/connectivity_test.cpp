@@ -70,7 +70,7 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     ASSERT_TRUE(design.session.write().undo().value());
     const auto undone = design.connectivity();
     EXPECT_NE(undone, second);
-    EXPECT_EQ(undone->nets().size(), first->nets().size());
+    EXPECT_EQ(std::ranges::count_if(undone->nets(), [](const le::FlatConnectivity::Net &net) { return !net.removed; }), first->nets().size());
 }
 
 TEST(Connectivity, AResizeReadsTheNewCellsTerminals)
@@ -132,4 +132,52 @@ TEST(Connectivity, ADesignWithoutSchematicIsAnError)
     const auto snapshot = design.session.read().connectivity(design.cell);
     ASSERT_FALSE(snapshot.has_value());
     EXPECT_NE(snapshot.error().find("CELL"), std::string::npos);
+}
+
+TEST(Connectivity, EditsPatchItAndAHeldSnapshotStaysAsItWas)
+{
+    Design design;
+    le::FlatConnectivity::Index pin_count = 0;
+    std::uint64_t version = 0;
+    {
+        const auto first = design.connectivity();
+        pin_count = le::FlatConnectivity::Index(first->pins().size());
+        version = first->version();
+    }
+
+    // Nobody holds it: the write patches it in place, as it ends.
+    le::InstanceId d;
+    {
+        le::WriteView view = design.session.write("add a cell");
+        d = view.create_instance({.schematic = design.mid_s, .name = "d", .reference_design = design.cell}).value();
+        view.create_pin({.instance = d, .name = "A", .net = design.in}).value();
+    }
+    const auto patched = design.connectivity();
+    EXPECT_EQ(patched->pins().size(), pin_count + 1);
+    const le::FlatConnectivity::Changes changes = patched->changes_since(version);
+    EXPECT_FALSE(changes.all);
+    EXPECT_EQ(changes.pins, std::vector<le::FlatConnectivity::Index>{pin_count});
+    EXPECT_EQ(changes.leaves.size(), 1u);
+
+    // Held: the next read copies it before patching.
+    {
+        le::WriteView view = design.session.write("drop it");
+        view.delete_pin(view.root().get_instance_pins(d).front()).value();
+    }
+    const auto after = design.connectivity();
+    EXPECT_NE(after, patched);
+    EXPECT_FALSE(patched->pins()[pin_count].removed);
+    EXPECT_TRUE(after->pins()[pin_count].removed);
+    EXPECT_EQ(after->changes_since(patched->version()).pins, std::vector<le::FlatConnectivity::Index>{pin_count});
+}
+
+TEST(Connectivity, WhatChangesHowSegmentsMergeRebuildsIt)
+{
+    Design design;
+    const std::uint64_t version = design.connectivity()->version();
+    design.session.write("a port").create_port({.schematic = design.top_s, .name = "w", .direction = le::SignalDirection::INPUT, .net = design.w}).value();
+    const auto rebuilt = design.connectivity();
+    EXPECT_EQ(rebuilt->ports().size(), 1u);
+    EXPECT_GT(rebuilt->version(), version);
+    EXPECT_TRUE(rebuilt->changes_since(version).all);
 }

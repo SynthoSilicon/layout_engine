@@ -274,8 +274,11 @@ gives a shared, immutable `le::FlatConnectivity` (merged nets with their
 leaf pins, top ports and canonical segment; leaf and hierarchical
 occurrences), from Schematics plus cells' Terminals, never Placements;
 dense indices with lookups to and from
-occurrences, cached until the netlist changes and readable after the view
-ends. `{.leaf_designs = {...}}` stops at Designs that have a netlist (a
+occurrences, readable after the view ends, patched as edits end
+(copied first if you still hold it, so drop it when done). Indices are
+stable until a rebuild; keep `version()` and ask the next snapshot
+`changes_since(version)` for what changed (`all` after a rebuild).
+`{.leaf_designs = {...}}` stops at Designs that have a netlist (a
 macro). Name a net by its canonical segment wherever two tools must
 agree. In Tcl: `get_pins -leaf -of net:...`, `get_nets -connected -of
 net:...`, `.canonical_net`, `.segments`.
