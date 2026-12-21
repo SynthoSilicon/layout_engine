@@ -1629,18 +1629,18 @@ target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURC
 add_executable(flat_connectivity_benchmark src/database/benchmarks/flat_connectivity_benchmark.cpp)
 target_link_libraries(flat_connectivity_benchmark PRIVATE database benchmark::benchmark)
 
+# --- inverse_benchmark: dev-only benchmark - what inverse lists
+# (Pin.net -> Net.pins) cost creates, reconnects and memory. Not run by
+# ctest or the coverage target. ---
+add_executable(inverse_benchmark src/database/benchmarks/inverse_benchmark.cpp)
+target_link_libraries(inverse_benchmark PRIVATE database benchmark::benchmark)
+
 # --- optimization_loop_benchmark: dev-only benchmark - a fake optimiser
 # editing a flat netlist and a fake STA re-timing it after each pass,
 # through the real views. Not run by ctest or the coverage target. ---
 add_executable(optimization_loop_benchmark src/api/benchmarks/optimization_loop_benchmark.cpp)
 target_link_libraries(optimization_loop_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
 target_include_directories(optimization_loop_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
-
-# --- inverse_benchmark: dev-only benchmark - what inverse lists
-# (Pin.net -> Net.pins) cost creates, reconnects and memory. Not run by
-# ctest or the coverage target. ---
-add_executable(inverse_benchmark src/database/benchmarks/inverse_benchmark.cpp)
-target_link_libraries(inverse_benchmark PRIVATE database benchmark::benchmark)
 
 # --- shared_array_benchmark: dev-only benchmark - memory and copy time of
 # SharedArray against std::vector. Not run by ctest or the coverage target. ---
