@@ -1166,6 +1166,29 @@ or an Instance on its path is gone when the file is written is saved as
 unset. Making an existing field `occurrence=True` reads an older file's
 plain reference as one in the starting Schematic.
 
+**Inverse lists.** `inverse="..."` on a plain, single reference (not a
+list, not `occurrence=True`) adds a list of that name to the class it
+references, holding every object whose reference names it. Core has
+`Net.pins`, `Net.ports`, `Instance.placements` and `Design.instances`.
+
+```python
+Field(name="net", description="...", type="Net", is_optional=True, inverse="my_ext_probes"),
+```
+
+```cpp
+for (le::MyExtProbeId probe : view.root().get_net_my_ext_probes(net)) { ... }
+```
+
+Root keeps it current on every create, update, delete, undo and redo, and
+rebuilds it on load. It isn't stored, so adding one needs no version bump
+or migration. The list is unordered and owns nothing: deleting the
+referenced object deletes nothing else, and objects still naming it stay
+in its list. In Tcl it's a property hop (`-filter {.my_ext_probes.name ==
+p1}`) with a `<name>_count` property. On a class you don't own, start
+the name with your prefix so it can't clash with a field core adds
+later. Change such a field only through `update_`:
+an edit through a mutable `get_` pointer bypasses the list.
+
 **The escape hatch.** For a command SWIG can't express, such as one taking a
 script or a callback, add `TCL_INIT` and define:
 
@@ -1442,6 +1465,10 @@ The first version.
   each; saved in `.led` files. A property path or `-filter` past one
   names what it reaches in the occurrence it stores, and `full_name` can
   end a path of hops.
+- Inverse lists (added in 0.3, without a version bump: it can't break an
+  extension): `Field(inverse=...)` on a plain reference, read with
+  `Root::get_<class>_<name>`; core's `Net.pins`, `Net.ports`,
+  `Instance.placements` and `Design.instances`.
 - Lists of physical quantities (added in 0.3, without a version bump: it
   can't break an extension): `is_list=True` (and `shared_array=True`) on
   `time`, `capacitance` and the other quantity types, in user units in

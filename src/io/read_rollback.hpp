@@ -93,8 +93,7 @@ namespace le
                 if (TechnologyData *technology = root_.get_technology(id))
                     *technology = std::move(data);
             for (const InstanceId id : unresolved_instances_)
-                if (InstanceData *instance = root_.get_instance(id))
-                    instance->reference_design = DesignId{};
+                root_.update_instance(id, SchematicId{}, DesignId{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
             for (const DesignId id : baseless_designs_)
                 if (DesignData *design = root_.get_design(id))
                     design->base_design = DesignId{};

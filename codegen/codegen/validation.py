@@ -289,7 +289,7 @@ class ChildHasParentRule(BaseRule):
         errors = []
         for klass in schema.classes:
             for field in klass.fields:
-                if field.is_child:
+                if field.is_child and not field.is_inverse():
                     child_klass = next(
                         (k for k in schema.classes if k.name == field.type), None
                     )
@@ -489,6 +489,42 @@ class ReferenceFieldsRule(BaseRule):
         return errors
 
 
+class InverseFieldsRule(BaseRule):
+    """
+    Rule that checks inverse= is on a plain, scalar, non-occurrence
+    reference of a pooled class to a pooled class: the list it adds holds
+    one entry per referring object.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        classes = {klass.name: klass for klass in schema.classes}
+        for klass in schema.classes:
+            for field in klass.fields:
+                if not field.inverse:
+                    continue
+                target = classes.get(field.type)
+                plain = (
+                    klass.has_pool
+                    and target is not None
+                    and not target.is_enum
+                    and target.has_pool
+                    and not field.is_child
+                    and not field.has_parent()
+                    and not field.is_list
+                    and not field.occurrence
+                )
+                if not plain:
+                    errors.append(
+                        RuleError(f"Field {field.name} in klass {klass.name}: inverse= needs a plain, single, non-occurrence reference between pooled classes")
+                    )
+        return errors
+
+
 class UndoableParentsRule(BaseRule):
     """
     Rule that checks a non-undoable class (Klass.undoable=False) has only
@@ -505,7 +541,7 @@ class UndoableParentsRule(BaseRule):
         by_name = {k.name: k for k in schema.classes}
         for klass in schema.classes:
             for field in klass.fields:
-                if not (field.parent or field.is_child):
+                if not (field.parent or field.is_child) or field.is_inverse():
                     continue
                 other = by_name.get(field.type)
                 if other is None or other.undoable == klass.undoable or not other.has_pool:
@@ -583,6 +619,10 @@ class SchemaRuleSet(RuleSet):
             ReferenceFieldsRule(
                 "ReferenceFieldsRule",
                 "Checks occurrence=True and list references",
+            ),
+            InverseFieldsRule(
+                "InverseFieldsRule",
+                "Checks inverse= is on a plain single reference between pooled classes",
             ),
             UndoableParentsRule(
                 "UndoableParentsRule",

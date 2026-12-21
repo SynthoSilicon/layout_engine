@@ -1399,6 +1399,7 @@ endif()
 # --- tests ---
 add_executable(backend_tests
     src/database/tests/database_test.cpp
+    src/database/tests/inverse_test.cpp
     src/database/tests/compact_vector_test.cpp
     src/database/tests/shared_array_test.cpp
     src/database/tests/filter_test.cpp
@@ -1431,6 +1432,7 @@ add_executable(backend_tests
     src/api/tests/read_side_test.cpp
     src/api/tests/native_db_api_test.cpp
     src/api/tests/read_rollback_test.cpp
+    src/api/tests/inverse_test.cpp
     src/api/tests/read_undo_test.cpp
     src/api/tests/def_placements_test.cpp
     src/api/tests/report_tables_test.cpp
@@ -1606,6 +1608,12 @@ target_link_libraries(spatial_index_benchmark PRIVATE database geometry io)
 add_executable(create_benchmark src/api/benchmarks/create_benchmark.cpp)
 target_link_libraries(create_benchmark PRIVATE database geometry editing pipelines io api le::extension_sdk benchmark::benchmark)
 target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURCE_DIR})
+
+# --- inverse_benchmark: dev-only benchmark - what inverse lists
+# (Pin.net -> Net.pins) cost creates, reconnects and memory. Not run by
+# ctest or the coverage target. ---
+add_executable(inverse_benchmark src/database/benchmarks/inverse_benchmark.cpp)
+target_link_libraries(inverse_benchmark PRIVATE database benchmark::benchmark)
 
 # --- shared_array_benchmark: dev-only benchmark - memory and copy time of
 # SharedArray against std::vector. Not run by ctest or the coverage target. ---

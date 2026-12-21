@@ -124,7 +124,7 @@ def _klass_descriptor(klass: Klass) -> Dict[str, Any]:
         }
     fields: List[Dict[str, Any]] = []
     for f in klass.fields:
-        if f.synthesized_by is not None:
+        if f.synthesized_by is not None or f.is_inverse():
             continue
         if f._type_klass is not None and not f._type_klass.persistent:
             continue
