@@ -269,7 +269,8 @@ existing Tcl commands.
 through. Don't flatten the design yourself: `view.connectivity(top)`
 gives a shared, immutable `le::FlatConnectivity` (merged nets with their
 leaf pins, top ports and canonical segment; leaf and hierarchical
-occurrences; Placements), dense indices with lookups to and from
+occurrences), from Schematics plus cells' Terminals, never Placements;
+dense indices with lookups to and from
 occurrences, cached until the netlist changes and readable after the view
 ends. `{.leaf_designs = {...}}` stops at Designs that have a netlist (a
 macro). Name a net by its canonical segment wherever two tools must

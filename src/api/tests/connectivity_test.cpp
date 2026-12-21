@@ -13,6 +13,7 @@ namespace
         le::DesignId top, mid, cell;
         le::SchematicId top_s, mid_s;
         le::NetId w, in;
+        le::InstanceId c;
 
         Design()
         {
@@ -23,7 +24,7 @@ namespace
             mid_s = view.create_schematic({.design = mid}).value();
             in = view.create_net({.schematic = mid_s, .name = "in"}).value();
             view.create_port({.schematic = mid_s, .name = "IN", .direction = le::SignalDirection::INPUT, .net = in}).value();
-            const le::InstanceId c = view.create_instance({.schematic = mid_s, .name = "c", .reference_design = cell}).value();
+            c = view.create_instance({.schematic = mid_s, .name = "c", .reference_design = cell}).value();
             view.create_pin({.instance = c, .name = "A", .net = in}).value();
             top = view.create_design({.library = library, .name = "TOP"}).value();
             top_s = view.create_schematic({.design = top}).value();
@@ -48,8 +49,16 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     ASSERT_NE(first, nullptr);
     EXPECT_EQ(design.connectivity(), first);
 
-    // A class it doesn't read.
-    design.session.write().create_library({.name = "other"}).value();
+    // Classes it doesn't watch: the physical views, and a cell's Abstract,
+    // which is fixed.
+    {
+        le::WriteView view = design.session.write();
+        view.create_library({.name = "other"}).value();
+        const le::LayoutId layout = view.create_layout({.design = design.top}).value();
+        view.create_placement({.layout = layout, .name = "u", .reference_design = design.mid}).value();
+        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
+        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+    }
     EXPECT_EQ(design.connectivity(), first);
 
     design.session.write("add a net").create_net({.schematic = design.top_s, .name = "extra"}).value();
@@ -62,6 +71,29 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     const auto undone = design.connectivity();
     EXPECT_NE(undone, second);
     EXPECT_EQ(undone->nets().size(), first->nets().size());
+}
+
+TEST(Connectivity, AResizeReadsTheNewCellsTerminals)
+{
+    Design design;
+    le::DesignId big;
+    {
+        le::WriteView view = design.session.write();
+        const le::AbstractId cell = view.create_abstract({.design = design.cell}).value();
+        view.create_terminal({.abstract = cell, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+        big = view.create_design({.library = design.library, .name = "CELL_X2"}).value();
+        const le::AbstractId abstract = view.create_abstract({.design = big}).value();
+        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INOUT}).value();
+    }
+    const auto before = design.connectivity();
+    ASSERT_EQ(before->pins().size(), 1u);
+    EXPECT_EQ(before->pins()[0].direction, le::SignalDirection::INPUT);
+
+    design.session.write("resize").update_instance(design.c, {.reference_design = big}).value();
+    const auto after = design.connectivity();
+    EXPECT_NE(after, before);
+    EXPECT_EQ(after->pins()[0].direction, le::SignalDirection::INOUT);
+    EXPECT_EQ(after->leaves()[0].design, big);
 }
 
 TEST(Connectivity, EachLeafSetIsKeptApart)

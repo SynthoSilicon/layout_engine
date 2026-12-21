@@ -575,11 +575,10 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
 ```
 
 - **What's in it:** hierarchical occurrences (`hiers()`, the top first),
-  leaf occurrences (`leaves()`, each with its pins and the Placement of the
-  top's Layout that places it), leaf pins, the top Schematic's ports, and
+  leaf occurrences (`leaves()`, each with its Design and pins), leaf pins, the top Schematic's ports, and
   merged nets: `segments(net)`, `net_pins(net)`, `net_ports(net)`, and a
   canonical segment. Every one is a dense index, so you can keep arrays
-  alongside; `hier`/`leaf`/`pin`/`net`/`port`/`placement_leaf` map
+  alongside; `hier`/`leaf`/`pin`/`net`/`port` map
   occurrences (paths from the top's Schematic) to indices, and
   `path`/`leaf_occurrence`/`pin_occurrence`/`segment_occurrence` back.
 - **Leaves:** an Instance of a Design with no Schematic, or one with no
@@ -589,14 +588,19 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
 - **Canonical segment:** the highest one, the first by Net name among
   several in one Schematic. Name a net this way wherever two tools must
   agree, as `NetParasitics.net` does (`docs/PARASITICS.md`).
+- **Schematics only:** connectivity comes from Schematics (Instances, Pins,
+  Nets, Ports), never Layouts or Placements; map a leaf to its Placement
+  yourself.
 - **Pins:** direction and use are the Pin's own, else the same-named
-  Terminal's of the leaf Design's Abstract, else its Schematic's Port's.
+  Terminal's of the leaf cell's Abstract (a cell has no Schematic), else
+  its Schematic's Port's.
   Supply nets (a segment Net, top Port or leaf pin POWER/GROUND) come after
   signal nets, from `supply_net_begin()`.
-- **Cost and lifetime:** built on first use and kept until a netlist class
-  (Design, Schematic, Instance, Pin, Net, Port, Layout, Placement,
-  Abstract, Terminal) changes; until then every call returns the same
-  snapshot. It's immutable and needs no view: read it from any thread,
+- **Cost and lifetime:** built on first use and kept until a Schematic,
+  Instance, Pin, Net or Port changes (a resize, a new `reference_design`,
+  is an Instance change), or a read or `link`; until then every call
+  returns the same snapshot. Cells' Abstracts and Terminals are taken as
+  fixed. A rebuild takes about 0.6 s for a million flat cells. It's immutable and needs no view: read it from any thread,
   after the view ends.
 - **Tcl:** `get_pins -leaf -of net:...`, `get_nets -connected -of net:...`,
   and a net's `.canonical_net` and `.segments`, from the current

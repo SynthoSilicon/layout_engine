@@ -1,7 +1,5 @@
 #include "flat_connectivity.hpp"
 
-#include "hierarchical_resolver.hpp"
-
 #include <algorithm>
 #include <format>
 #include <numeric>
@@ -40,7 +38,6 @@ namespace le
                 return std::unexpected(walked.error());
             join();
             make_nets();
-            place();
             return out_;
         }
 
@@ -107,28 +104,23 @@ namespace le
             const PinData *data = root_.get_pin(pin_id);
             if (!data)
                 return pin;
-            std::optional<SignalDirection> direction = data->direction;
-            std::optional<SignalUse> use;
+            // A cell has no Schematic: its LEF Terminals say what its pins
+            // are. A cell's Abstract is fixed, so only a change of
+            // reference_design (an Instance edit) changes them.
+            const TerminalData *terminal = nullptr;
+            const PortData *port = nullptr;
             if (design.valid())
             {
                 if (const AbstractId abstract = root_.get_design_abstract(design); abstract.valid())
-                    if (const TerminalData *terminal = root_.get_terminal(root_.get_terminal_by_name(abstract, data->name)))
-                    {
-                        if (!direction)
-                            direction = terminal->direction;
-                        use = terminal->use;
-                    }
-                if (const SchematicId schematic = root_.get_design_schematic(design); schematic.valid() && (!direction || !use))
-                    if (const PortData *port = root_.get_port(root_.get_port_by_name(schematic, data->name)))
-                    {
-                        if (!direction)
-                            direction = port->direction;
-                        if (!use)
-                            use = port->use;
-                    }
+                    terminal = root_.get_terminal(root_.get_terminal_by_name(abstract, data->name));
+                if (const SchematicId schematic = root_.get_design_schematic(design); schematic.valid())
+                    port = root_.get_port(root_.get_port_by_name(schematic, data->name));
             }
-            pin.direction = direction.value_or(SignalDirection::NONE);
-            pin.use = use.value_or(SignalUse::SIGNAL);
+            pin.direction = data->direction ? *data->direction
+                            : terminal      ? terminal->direction
+                            : port          ? port->direction
+                                            : SignalDirection::NONE;
+            pin.use = terminal ? terminal->use.value_or(SignalUse::SIGNAL) : port ? port->use.value_or(SignalUse::SIGNAL) : SignalUse::SIGNAL;
             return pin;
         }
 
@@ -337,47 +329,6 @@ namespace le
                     grouped[next[items[at].net]++] = at;
         }
 
-        // The leaf each Placement of the top Design's Layout places: its name
-        // is the path of Instances, as DEF names a flattened component, else
-        // its own Instance at the top.
-        void place()
-        {
-            const LayoutId layout = root_.get_design_layout(top_);
-            if (!layout.valid())
-                return;
-            for (PlacementId placement_id : root_.get_layout_placements(layout))
-            {
-                const PlacementData *placement = root_.get_placement(placement_id);
-                if (!placement || placement->physical_only)
-                    continue;
-                Index leaf = leaf_by_path(hierarchy::split_path(placement->name));
-                if (leaf == none && placement->instance.valid())
-                    leaf = out_->leaf(OccurrenceOf<InstanceId>{.id = placement->instance});
-                if (leaf == none || out_->leaves_[leaf].placement.valid())
-                    continue;
-                out_->leaves_[leaf].placement = placement_id;
-                out_->placement_leaves_.emplace(placement_id.index, leaf);
-            }
-        }
-
-        Index leaf_by_path(const std::vector<std::string> &segments) const
-        {
-            if (segments.empty())
-                return none;
-            Index hier = 0;
-            for (std::size_t at = 0; at + 1 < segments.size(); ++at)
-            {
-                const InstanceId instance = root_.get_instance_by_name(out_->hiers_[hier].schematic, segments[at]);
-                const auto it = out_->hier_children_.find(FlatConnectivity::key(hier, instance.index));
-                if (!instance.valid() || it == out_->hier_children_.end())
-                    return none;
-                hier = it->second;
-            }
-            const InstanceId instance = root_.get_instance_by_name(out_->hiers_[hier].schematic, segments.back());
-            const auto it = out_->leaf_children_.find(FlatConnectivity::key(hier, instance.index));
-            return instance.valid() && it != out_->leaf_children_.end() ? it->second : none;
-        }
-
         const Root &root_;
         DesignId top_;
         std::unordered_set<DesignId> leaf_designs_;
@@ -449,12 +400,6 @@ namespace le
     {
         const auto it = port_indices_.find(port.index);
         return it == port_indices_.end() || ports_[it->second].port != port ? none : it->second;
-    }
-
-    FlatConnectivity::Index FlatConnectivity::placement_leaf(PlacementId placement) const
-    {
-        const auto it = placement_leaves_.find(placement.index);
-        return it == placement_leaves_.end() || leaves_[it->second].placement != placement ? none : it->second;
     }
 
     Occurrence FlatConnectivity::path(Index hier) const

@@ -2,8 +2,9 @@
 
 // The connectivity of one top Design across its hierarchy: which (occurrence,
 // Net) segments are one electrical net, and which leaf pins and top ports are
-// on it. Built from the database alone, then immutable: shared freely and
-// read without a view. Everything is a dense index, so a tool can keep
+// on it. Built from Schematics (Instances, Pins, Nets, Ports) plus a leaf
+// cell's LEF Terminals for its pins' direction and use, never Placements or
+// Layouts; then immutable: shared freely and read without a view. Everything is a dense index, so a tool can keep
 // per-pin or per-net arrays alongside; the lookups map occurrences (paths
 // from the top Design's Schematic) to indices and back.
 
@@ -58,8 +59,6 @@ namespace le
             /// @brief Its pins: pins()[first_pin, first_pin + pin_count).
             Index first_pin = 0;
             Index pin_count = 0;
-            /// @brief The Placement in the top Design's Layout that places it, if any.
-            PlacementId placement;
         };
 
         /// @brief A leaf occurrence's Pin. Direction and use are the Pin's
@@ -132,7 +131,6 @@ namespace le
         /// @brief The merged net a segment is part of.
         Index net(const OccurrenceOf<NetId> &net) const;
         Index port(PortId port) const;
-        Index placement_leaf(PlacementId placement) const;
 
         // Indices to occurrences.
         Occurrence path(Index hier) const;
@@ -180,6 +178,5 @@ namespace le
         };
         std::unordered_map<std::uint32_t, PinPosition> pin_positions_;
         std::unordered_map<std::uint32_t, Index> port_indices_;
-        std::unordered_map<std::uint32_t, Index> placement_leaves_;
     };
 }

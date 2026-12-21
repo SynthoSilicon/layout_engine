@@ -2050,8 +2050,9 @@ Tcl costs.
 
 `flat_connectivity_benchmark` (Release, mean of 5): a top with N instances
 of a block of K chained inverters (hierarchical), and the same cells in the
-top itself (flat). `ReadView::connectivity` rebuilds the snapshot after any
-netlist edit, so this is what the first query after an edit costs.
+top itself (flat). `ReadView::connectivity` rebuilds the snapshot after an edit
+to a Schematic or its children, so this is what the first query after one
+costs.
 Machine: AMD Ryzen 9 7950X, WSL2.
 
 | Design                 | Leaf pins | Hash-map net positions | Vector net positions |

@@ -199,18 +199,22 @@ TEST(FlatConnectivity, TopPortsAndPlaceholderPinsAreOnTheirNets)
     EXPECT_EQ(net_pins(*flat, a), (std::vector{at(f.pin(f.u1, "A"), {f.u_mid1}), at(f.pin(f.p0, "X"))}));
 }
 
-TEST(FlatConnectivity, LeafPinDirectionAndUseComeFromTheCellsTerminals)
+TEST(FlatConnectivity, LeafPinDirectionIsThePinsElseItsCellsTerminalElseItsPort)
 {
     Fixture f;
+    const InstanceId u_dir = f.root.create_instance(InstanceData{.schematic = f.top_s, .name = "u_dir", .reference_design = f.inv});
+    f.root.create_pin(PinData{.instance = u_dir, .name = "Z", .direction = SignalDirection::OUTPUT, .net = f.z});
     const auto flat = f.build();
-    const FlatIndex z = flat->pin(at(f.pin(f.u_inv, "Z")));
+    const FlatIndex z = flat->pin(at(f.pin(u_dir, "Z")));
     ASSERT_NE(z, none);
     EXPECT_EQ(flat->pins()[z].direction, SignalDirection::OUTPUT);
     EXPECT_EQ(flat->pins()[z].net, flat->net(at(f.z)));
-    const FlatIndex vdd = flat->pin(at(f.pin(f.u_inv, "VDD")));
-    EXPECT_EQ(flat->pins()[vdd].use, SignalUse::POWER);
-    // The STUB leaf has no Abstract: its Schematic's Port says.
+    // The STUB leaf has a Schematic: its Port says.
     EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(f.u_stub, "P")))].direction, SignalDirection::INPUT);
+    // A cell has no Schematic: INV's LEF Terminals say.
+    EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(f.u_inv, "A")))].direction, SignalDirection::INPUT);
+    EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(f.u_inv, "Z")))].direction, SignalDirection::OUTPUT);
+    EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(f.u_inv, "VDD")))].use, SignalUse::POWER);
     EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(f.p0, "X")))].direction, SignalDirection::NONE);
     // A hierarchical Instance's Pin isn't a leaf pin.
     EXPECT_EQ(flat->pin(at(f.pin(f.u_mid1, "IN"))), none);
@@ -234,11 +238,20 @@ TEST(FlatConnectivity, SupplyNetsComeAfterSignalNets)
 TEST(FlatConnectivity, ALeafPinsUseMakesItsNetASupply)
 {
     Fixture f;
-    // u_inv's VSS on a net nothing else marks.
+    // A cell netlist stub: its Schematic's VSS Port is a ground.
+    const DesignId tap = f.design("TAP");
+    const SchematicId tap_s = f.root.create_schematic(SchematicData{.design = tap});
+    f.root.create_port(PortData{.schematic = tap_s, .name = "VSS", .direction = SignalDirection::INOUT, .use = SignalUse::GROUND,
+                                .net = f.net(tap_s, "VSS")});
     const NetId gnd = f.net(f.top_s, "gnd");
-    f.root.create_pin(PinData{.instance = f.u_inv, .name = "VSS", .net = gnd});
+    const InstanceId u_tap = f.instance(f.top_s, "u_tap", tap, {{"VSS", gnd}});
+    // So is INV's VSS Terminal.
+    const NetId lef_gnd = f.net(f.top_s, "lef_gnd");
+    f.root.create_pin(PinData{.instance = f.u_inv, .name = "VSS", .net = lef_gnd});
     const auto flat = f.build();
+    EXPECT_EQ(flat->pins()[flat->pin(at(f.pin(u_tap, "VSS")))].use, SignalUse::GROUND);
     EXPECT_TRUE(flat->nets()[flat->net(at(gnd))].supply);
+    EXPECT_TRUE(flat->nets()[flat->net(at(lef_gnd))].supply);
 }
 
 TEST(FlatConnectivity, LeafDesignsAreNotWalkedInto)
@@ -253,23 +266,6 @@ TEST(FlatConnectivity, LeafDesignsAreNotWalkedInto)
     const FlatIndex out = flat->pin(at(f.pin(f.u_mid1, "OUT")));
     EXPECT_EQ(flat->pins()[out].direction, SignalDirection::OUTPUT);
     EXPECT_EQ(net_pins(*flat, flat->net(at(f.w3))), (std::vector{at(f.pin(f.u_mid1, "OUT")), at(f.pin(f.u_mid2, "IN"))}));
-}
-
-TEST(FlatConnectivity, MapsPlacementsToTheLeavesTheyPlace)
-{
-    Fixture f;
-    const LayoutId layout = f.root.create_layout(LayoutData{.design = f.top});
-    const auto placement = [&](const std::string &name, DesignId design, InstanceId instance = {}) {
-        return f.root.create_placement(PlacementData{.layout = layout, .name = name, .reference_design = design, .instance = instance});
-    };
-    const PlacementId nested = placement("u_mid2/u1", f.inv);
-    const PlacementId linked = placement("inv_renamed", f.inv, f.u_inv);
-    const PlacementId unknown = placement("u_mid2/nope", f.inv);
-    const auto flat = f.build();
-    EXPECT_EQ(flat->placement_leaf(nested), flat->leaf(at(f.u1, {f.u_mid2})));
-    EXPECT_EQ(flat->leaves()[flat->leaf(at(f.u1, {f.u_mid2}))].placement, nested);
-    EXPECT_EQ(flat->placement_leaf(linked), flat->leaf(at(f.u_inv)));
-    EXPECT_EQ(flat->placement_leaf(unknown), none);
 }
 
 TEST(FlatConnectivity, RejectsADesignWithoutSchematicOrInsideItself)
