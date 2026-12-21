@@ -8,6 +8,7 @@
 #include "placement_move.hpp"
 #include "shape_resize.hpp"
 #include "../database/database.hpp"
+#include "../database/flat_connectivity.hpp"
 #include "../database/wire_helpers.hpp"
 #include "../editing/editing.hpp"
 #include "../pipelines/view_render_pipeline.hpp"
@@ -1477,6 +1478,13 @@ struct LeHandle
             return placement_type_values_;
         }
 
+        // The connectivity snapshot of `top` with `options`' leaf Designs,
+        // built on first use and again once a class it reads has changed
+        // (the change log shows it, or no longer reaches back). Read under a
+        // shared lock, so the cache has a mutex of its own.
+        std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> connectivity(le::DesignId top,
+                                                                                              const le::ConnectivityOptions &options) const;
+
         // --- Selection ---
         // ComposeStage draws a white outline around every selected piece -
         // selection_.version lets its cache know when the
@@ -1720,6 +1728,19 @@ struct LeHandle
         mutable std::mutex placement_type_values_mutex_;
         mutable std::vector<std::string> placement_type_values_;
         mutable uint64_t placement_type_values_version_ = std::numeric_limits<uint64_t>::max();
+
+        struct ConnectivityEntry
+        {
+            le::DesignId top;
+            // Sorted.
+            std::vector<le::DesignId> leaf_designs;
+            // The change-log sequence it was built, or last found current, at.
+            uint64_t sequence = 0;
+            std::shared_ptr<const le::FlatConnectivity> snapshot;
+        };
+        mutable std::mutex connectivity_mutex_;
+        // Most recently used first.
+        mutable std::vector<ConnectivityEntry> connectivity_;
 
     public:
         // What "saved" means for the exit

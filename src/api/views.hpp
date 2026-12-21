@@ -8,6 +8,7 @@
 
 #include "../core/session_types.hpp"
 #include "../database/database.hpp"
+#include "../database/flat_connectivity.hpp"
 #include "../database/wire_helpers.hpp"
 #include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
@@ -116,6 +117,12 @@ namespace le
         /// quantities (time, capacitance, ...), which stored SI values are
         /// shown, filtered and set from Tcl in.
         UserUnits user_units() const;
+        /// @brief Only when valid(): the connectivity of `top` across its
+        /// hierarchy - merged nets, leaf pins, top ports - shared and
+        /// readable after the view ends. The same snapshot until a netlist
+        /// object changes; each set of leaf Designs is kept apart. An error
+        /// if `top` has no Schematic or contains itself.
+        std::expected<std::shared_ptr<const FlatConnectivity>, std::string> connectivity(DesignId top, const ConnectivityOptions &options = {}) const;
         /// @brief Only when valid(): the selection, in the order it was made.
         std::span<const SelectedObject> selection() const;
         /// @brief Only when valid(): bumped on every selection change.
