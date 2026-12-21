@@ -274,10 +274,23 @@ gives a shared, immutable `le::FlatConnectivity` (merged nets with their
 leaf pins, top ports and canonical segment; leaf and hierarchical
 occurrences), from Schematics plus cells' Terminals, never Placements;
 dense indices with lookups to and from
-occurrences, readable after the view ends, patched as edits end
-(copied first if you still hold it, so drop it when done). Indices are
-stable until a rebuild; keep `version()` and ask the next snapshot
-`changes_since(version)` for what changed (`all` after a rebuild).
+occurrences, readable after the view ends. It is patched in place as each
+write ends, unless someone still holds it: then the next read copies the
+whole thing first (hundreds of ms and the snapshot's memory again at a
+million cells). To avoid that copy:
+- Fetch it when you need it and let the `shared_ptr` go before anything
+  writes. Never keep it in extension state (`data<T>()`), a member, or a
+  lambda's capture; fetching again is cheap.
+- Inside a write, call `connectivity(top)` on that `WriteView` (it
+  includes the view's own edits so far) in an inner scope that ends
+  before the view, `write(label)` or transaction does.
+- Don't keep one fetched through a `ReadView` while you then write, and drop it
+  before a mutation listener returns.
+- To follow changes between refreshes, keep `version()` (a number) and
+  your own arrays by its indices, not the snapshot: indices are stable
+  until a rebuild, and the next snapshot's `changes_since(version)` says
+  what changed (`all` after a rebuild: start again).
+
 `{.leaf_designs = {...}}` stops at Designs that have a netlist (a
 macro). Name a net by its canonical segment wherever two tools must
 agree. In Tcl: `get_pins -leaf -of net:...`, `get_nets -connected -of
