@@ -39,9 +39,12 @@ fails on a temp path that isn't unique to its process.
   `flat_connectivity.*` (`FlatConnectivity`: one top Design's nets merged
   across hierarchy with their leaf pins and top ports, leaf/hierarchical
   occurrences, as dense indices, from Schematics plus leaf cells'
-  Terminals (never Placements); immutable, built by
-  `ReadView::connectivity` and cached on the `LeHandle` per top and leaf
-  set until the change log shows a Schematic or its child changed; Tcl `get_pins
+  Terminals (never Placements); built by `Read/WriteView::connectivity`
+  and cached on the `LeHandle` per top and leaf set, then patched from
+  the change log (`FlatConnectivity::update`: stable indices, removed
+  objects left as dead slots, `changes_since(version)` for engines) as
+  each write ends, copy-on-write if a snapshot is still held; rebuilt when
+  a change alters how segments merge; Tcl `get_pins
   -leaf`, `get_nets -connected`, a Net's `.canonical_net`/`.segments`).
 - `src/geometry/` — `Geometry`, a Boost.Geometry wrapper over the
   database's `Point`/`Rect`/`Polygon`/`Path`/`Shape`: all static, one

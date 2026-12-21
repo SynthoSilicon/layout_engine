@@ -221,18 +221,12 @@ TEST(FlatConnectivity, LeafPinDirectionIsThePinsElseItsCellsTerminalElseItsPort)
     EXPECT_EQ(flat->pin(at(f.pin(f.u1, "A"), {f.u_ft})), none);
 }
 
-TEST(FlatConnectivity, SupplyNetsComeAfterSignalNets)
+TEST(FlatConnectivity, ASupplyPortMakesItsNetASupply)
 {
     Fixture f;
     const auto flat = f.build();
-    const FlatIndex vdd = flat->net(at(f.vdd));
-    EXPECT_TRUE(flat->nets()[vdd].supply);
-    EXPECT_GE(vdd, flat->supply_net_begin());
-    const FlatIndex w3 = flat->net(at(f.w3));
-    EXPECT_FALSE(flat->nets()[w3].supply);
-    EXPECT_LT(w3, flat->supply_net_begin());
-    for (FlatIndex net = 0; net < flat->nets().size(); ++net)
-        EXPECT_EQ(flat->nets()[net].supply, net >= flat->supply_net_begin());
+    EXPECT_TRUE(flat->nets()[flat->net(at(f.vdd))].supply);
+    EXPECT_FALSE(flat->nets()[flat->net(at(f.w3))].supply);
 }
 
 TEST(FlatConnectivity, ALeafPinsUseMakesItsNetASupply)

@@ -1,0 +1,390 @@
+#include "../database.hpp"
+#include "../flat_connectivity.hpp"
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <random>
+#include <set>
+
+using namespace le;
+
+namespace
+{
+    using FlatIndex = FlatConnectivity::Index;
+    constexpr FlatIndex none = FlatConnectivity::none;
+
+    // A flat netlist: cells INV (A in, Z out, VDD power) in two sizes,
+    // INV_B whose A is INOUT, and ND2 (A, B in, Z out); TOP with a port
+    // and `cells` cells over a pool of nets.
+    struct Netlist
+    {
+        Root root;
+        LibraryId library;
+        std::vector<DesignId> cells;
+        DesignId top;
+        SchematicId top_s;
+        std::vector<InstanceId> instances;
+        std::vector<NetId> nets;
+        std::mt19937 rng{7};
+        int fresh = 0;
+
+        explicit Netlist(int count)
+        {
+            library = root.create_library(LibraryData{.name = "lib"});
+            cell("INV_X1", {{"A", SignalDirection::INPUT}, {"Z", SignalDirection::OUTPUT}}, true);
+            cell("INV_X2", {{"A", SignalDirection::INPUT}, {"Z", SignalDirection::OUTPUT}}, true);
+            cell("INV_B", {{"A", SignalDirection::INOUT}, {"Z", SignalDirection::OUTPUT}}, true);
+            cell("ND2", {{"A", SignalDirection::INPUT}, {"B", SignalDirection::INPUT}, {"Z", SignalDirection::OUTPUT}}, false);
+            top = root.create_design(DesignData{.library = library, .name = "TOP"});
+            top_s = root.create_schematic(SchematicData{.design = top});
+            const NetId in = add_net();
+            root.create_port(PortData{.schematic = top_s, .name = "in", .direction = SignalDirection::INPUT, .net = in});
+            for (int i = 0; i < count / 2; ++i)
+                add_net();
+            for (int i = 0; i < count; ++i)
+                add_instance();
+        }
+
+        void cell(const std::string &name, std::vector<std::pair<std::string, SignalDirection>> terminals, bool vdd)
+        {
+            const DesignId design = root.create_design(DesignData{.library = library, .name = name});
+            const AbstractId abstract = root.create_abstract(AbstractData{.design = design});
+            for (const auto &[terminal, direction] : terminals)
+                root.create_terminal(TerminalData{.abstract = abstract, .name = terminal, .direction = direction});
+            if (vdd)
+                root.create_terminal(TerminalData{.abstract = abstract, .name = "VDD", .direction = SignalDirection::INOUT, .use = SignalUse::POWER});
+            cells.push_back(design);
+        }
+
+        template <typename T>
+        T pick(const std::vector<T> &from)
+        {
+            return from[std::uniform_int_distribution<std::size_t>(0, from.size() - 1)(rng)];
+        }
+        bool chance(double p) { return std::uniform_real_distribution<>(0, 1)(rng) < p; }
+
+        NetId add_net()
+        {
+            nets.push_back(root.create_net(NetData{.schematic = top_s, .name = "n" + std::to_string(fresh++)}));
+            return nets.back();
+        }
+
+        // A live net, or none a fifth of the time.
+        NetId any_net()
+        {
+            for (int tries = 0; tries < 8 && !nets.empty(); ++tries)
+                if (const NetId net = pick(nets); root.get_net(net))
+                    return chance(0.2) ? NetId{} : net;
+            return {};
+        }
+
+        InstanceId any_instance()
+        {
+            for (int tries = 0; tries < 8 && !instances.empty(); ++tries)
+                if (const InstanceId instance = pick(instances); root.get_instance(instance))
+                    return instance;
+            return {};
+        }
+
+        void add_instance()
+        {
+            const DesignId design = pick(cells);
+            const InstanceId instance = root.create_instance(InstanceData{.schematic = top_s, .name = "u" + std::to_string(fresh++), .reference_design = design});
+            for (const char *pin : {"A", "Z"})
+                root.create_pin(PinData{.instance = instance, .name = pin, .net = any_net()});
+            if (chance(0.3))
+                root.create_pin(PinData{.instance = instance, .name = "VDD", .net = chance(0.5) ? nets.front() : any_net()});
+            instances.push_back(instance);
+        }
+
+        void delete_instance(InstanceId instance)
+        {
+            for (PinId pin : std::vector<PinId>(root.get_instance_pins(instance)))
+                root.delete_pin(pin);
+            root.delete_instance(instance);
+        }
+
+        // One random edit of the kinds an optimiser makes.
+        void edit()
+        {
+            const InstanceId instance = any_instance();
+            const auto &pins = instance.valid() ? root.get_instance_pins(instance) : std::vector<PinId>{};
+            switch (std::uniform_int_distribution<int>(0, 11)(rng))
+            {
+            case 0: // resize, or a cell whose pin directions differ
+                if (instance.valid())
+                    root.update_instance(instance, SchematicId{}, pick(cells), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                break;
+            case 1: // reconnect a pin
+            case 2:
+                if (!pins.empty())
+                    root.update_pin(pick(pins), InstanceId{}, any_net(), std::nullopt, std::nullopt, std::nullopt);
+                break;
+            case 3:
+                add_instance();
+                break;
+            case 4:
+                if (instance.valid())
+                    delete_instance(instance);
+                break;
+            case 5:
+                add_net();
+                break;
+            case 6: // its pins are left naming it
+                if (const NetId net = any_net(); net.valid() && net != nets.front())
+                    root.delete_net(net);
+                break;
+            case 7:
+                if (const NetId net = any_net(); net.valid() && net != nets.front())
+                {
+                    const bool ground = chance(0.5);
+                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, ground ? std::optional(SignalUse::GROUND) : std::nullopt, std::nullopt,
+                                    /*clear_use=*/!ground);
+                }
+                break;
+            case 8:
+                if (const NetId net = any_net(); net.valid() && net != nets.front())
+                    root.update_net(net, SchematicId{}, std::nullopt, "r" + std::to_string(fresh++), std::nullopt, std::nullopt);
+                break;
+            case 9: // a pin added to or removed from an existing cell
+                if (instance.valid() && chance(0.5))
+                    root.create_pin(PinData{.instance = instance, .name = "B", .net = any_net()});
+                else if (!pins.empty())
+                    root.delete_pin(pick(pins));
+                break;
+            case 10: // the Pin's own direction
+                if (!pins.empty())
+                {
+                    const bool clear = chance(0.5);
+                    root.update_pin(pick(pins), InstanceId{}, std::nullopt, std::nullopt, clear ? std::nullopt : std::optional(SignalDirection::OUTPUT), std::nullopt,
+                                    /*clear_direction=*/clear);
+                }
+                break;
+            case 11: // deleted and restored at the same id, as undo does
+                if (instance.valid())
+                {
+                    std::vector<std::pair<PinId, PinRetired>> retired;
+                    for (PinId pin : std::vector<PinId>(pins))
+                        retired.emplace_back(pin, *root.retire(pin));
+                    InstanceRetired self = *root.retire(instance);
+                    root.restore(instance, self);
+                    for (auto it = retired.rbegin(); it != retired.rend(); ++it)
+                        root.restore(it->first, it->second);
+                }
+                break;
+            }
+        }
+    };
+
+    OccurrenceOf<NetId> net_occurrence(const FlatConnectivity &flat, FlatIndex net)
+    {
+        return net == none ? OccurrenceOf<NetId>{} : flat.net_occurrence(net);
+    }
+
+    // `patched` describes the same netlist as `fresh`, and is consistent
+    // with itself.
+    void expect_same(const FlatConnectivity &patched, const FlatConnectivity &fresh)
+    {
+        std::size_t leaves = 0, pins = 0, nets = 0;
+        for (const FlatConnectivity::Leaf &leaf : patched.leaves())
+            leaves += !leaf.removed;
+        for (const FlatConnectivity::Pin &pin : patched.pins())
+            pins += !pin.removed;
+        for (const FlatConnectivity::Net &net : patched.nets())
+            nets += !net.removed;
+        ASSERT_EQ(leaves, fresh.leaves().size());
+        ASSERT_EQ(pins, fresh.pins().size());
+        ASSERT_EQ(nets, fresh.nets().size());
+
+        for (FlatIndex leaf = 0; leaf < fresh.leaves().size(); ++leaf)
+        {
+            const FlatIndex mine = patched.leaf(fresh.leaf_occurrence(leaf));
+            ASSERT_NE(mine, none);
+            EXPECT_EQ(patched.leaves()[mine].design, fresh.leaves()[leaf].design);
+        }
+        for (FlatIndex pin = 0; pin < fresh.pins().size(); ++pin)
+        {
+            const FlatIndex mine = patched.pin(fresh.pin_occurrence(pin));
+            ASSERT_NE(mine, none);
+            const FlatConnectivity::Pin &a = patched.pins()[mine], &b = fresh.pins()[pin];
+            EXPECT_EQ(a.direction, b.direction);
+            EXPECT_EQ(a.use, b.use);
+            EXPECT_EQ(net_occurrence(patched, a.net), net_occurrence(fresh, b.net));
+        }
+        for (FlatIndex net = 0; net < fresh.nets().size(); ++net)
+        {
+            const FlatIndex mine = patched.net(fresh.net_occurrence(net));
+            ASSERT_NE(mine, none);
+            EXPECT_EQ(patched.nets()[mine].supply, fresh.nets()[net].supply);
+            EXPECT_EQ(patched.net_pins(mine).size(), fresh.net_pins(net).size());
+            for (FlatIndex pin : patched.net_pins(mine))
+            {
+                EXPECT_EQ(patched.pins()[pin].net, mine);
+                EXPECT_FALSE(patched.pins()[pin].removed);
+            }
+        }
+    }
+
+    // What each index looked like, to compare against changes_since.
+    struct State
+    {
+        std::vector<std::tuple<bool, DesignId>> leaves;
+        std::vector<std::tuple<bool, FlatIndex, SignalDirection, SignalUse>> pins;
+        std::vector<std::tuple<bool, bool, std::multiset<FlatIndex>>> nets;
+
+        explicit State(const FlatConnectivity &flat)
+        {
+            for (const auto &leaf : flat.leaves())
+                leaves.emplace_back(leaf.removed, leaf.design);
+            for (const auto &pin : flat.pins())
+                pins.emplace_back(pin.removed, pin.net, pin.direction, pin.use);
+            for (FlatIndex net = 0; net < flat.nets().size(); ++net)
+                nets.emplace_back(flat.nets()[net].removed, flat.nets()[net].supply,
+                                  std::multiset<FlatIndex>(flat.net_pins(net).begin(), flat.net_pins(net).end()));
+        }
+    };
+
+    template <typename T>
+    void expect_reported(const std::vector<T> &before, const std::vector<T> &after, const std::vector<FlatIndex> &reported, const char *what)
+    {
+        for (FlatIndex at = 0; at < after.size(); ++at)
+            if (at >= before.size() || before[at] != after[at])
+                EXPECT_TRUE(std::ranges::binary_search(reported, at)) << what << " " << at << " changed but isn't reported";
+    }
+}
+
+TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
+{
+    Netlist n(200);
+    auto patched = FlatConnectivity::build(n.root, n.top).value();
+    int patched_steps = 0;
+    for (int step = 0; step < 300; ++step)
+    {
+        const std::uint64_t since = n.root.change_log().end_sequence();
+        const int edits = step % 10 == 0 ? 25 : 1 + step % 4;
+        for (int e = 0; e < edits; ++e)
+            n.edit();
+
+        const State before(*patched);
+        const std::uint64_t version = patched->version();
+        ASSERT_TRUE(patched->update(n.root, n.root.change_log(), since)) << "step " << step;
+        const FlatConnectivity::Changes changes = patched->changes_since(version);
+        ASSERT_FALSE(changes.all);
+        const State after(*patched);
+        expect_reported(before.leaves, after.leaves, changes.leaves, "leaf");
+        expect_reported(before.pins, after.pins, changes.pins, "pin");
+        expect_reported(before.nets, after.nets, changes.nets, "net");
+        EXPECT_EQ(patched->version() == version, changes.leaves.empty() && changes.pins.empty() && changes.nets.empty());
+
+        const auto fresh = FlatConnectivity::build(n.root, n.top).value();
+        expect_same(*patched, *fresh);
+        if (HasFatalFailure())
+            FAIL() << "step " << step;
+        ++patched_steps;
+    }
+    EXPECT_EQ(patched_steps, 300);
+}
+
+TEST(FlatConnectivityUpdate, ChangesSinceAnOldVersionAreTheirUnion)
+{
+    Netlist n(20);
+    auto flat = FlatConnectivity::build(n.root, n.top).value();
+    const std::uint64_t start = flat->version();
+    std::set<FlatIndex> pins;
+    for (int step = 0; step < 5; ++step)
+    {
+        const std::uint64_t since = n.root.change_log().end_sequence();
+        const std::uint64_t version = flat->version();
+        n.add_instance();
+        ASSERT_TRUE(flat->update(n.root, n.root.change_log(), since));
+        for (FlatIndex pin : flat->changes_since(version).pins)
+            pins.insert(pin);
+    }
+    const FlatConnectivity::Changes all = flat->changes_since(start);
+    EXPECT_EQ(std::set<FlatIndex>(all.pins.begin(), all.pins.end()), pins);
+    EXPECT_TRUE(flat->changes_since(flat->version()).pins.empty());
+}
+
+TEST(FlatConnectivityUpdate, ARebuildReportsEverythingToOlderVersions)
+{
+    Netlist n(10);
+    auto old = FlatConnectivity::build(n.root, n.top).value();
+    const std::uint64_t since = n.root.change_log().end_sequence();
+    n.add_instance();
+    ASSERT_TRUE(old->update(n.root, n.root.change_log(), since));
+    auto rebuilt = FlatConnectivity::build(n.root, n.top).value();
+    rebuilt->succeed(*old);
+    EXPECT_GT(rebuilt->version(), old->version());
+    EXPECT_TRUE(rebuilt->changes_since(old->version()).all);
+    EXPECT_FALSE(rebuilt->changes_since(rebuilt->version()).all);
+}
+
+TEST(FlatConnectivityUpdate, EditsOutsideTheWalkedSchematicsChangeNothing)
+{
+    Netlist n(10);
+    auto flat = FlatConnectivity::build(n.root, n.top).value();
+    const std::uint64_t since = n.root.change_log().end_sequence();
+    const DesignId other = n.root.create_design(DesignData{.library = n.library, .name = "OTHER"});
+    const SchematicId other_s = n.root.create_schematic(SchematicData{.design = other});
+    const NetId net = n.root.create_net(NetData{.schematic = other_s, .name = "x"});
+    const InstanceId instance = n.root.create_instance(InstanceData{.schematic = other_s, .name = "u", .reference_design = n.cells[0]});
+    n.root.create_pin(PinData{.instance = instance, .name = "A", .net = net});
+    n.root.create_port(PortData{.schematic = other_s, .name = "p", .net = net});
+    const std::uint64_t version = flat->version();
+    ASSERT_TRUE(flat->update(n.root, n.root.change_log(), since));
+    EXPECT_EQ(flat->version(), version);
+}
+
+TEST(FlatConnectivityUpdate, RefusesWhatChangesHowSegmentsMerge)
+{
+    const auto refuses = [](auto &&edit) {
+        Netlist n(10);
+        // MID: one cell between ports I and O; TOP places it once.
+        const DesignId mid = n.root.create_design(DesignData{.library = n.library, .name = "MID"});
+        const SchematicId mid_s = n.root.create_schematic(SchematicData{.design = mid});
+        const NetId i = n.root.create_net(NetData{.schematic = mid_s, .name = "I"});
+        n.root.create_port(PortData{.schematic = mid_s, .name = "I", .direction = SignalDirection::INPUT, .net = i});
+        const InstanceId cell = n.root.create_instance(InstanceData{.schematic = mid_s, .name = "c", .reference_design = n.cells[0]});
+        n.root.create_pin(PinData{.instance = cell, .name = "A", .net = i});
+        const InstanceId u_mid = n.root.create_instance(InstanceData{.schematic = n.top_s, .name = "u_mid", .reference_design = mid});
+        const PinId mid_pin = n.root.create_pin(PinData{.instance = u_mid, .name = "I", .net = n.nets[1]});
+        auto flat = FlatConnectivity::build(n.root, n.top).value();
+        const std::uint64_t since = n.root.change_log().end_sequence();
+        edit(n, mid, mid_s, cell, u_mid, mid_pin);
+        return !flat->update(n.root, n.root.change_log(), since);
+    };
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId, InstanceId, PinId) {
+        n.root.create_port(PortData{.schematic = n.top_s, .name = "out", .direction = SignalDirection::OUTPUT});
+    }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId, InstanceId, PinId mid_pin) {
+        n.root.update_pin(mid_pin, InstanceId{}, n.nets[2], std::nullopt, std::nullopt, std::nullopt);
+    }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId mid, SchematicId, InstanceId, InstanceId, PinId) {
+        n.root.create_instance(InstanceData{.schematic = n.top_s, .name = "u_mid2", .reference_design = mid});
+    }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId cell, InstanceId, PinId) { n.delete_instance(cell); }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId, InstanceId, PinId) {
+        // Merged with u_mid's net through its port.
+        n.root.delete_net(n.nets[1]);
+    }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId, InstanceId, PinId) {
+        // A cell's Design gains a Schematic.
+        n.root.create_schematic(SchematicData{.design = n.cells[0]});
+    }));
+    EXPECT_TRUE(refuses([](Netlist &n, DesignId, SchematicId, InstanceId, InstanceId, PinId) { n.root.saturate_change_log(); }));
+    // A leaf inside MID is patched like one in the top.
+    EXPECT_FALSE(refuses([](Netlist &n, DesignId, SchematicId mid_s, InstanceId, InstanceId, PinId) {
+        n.root.create_instance(InstanceData{.schematic = mid_s, .name = "c2", .reference_design = n.cells[1]});
+    }));
+}
+
+TEST(FlatConnectivityUpdate, ANetNamedLikeAPortWithoutANetIsRefused)
+{
+    Netlist n(4);
+    n.root.create_port(PortData{.schematic = n.top_s, .name = "q", .direction = SignalDirection::OUTPUT});
+    auto flat = FlatConnectivity::build(n.root, n.top).value();
+    const std::uint64_t since = n.root.change_log().end_sequence();
+    n.root.create_net(NetData{.schematic = n.top_s, .name = "q"});
+    EXPECT_FALSE(flat->update(n.root, n.root.change_log(), since));
+}

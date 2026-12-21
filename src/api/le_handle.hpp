@@ -171,7 +171,14 @@ struct LeHandle
         const uint64_t end = root.change_log().end_sequence();
         if (end != begin && mutation_dispatch.thread.load(std::memory_order_relaxed) == std::this_thread::get_id())
             mutation_dispatch.own_changes.emplace_back(begin, end);
+        if (end != begin)
+            patch_connectivity();
     }
+
+    // Brings each cached connectivity nobody else holds up to date with
+    // the change log, under mutex_ held exclusively, so the log can't
+    // move past it between reads.
+    void patch_connectivity();
 
     // Whether Renderer::render is currently doing real work on this
     // handle, for a caller (the GUI's "rendering..." indicator) that
@@ -1478,9 +1485,11 @@ struct LeHandle
             return placement_type_values_;
         }
 
-        // The connectivity snapshot of `top` with `options`' leaf Designs,
-        // built on first use and again once a class it reads has changed
-        // (the change log shows it, or no longer reaches back). Read under a
+        // The connectivity of `top` with `options`' leaf Designs, built on
+        // first use, then patched from the change log as each write ends
+        // and when read, and rebuilt when a patch can't follow a change.
+        // Copy-on-write: one still held when a change arrives is copied
+        // before the patch, so a held snapshot never changes. Read under a
         // shared lock, so the cache has a mutex of its own.
         std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> connectivity(le::DesignId top,
                                                                                               const le::ConnectivityOptions &options) const;
@@ -1734,10 +1743,15 @@ struct LeHandle
             le::DesignId top;
             // Sorted.
             std::vector<le::DesignId> leaf_designs;
-            // The change-log sequence it was built, or last found current, at.
+            // The change-log sequence it is current at.
             uint64_t sequence = 0;
-            std::shared_ptr<const le::FlatConnectivity> snapshot;
+            std::shared_ptr<le::FlatConnectivity> snapshot;
+            // A patch failed or the log moved past `sequence`: rebuild.
+            bool stale = false;
         };
+        // Patches `entry` up to the log's end, copying it first if held
+        // elsewhere when `copy` (else leaving it); false when it is stale.
+        bool patch_connectivity(ConnectivityEntry &entry, bool copy) const;
         mutable std::mutex connectivity_mutex_;
         // Most recently used first.
         mutable std::vector<ConnectivityEntry> connectivity_;

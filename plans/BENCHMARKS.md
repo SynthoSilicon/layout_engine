@@ -2124,3 +2124,43 @@ edited, about 0.7 s at a million cells, so a pass of one edit is 99.99%
 refresh. Peak RSS at a million cells is 1.9 GB (netlist, snapshot, undo
 history and the STA's arrays). Incremental connectivity and a change feed
 for the STA have to take the refresh down to the size of the edit.
+
+## 2026-12-21 — Incremental connectivity (#491)
+
+`FlatConnectivity::update` patches the cached connectivity from the change
+log as each write ends; `changes_since(version)` names what changed.
+`optimization_loop_benchmark` now has `sta:0` (full re-time, as before) and
+`sta:1` (an incremental fake STA that re-evaluates, in level order, only
+the leaves `changes_since` names and the cones whose arrival changes; its
+final worst slack equals a full re-time's in every case). The optimiser
+reads `WriteView::connectivity` and drops it before its write ends.
+`edits_ms` now includes the patch, which runs inside the write. Release,
+mean of 5 passes, ms. The `sta:0` STA times differ from the baseline
+because the full STA no longer counts down a cell's inputs from flop
+outputs it never counted up (which started some cells before their
+inputs were timed).
+
+| Cells | Edits | Pass (sta:0) | Pass (sta:1) | Edits + patch | Connectivity | STA (sta:0) | STA (sta:1) |
+|---|---|---|---|---|---|---|---|
+| 10k | 1 | 0.93 | 0.09 | 0.07 | 0.21 | 0.51 | 0.03 |
+| 10k | 1000 | 4.04 | 4.45 | 3.34 | 0.49 | 0.67 | 1.11 |
+| 100k | 1 | 11.0 | 0.81 | 0.39 | 0.20 | 10.3 | 0.42 |
+| 100k | 1000 | 22.3 | 21.4 | 9.59 | 1.17 | 13.6 | 11.8 |
+| 1M | 1 | 154 | 7.16 | 0.02 | 0.48 | 154 | 7.14 |
+| 1M | 10 | 172 | 26.1 | 14.8 | 0.90 | 166 | 11.3 |
+| 1M | 100 | 182 | 33.7 | 8.59 | 0.97 | 174 | 25.1 |
+| 1M | 1000 | 236 | 146 | 33.2 | 1.85 | 193 | 113 |
+
+- Connectivity per pass at a million cells: 493-533 ms rebuilt, 0.5-2 ms
+  patched.
+- The incremental STA's floor at a million cells (~7 ms) is its scan of
+  every flop for the worst slack; at 1000 edits a pass its cones reach
+  much of the logic, since the fake STA has no slack-based cut-off.
+- Edits: a pass's edit time varies with when the patch's arrays grow
+  (1M/10 edits: 5 ms in one run, 15 ms in the other).
+- Peak RSS at a million cells: 1.78 GB (1.93 GB before: a rebuild held the
+  old snapshot and the new).
+- A full build is slower: `flat_connectivity_benchmark` median 846 ms flat
+  at 1M (634 ms before), 311 ms hierarchical 1000x1000 (234 ms), from a
+  pin list per net (one allocation each) so a patch can move a pin in
+  O(1), and the per-Design leaf counts.
