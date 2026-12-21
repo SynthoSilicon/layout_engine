@@ -2098,3 +2098,28 @@ edited, about 0.7 s at a million cells, so a pass of one edit is 99.99%
 refresh. Peak RSS at a million cells is 1.9 GB (netlist, snapshot, undo
 history and the STA's arrays). Incremental connectivity and a change feed
 for the STA have to take the refresh down to the size of the edit.
+## 2026-12-21 — Inverse lists (#486)
+
+`inverse_benchmark` (Release, mean of 5): what `Pin.net`'s inverse,
+`Net.pins`, costs Root. Pins four to an Instance and three to a Net.
+Machine: AMD Ryzen 9 7950X, WSL2.
+
+| Benchmark | Without a net (not listed) | With a net (listed) |
+|---|---|---|
+| Create 100k Pins | 24.9 ms | 33.8 ms |
+| Create 1M Pins | 554 ms | 835 ms |
+| List memory per Pin | — | 30.7 bytes |
+
+| Move a Pin off a Net with N Pins and back | Time |
+|---|---|
+| N = 100 | 82 ns |
+| N = 10k | 101 ns |
+| N = 1M | 108 ns |
+| (one rename, for comparison) | 53 ns |
+
+Removal stays O(1) whatever the fanout: each Pin's position in its Net's
+list is kept in a side array and the last entry moves into the gap. A
+create costs about 0.28 us more per listed Pin, mostly the per-Net
+`unordered_map` entry and vector growth - the same structure child lists
+use. A dense array by Net index would be cheaper but has to cope with a
+retired Net's slot being reused.

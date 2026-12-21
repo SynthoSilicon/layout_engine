@@ -11,3 +11,6 @@ License, Version 2.0.
 The fonts are DejaVu Sans Mono (Bitstream Vera Fonts license) and
 Quicksand (SIL Open Font License 1.1). Their license files are kept with
 them: in assets/fonts/ in the source, and fonts/ in a release bundle.
+
+A release bundle carries the license of every other third-party component
+it contains in licenses/.

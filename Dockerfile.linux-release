@@ -47,8 +47,18 @@ RUN dnf install -y dnf-plugins-core \
     libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel \
     libXext-devel \
     git curl tar gzip unzip which python3 python3.12 python3.12-pip pkgconfig \
-    autoconf automake libtool gettext-devel texinfo m4 \
+    autoconf automake libtool gettext-devel texinfo m4 cpio bzip2 \
  && dnf clean all
+# No libxcb package ships its license, which the bundle's license lookup
+# (cmake/bundle_runtime.cmake) needs for the libxcb it carries: it is taken
+# from the source rpm of the installed version, into the directory a
+# package's %license files go to, where the lookup also looks.
+RUN dir="$(mktemp -d)" && cd "$dir" \
+ && dnf download -q --source "$(rpm -q --queryformat '%{NAME}-%{VERSION}-%{RELEASE}' libxcb)" \
+ && rpm2cpio libxcb-*.src.rpm | cpio -idm --quiet 'libxcb-*.tar.*' \
+ && tar -xf libxcb-*.tar.* --wildcards '*/COPYING' \
+ && install -D -m644 libxcb-*/COPYING /usr/share/licenses/libxcb/COPYING \
+ && cd / && rm -rf "$dir" && dnf clean all
 ENV PATH="/opt/rh/gcc-toolset-13/root/usr/bin:${PATH}"
 ENV CC="/opt/rh/gcc-toolset-13/root/usr/bin/gcc"
 ENV CXX="/opt/rh/gcc-toolset-13/root/usr/bin/g++"
@@ -123,7 +133,10 @@ WORKDIR /tbb
 RUN git clone --branch v2023.1.0 --depth 1 https://github.com/uxlfoundation/oneTBB.git . \
  && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTBB_TEST=OFF -DCMAKE_INSTALL_PREFIX=/opt/tbb -DTBB_ENABLE_IPO=OFF \
  && cmake --build build -j"$(nproc)" \
- && cmake --install build
+ && cmake --install build \
+ && install -m644 LICENSE.txt /opt/tbb/share/doc/TBB/
+# Its install leaves out LICENSE.txt, which the bundle's
+# licenses/onetbb comes from (cmake/bundle_licenses.cmake).
 # CMAKE_PREFIX_PATH (not a guessed TBB_DIR) - find_package's own config-mode
 # search checks both <prefix>/lib/cmake/<name>* and
 # <prefix>/lib64/cmake/<name>* under every CMAKE_PREFIX_PATH entry, so this
@@ -174,7 +187,7 @@ ARG BUILD_JOBS=2
 RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=$(command -v python3.12) \
  && cmake --build build -j ${BUILD_JOBS} \
  && ctest --test-dir build --output-on-failure \
- && cmake -S . -B build_release -DCMAKE_BUILD_TYPE=Release -DLE_BUILD_LE_BINARY=ON -DPython3_EXECUTABLE=$(command -v python3.12) \
+ && cmake -S . -B build_release -DCMAKE_BUILD_TYPE=Release -DLE_BUILD_LE_BINARY=ON -DLE_BUNDLE_LICENSES_REQUIRED=ON -DPython3_EXECUTABLE=$(command -v python3.12) \
  && cmake --build build_release --target api pipelines io le_shell le_tcl le_binary -j ${BUILD_JOBS}
 
 # ---- bundle: the release asset's actual content - CMakeLists.txt's

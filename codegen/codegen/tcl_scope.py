@@ -115,7 +115,7 @@ def _find_down_paths(
     if from_klass.name == target_name:
         return [[]]
 
-    child_fields = from_klass.tcl_child_list_fields() if list_only else from_klass.tcl_child_fields()
+    child_fields = from_klass.owned_child_list_fields() if list_only else from_klass.tcl_child_fields()
     paths = []
     for child_field in child_fields:
         for sub_path in _find_down_paths(child_field._type_klass, target_name, list_only, visited):
