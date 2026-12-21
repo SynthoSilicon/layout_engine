@@ -89,7 +89,7 @@ def renderables(schema: Schema) -> tuple[list, List[str]]:
         if klass.render is None:
             continue
         layout_parent = next((f for f in klass.get_parent_fields() if f.type == "Layout"), None)
-        shapes_list = next((f for f in klass.fields if f.is_child and f.is_list and f.type == "Shape"), None)
+        shapes_list = next((f for f in klass.fields if f.is_child and f.is_list and f.type == "Shape" and not f.is_inverse()), None)
         owner_option = None
         if shape is not None and shapes_list is not None:
             owner_option = next((f for f in shape.get_owner_fields() if f.type == klass.name and f.parent == shapes_list.name), None)

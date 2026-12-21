@@ -2421,6 +2421,7 @@ schema = Schema(
                     description="The referenced design, once resolved - never set for a placeholder instance (see rtl_text)",
                     type="Design",
                     is_optional=True,
+                    inverse="instances",
                 ),
                 Field(
                     name="location",
@@ -2553,6 +2554,7 @@ schema = Schema(
                     description="The net this port corresponds to, if any (Verilog gives every port an implicit net of the same name) - the matching per-bit Net for a multi-bit port",
                     type="Net",
                     is_optional=True,
+                    inverse="ports",
                 ),
             ],
         ),
@@ -2664,6 +2666,7 @@ schema = Schema(
                     description="The net this pin connects to, if any - a connection to one bit of a multi-bit net (e.g. .A(bus[2])) is that bit's Net (see Net.bus/.bit_index)",
                     type="Net",
                     is_optional=True,
+                    inverse="pins",
                 ),
                 Field(
                     name="raw_expression",
@@ -2892,7 +2895,7 @@ schema = Schema(
                 Field(name="layout", description="Parent layout", type="Layout", parent="placements"),
                 Field(name="name", description="The name of the instance - unique within its layout", type="str", example="U1", index=True, unique_per_parent=True),
                 Field(name="reference_design", description="The reference Design, resolved from the referenced macro/design name at creation time - readers error rather than create a Placement with an unresolved reference", type="Design"),
-                Field(name="instance", description="The logical Instance this placement corresponds to, resolved by `link` against the sibling Schematic - never set for a physical_only Placement", type="Instance", is_optional=True),
+                Field(name="instance", description="The logical Instance this placement corresponds to, resolved by `link` against the sibling Schematic - never set for a physical_only Placement", type="Instance", is_optional=True, inverse="placements"),
                 Field(name="physical_only", description="Set by `link` when no Instance in the sibling Schematic matches this Placement's name (e.g. a filler/decap cell with no logical counterpart) - not a DEF-native concept, always False until `link` runs", type="bool", example=True),
                 Field(name="placement_status", example="PLACED", description="Placement status (DEF COMPONENTS FIXED/COVER/PLACED/UNPLACED/SOFTFIXED)", type="PlacementStatus"),
                 Field(name="location", example={"x": 1000, "y": 2000}, description="The location of the lower-left corner of this instance, in database units", type="Point", is_optional=True),

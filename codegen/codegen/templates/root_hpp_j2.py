@@ -295,8 +295,9 @@ MACROS = """
 
         /// @brief rebuild_indexes() for {{klass.name}} alone, into an index
         /// that has no {{klass.name}} entries yet. Each class fills only its
-        /// own index maps (its by-field lookups, and the child lists its
-        /// parent fields name), so different classes' calls may run
+        /// own index maps (its by-field lookups, the child lists its parent
+        /// fields name, and the inverse lists its references name), so
+        /// different classes' calls may run
         /// concurrently - the native file loader does. Appends to
         /// `problems`; doesn't touch the change log.
         {%- endif %}
@@ -390,13 +391,16 @@ MACROS = """
             index_.{{snake}}_by_{{field.name}}.erase(d.{{field.name}});
             {%- endif %}
         {%- endfor %}
+        {%- for field in klass.get_ordered_fields() if field.inverse %}
+            inverse_remove_{{snake}}_{{field.name}}_(id, d.{{field.name}});
+        {%- endfor %}
         {%- for field in klass.get_ordered_fields() %}
             {%- if field.is_child and field.is_list %}
             // A deleted parent's own list keys go once its children have.
             if (auto own = index_.{{snake}}_{{field.name}}.find(id); own != index_.{{snake}}_{{field.name}}.end() && own->second.empty())
                 index_.{{snake}}_{{field.name}}.erase(own);
                 {%- set child = field._child_klass %}
-                {%- if child and child.get_unique_per_parent_fields() and child.get_parent_fields() | length == 1 and child.get_parent_field().type == klass.name %}
+                {%- if child and not field.is_inverse() and child.get_unique_per_parent_fields() and child.get_parent_fields() | length == 1 and child.get_parent_field().type == klass.name %}
             if (auto bucket = index_.{{child.to_snake_case()}}_by_{{child.get_unique_per_parent_fields()[0].name}}.find(id); bucket != index_.{{child.to_snake_case()}}_by_{{child.get_unique_per_parent_fields()[0].name}}.end() && bucket->second.empty())
                 index_.{{child.to_snake_case()}}_by_{{child.get_unique_per_parent_fields()[0].name}}.erase(bucket);
                 {%- endif %}
@@ -448,7 +452,51 @@ MACROS = """
             index_.{{snake}}_by_{{field.name}}[d.{{field.name}}] = id;
             {%- endif %}
         {%- endfor %}
+        {%- for field in klass.get_ordered_fields() if field.inverse %}
+            inverse_insert_{{snake}}_{{field.name}}_(id, d.{{field.name}});
+        {%- endfor %}
         {%- endcall %}
+        {%- for field in klass.get_ordered_fields() if field.inverse %}
+        {%- set list = "index_." ~ field._type_klass.to_snake_case() ~ "_" ~ field.inverse %}
+        {%- set slots = "index_." ~ snake ~ "_" ~ field.name ~ "_slot" %}
+        {%- if not d %}
+        // Adds `id` to `target`'s {{field.inverse}} list (unordered).
+        {%- endif %}
+        {%- call define(d, "void", "inverse_insert_" ~ snake ~ "_" ~ field.name ~ "_", klass.name ~ "Id id, " ~ field.type ~ "Id target") %}
+            if (!target.valid())
+                return;
+            auto& list = {{list}}[target];
+            if ({{slots}}.size() <= id.index)
+                {{slots}}.resize(static_cast<size_t>(id.index) + 1, UINT32_MAX);
+            {{slots}}[id.index] = static_cast<uint32_t>(list.size());
+            list.push_back(id);
+        {%- endcall %}
+        {%- if not d %}
+        // Takes `id` out of `target`'s {{field.inverse}} list by moving the
+        // last entry into its place.
+        {%- endif %}
+        {%- call define(d, "void", "inverse_remove_" ~ snake ~ "_" ~ field.name ~ "_", klass.name ~ "Id id, " ~ field.type ~ "Id target") %}
+            if (!target.valid())
+                return;
+            const auto it = {{list}}.find(target);
+            if (it == {{list}}.end())
+                return;
+            auto& list = it->second;
+            uint32_t at = id.index < {{slots}}.size() ? {{slots}}[id.index] : UINT32_MAX;
+            if (at >= list.size() || list[at] != id)
+            {
+                const auto found = std::find(list.begin(), list.end(), id);
+                if (found == list.end())
+                    return;
+                at = static_cast<uint32_t>(found - list.begin());
+            }
+            list[at] = list.back();
+            {{slots}}[list[at].index] = at;
+            list.pop_back();
+            if (list.empty())
+                {{list}}.erase(it);
+        {%- endcall %}
+        {%- endfor %}
 {%- endmacro %}
 
 {%- macro common_ops(schema, d) %}
