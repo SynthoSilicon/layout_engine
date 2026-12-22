@@ -115,6 +115,50 @@ namespace le
         TECHNOLOGY_ONLY,
     };
 
+    /// @brief How to read a SPEF file.
+    struct SpefReadOptions
+    {
+        /// @brief The RcCorner to read into, made if there's none of that name.
+        std::string corner = "default";
+        /// @brief Factors for what is read: resistances, ground (and a
+        /// pi model's) capacitances, coupling capacitances.
+        double scale_res = 1.0;
+        double scale_cap = 1.0;
+        double scale_coupling = 1.0;
+        /// @brief The Instance path (`u1/u2`, from the current Schematic)
+        /// whose Design the file describes; empty: the current Schematic's.
+        std::string instance;
+    };
+
+    /// @brief What a SPEF read did.
+    struct SpefReport
+    {
+        RcCornerId corner;
+        /// @brief Nets whose NetParasitics were made, and updated.
+        size_t created = 0;
+        size_t updated = 0;
+        /// @brief Nets not in the design, skipped.
+        size_t unknown_nets = 0;
+        /// @brief Sections for a net an earlier section already gave
+        /// (another name for it, say), skipped.
+        size_t repeated_nets = 0;
+        /// @brief `*CONN` entries that aren't a leaf pin or port on their
+        /// net; they are nodes without one.
+        size_t unknown_pins = 0;
+        /// @brief Coupling capacitances to nets or nodes not in the file,
+        /// made ground capacitances.
+        size_t grounded_couplings = 0;
+        /// @brief Nets that had RC only from an earlier read of the same
+        /// scope and aren't in this file: they have none now.
+        size_t cleared = 0;
+        /// @brief Nets of the file that end at a block pin where the RC on
+        /// the pin's other side, another file's, isn't read yet.
+        size_t open_nets = 0;
+        /// @brief `*INDUC` entries, and physical-net and `*DEFINE` sections.
+        size_t ignored_inductors = 0;
+        size_t ignored_sections = 0;
+    };
+
     /// @brief What reading a DEF's placements into an existing Layout did.
     struct DefPlacementsReport
     {

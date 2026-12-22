@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (54 commands)
-- [Schematic](#schematic) (40 commands)
+- [Schematic](#schematic) (42 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2469,7 +2469,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2517,7 +2517,7 @@ Creates a NetBus and returns its token. NetBus: A multi-bit bus grouping of a Sc
 
 ### create_net_parasitics
 
-`create_net_parasitics -rc_corner <token> -net <token> [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] -source <str> -node_count <int> [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+`create_net_parasitics -rc_corner <token> -net <token> [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-part_instances <token...>] -source <str> -node_count <int> [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-part_sources <str...>] [-part_node_start <uint...>] [-part_res_start <uint...>] [-part_cap_start <uint...>] [-part_cc_start <uint...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
 
 Creates a NetParasitics and returns its token. NetParasitics: The RC network of one net placement at one RC corner, as an extractor, a SPEF file or an estimate gives it: nodes, resistors between them, ground capacitances and coupling capacitances to other nets' nodes. Parasitics are not saved by write_db
 
@@ -2528,6 +2528,7 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement |
 | `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance |
+| `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file |
 | `-source` | `str` | yes | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | yes | How many nodes the network has, numbered from 0 |
 | `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
@@ -2543,6 +2544,11 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
 | `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
+| `-part_node_start` | `uint...` | no | The first node of each block's part |
+| `-part_res_start` | `uint...` | no | The first resistor of each block's part |
+| `-part_cap_start` | `uint...` | no | The first ground capacitance of each block's part |
+| `-part_cc_start` | `uint...` | no | The first coupling capacitance of each block's part |
 | `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units) |
 | `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units) |
 | `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units) |
@@ -2827,6 +2833,21 @@ Returns the Schematic objects matching the given names and filters, as tokens. S
 
 Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. Returns the number of instances newly resolved.
 
+### read_spef
+
+`read_spef [-rc_corner <corner>] [-scale_res <factor>] [-scale_cap <factor>] [-scale_coupling <factor>] [-path <instance>] <filename> [-help]`
+
+Reads the RC networks of a SPEF file into net parasitics at an RC corner, made if it doesn't exist, and returns the corner's token. Nets, pins and ports are found by name from the current schematic; a net that crosses hierarchy may be named by any of its segments. Reading is not incremental: the parasitics at the corner of everything the file describes are cleared first, including nets it doesn't have. With -path the file describes a block from its pins inward, and it joins the file of the level above at those pins, whichever is read first; without -path it describes the design but for blocks with files of their own, which keep theirs. A file extracted flat can't be combined with files of its blocks, which is an error. A value given as min:typ:max is read as its typical value. Nets and pins the design doesn't have, and coupling capacitances to nets not in the file (which become ground capacitances), are reported as warnings with a count; inductors, physical nets and *DEFINE are ignored. After an error nothing is read and the corner is as it was. It is one undo step. Parasitics are not saved by write_db.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-rc_corner` | `str` | no | RC corner to read into, a name or a token - created if it doesn't exist; default if omitted |
+| `-scale_res` | `double` | no | Factor to multiply resistances by |
+| `-scale_cap` | `double` | no | Factor to multiply ground capacitances by |
+| `-scale_coupling` | `double` | no | Factor to multiply coupling capacitances by |
+| `-path` | `str` | no | Instance the file describes, a path or a token - its names are below that instance; the current schematic if omitted |
+| `<filename>` | `file` | yes | SPEF file to read |
+
 ### read_verilog
 
 `read_verilog -netlist|-rtl -library <name> <path> [<path> ...] [-help]`
@@ -2886,7 +2907,7 @@ Changes the given fields of a NetBus; omitted flags leave a field unchanged.
 
 ### update_net_parasitics
 
-`update_net_parasitics <id> [-rc_corner <token>] [-net <token>] [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-source <str>] [-node_count <int>] [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+`update_net_parasitics <id> [-rc_corner <token>] [-net <token>] [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-part_instances <token...>] [-source <str>] [-node_count <int>] [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-part_sources <str...>] [-part_node_start <uint...>] [-part_res_start <uint...>] [-part_cap_start <uint...>] [-part_cc_start <uint...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
 
 Changes the given fields of a NetParasitics; omitted flags leave a field unchanged.
 
@@ -2897,6 +2918,7 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement; an empty value clears it |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement; an empty value clears it |
 | `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; an empty value clears it |
+| `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file; an empty value clears it |
 | `-source` | `str` | no | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | no | How many nodes the network has, numbered from 0 |
 | `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
@@ -2912,6 +2934,11 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
 | `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
+| `-part_node_start` | `uint...` | no | The first node of each block's part |
+| `-part_res_start` | `uint...` | no | The first resistor of each block's part |
+| `-part_cap_start` | `uint...` | no | The first ground capacitance of each block's part |
+| `-part_cc_start` | `uint...` | no | The first coupling capacitance of each block's part |
 | `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units); an empty value clears it |
 | `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units); an empty value clears it |
 | `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units); an empty value clears it |
@@ -2982,6 +3009,17 @@ Changes the given fields of a Schematic; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-design` | `token` | no | Move it to this Design (token) |
+
+### write_spef
+
+`write_spef [-rc_corner <corner>] <filename> [-help]`
+
+Writes the net parasitics at an RC corner as a SPEF file, naming nets and pins from the current schematic, in ns, fF and ohms. A net with only a reduced pi model is written as an *R_NET, any other as a *D_NET. Two pins on one node are written as two nodes joined by a 0 ohm resistor. Parasitics of nets not in the current design are skipped with a warning.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-rc_corner` | `str` | no | RC corner to write, a name or a token - may be omitted when there is only one |
+| `<filename>` | `file` | yes | Output SPEF file path |
 
 ### write_verilog_stubs
 

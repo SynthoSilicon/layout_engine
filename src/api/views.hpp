@@ -646,6 +646,13 @@ namespace le
                                                    LefLayerWriteMode layers = LefLayerWriteMode::NONE);
         /// @brief Writes a DEF file for `layout`, or the current Layout if invalid.
         std::expected<void, std::string> write_def(const std::string &path, LayoutId layout = {});
+        /// @brief Reads a SPEF file into the NetParasitics of an RcCorner,
+        /// naming nets from the current Schematic: one undo step, or part
+        /// of the open one. Nothing changes on an error.
+        std::expected<SpefReport, std::string> read_spef(const std::string &path, const SpefReadOptions &options = {});
+        /// @brief Writes a corner's NetParasitics as SPEF; an invalid
+        /// `corner` means the only one.
+        std::expected<void, std::string> write_spef(const std::string &path, RcCornerId corner = {});
         /// @brief Saves the whole database, and with `with_session` the
         /// session, to a native database (.led) file.
         std::expected<void, std::string> write_db(const std::string &path, bool with_session = false);

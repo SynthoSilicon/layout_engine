@@ -496,6 +496,15 @@ namespace le::edit
     /// @brief Saves the whole database (and, with `with_session`, the
     /// session) to a native database file.
     std::expected<void, std::string> write_db(LeHandle &handle, const std::string &path, bool with_session);
+    /// @brief Reads a SPEF file into the NetParasitics of an RcCorner
+    /// (docs/PARASITICS.md), naming nets from the current Schematic: one
+    /// undo step, or part of the open one. Clears the RC of what the file
+    /// describes (the design, or options.instance) first; other blocks'
+    /// files' parts of a net stay. An error changes nothing.
+    std::expected<SpefReport, std::string> read_spef(LeHandle &handle, const std::string &path, const SpefReadOptions &options);
+    /// @brief Writes `corner`'s NetParasitics (the only corner's if
+    /// invalid) as SPEF, naming nets from the current Schematic.
+    std::expected<void, std::string> write_spef(const LeHandle &handle, const std::string &path, RcCornerId corner);
     // --- Report tables ---
     // Tables of check results. They live in the session only: write_db
     // doesn't save them.
