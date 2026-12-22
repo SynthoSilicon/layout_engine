@@ -52,7 +52,7 @@ le shell                               # builds if needed, then runs le_shell
 
 | Command | What it does |
 |---|---|
-| `le init [dir] [--name N] [--layout-engine-path P \| --layout-engine-rev R [--layout-engine-github OWNER/REPO]]` | Creates `le_project.toml`, asking for this `le`'s Layout Engine minor series (e.g. `">=0.3, <0.4"`), a local checkout with `--layout-engine-path`, or an unreleased commit or branch with `--layout-engine-rev` (see Signatures), in `SynthoSilicon/layout_engine` or the fork `--layout-engine-github` names. |
+| `le init [dir] [--name N] [--layout-engine-path P \| --layout-engine-rev R [--layout-engine-github OWNER/REPO]] [--license L [--copyright NAME]]` | Creates `le_project.toml`, asking for this `le`'s Layout Engine minor series (e.g. `">=0.3, <0.4"`), a local checkout with `--layout-engine-path`, or an unreleased commit or branch with `--layout-engine-rev` (see Signatures), in `SynthoSilicon/layout_engine` or the fork `--layout-engine-github` names. `--license` writes a `LICENSE` (below). |
 | `le add <name> --github OWNER/REPO (--tag T \| --rev R \| --version RANGE) --publisher P` | Adds a GitHub extension to `le_project.toml`. A range picks the highest matching signed `vX.Y.Z` tag. `--allow-unsigned` accepts it unsigned (development only). |
 | `le add <name> --path DIR` | Adds a local extension (never signed or locked), checking its manifest. |
 | `le remove <name>` | Removes one, refusing if another extension depends on it. |
@@ -61,7 +61,7 @@ le shell                               # builds if needed, then runs le_shell
 | `le update [name...]` | Resolves the named entries again (all if none), ignoring the lock, then installs. |
 | `le list` | What's installed: versions, sources, commits, signers, release or source build. |
 | `le shell [args...]` | Runs Layout Engine's `le_shell` with the project's extensions, reinstalling first if anything changed (including files in a `--path` extension). |
-| `le bundle <dir>` | Copies the installed project (Layout Engine, its extensions, the startup script) into a new or empty directory: self-contained and relocatable, to deploy. |
+| `le bundle <dir>` | Copies the installed project (Layout Engine, its extensions with their `LICENSE` and `NOTICE` files, the startup script) into a new or empty directory: self-contained and relocatable, to deploy. |
 | `le toolchain [--off]` | Builds the project with le's own toolchain from now on (`[build] toolchain = true`), then installs: GCC 14, cmake, every library a source build needs and Python with codegen's packages, from conda-forge without root (Layout Engine's `toolchain/pixi.toml`/`pixi.lock`), made once by a pinned, checksum-verified pixi and shared by every project on the same lock. The machine needs only git, tar, ssh-keygen, CA certificates and x86_64 Linux. `--off` goes back to the machine's own compilers. |
 | `le doctor [--source]` | Checks this machine has what the project needs, one line per item: `ok`, `missing` (with the package to install for apt or dnf) or `optional`. A release-bundle project needs git, tar and ssh-keygen; a source build also a C++23 compiler (GCC 13+ or Clang 17+), cmake 3.25+, make, bison, SWIG 4+, Python 3.11-3.13 and the Boost, zlib, oneTBB, Tcl, X11 and OpenGL headers (ccache is optional). Outside a project, or with `--source`, it checks for a source build. Exits 1 if anything required is missing. `le install` runs the same checks before a project's first source build. |
 | `le check <file.led>` | Whether a `.led` file loads in this project: for Layout Engine and each extension the file holds objects of, `matches`, `will migrate`, `missing` (with the `le add` line) or `too new`. Exits 1 if it can't load. |
@@ -71,10 +71,19 @@ Writing extensions:
 
 | Command | What it does |
 |---|---|
-| `le new-extension <name> [--template empty\|full\|command\|tcl] [--prefix P] [--description D] [--directory DIR]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `command` is Tcl commands in C++ with no database classes (so it builds on the prebuilt SDK), `tcl` is Tcl procs only. Each also gets `AGENTS.md` and `CLAUDE.md` (below). Needs no project. |
+| `le new-extension <name> [--template empty\|full\|command\|tcl] [--prefix P] [--description D] [--directory DIR] [--license L [--copyright NAME]]` | Creates an extension from a template, renamed throughout, at schema 0.1.0 with no history: `empty` (the default) is a compiled extension that does nothing yet, `full` has one of everything an extension can have with comments explaining each, `command` is Tcl commands in C++ with no database classes (so it builds on the prebuilt SDK), `tcl` is Tcl procs only. Each also gets `AGENTS.md` and `CLAUDE.md` (below), and with `--license` a `LICENSE`. Needs no project. |
 | `le agents [DIR]` | Writes an extension's `AGENTS.md` and `CLAUDE.md` (default: the current directory), or brings `AGENTS.md`'s SDK guide up to this `le`'s Layout Engine version. Refuses an `AGENTS.md` without one intact guide section. |
 | `le test [name...]` | Builds and runs the named extensions' tests (all if none) in the project build; on a release bundle, runs their `tcl_tests` through its `le_shell`. |
 | `le makemigration <name> --name <slug> [--non-interactive]` | Drafts a path extension's next schema migration with codegen, against the project's Layout Engine source. Bump `VERSION` in `schema_ext.py` first; it doesn't rebuild, since the new version doesn't build until its migration exists. |
+
+`--license` takes `apache-2.0` (which also writes a `NOTICE` with the
+copyright line), `mit`, `bsd-3-clause` or `proprietary` (all rights
+reserved); `--copyright` names the holder, by default git's `user.name`.
+`le` never picks a license: without the option it writes none, and
+`new-extension` says so. A `LICENSE` or `NOTICE` already in the project's
+directory is never replaced. The template code a new extension starts from may
+be used under any license, without attribution
+(`examples/templates/README.md`).
 
 `install` and `update` first print the Layout Engine they resolved: its
 version, schema version and source (e.g. `le: layout_engine 0.3.0 (schema

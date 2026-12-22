@@ -62,7 +62,8 @@ class WheelTest(unittest.TestCase):
             return result
 
         self.assertEqual(run("--version").stdout, "le 9.8.7\n")
-        run("new-extension", "my_ext", "--template", "tcl")
+        run("new-extension", "my_ext", "--template", "tcl", "--license", "mit", "--copyright", "Acme")
+        self.assertIn(" Acme\n", (work / "my_ext" / "LICENSE").read_text())
         manifest = tomllib.loads((work / "my_ext" / "le_extension.toml").read_text())
         self.assertEqual(manifest["extension"]["name"], "my_ext")
         self.assertIn("Layout Engine 9.8.7", (work / "my_ext" / "AGENTS.md").read_text())
