@@ -167,7 +167,7 @@ Schema evolution is handled by a single mechanism: an **ordered chain of declara
 | Migration file | `src/database/migrations/NNNN_<slug>.py` (codegen's default `--migrations` directory; created by the first migration) | drafted by `codegen --target makemigration`, finished and reviewed by the author | Ordered ops transforming *N-1* → *N*. |
 | Golden files | `src/io/tests/golden/<version>/<sample>.c<container>.led` plus a `manifest.json` of per-class object counts | the disabled test `GoldenFiles.DISABLED_WriteForCurrentSchemaVersion` (`src/io/tests/golden_files_test.cpp`), run once per new version | Real data at version *N*, loaded by CI forever after. |
 
-**Before the first release** there are no user files to protect, so a schema change may **re-baseline** instead of migrating. The commit bumps the version, deletes the previous snapshot and its golden directory, and commits the new version's snapshot and golden files. The new version is then the baseline, with no migration before it. From the first release on, every schema change carries a migration, and no released version's snapshot or golden files are ever removed.
+**Never re-baseline.** Layout Engine has been released, so users have `.led` files to protect: every schema change carries a migration, and no earlier version's snapshot, migration or golden files are ever removed or regenerated. (Before the first release a change could instead drop the previous snapshot and golden files and start a new baseline.)
 
 A schema change is one commit containing:
 - the `schema.py` edit
