@@ -286,17 +286,17 @@ namespace
             {
             case 0:
             case 1:
-            case 2:
                 object.id = any(root.get_net_ids());
                 if (const NetData *net = root.get_net(std::get<NetId>(object.id)))
                     in = net->schematic;
                 break;
+            case 2:
             case 3:
-            case 4:
                 object.id = any(root.get_instance_ids());
                 if (const InstanceData *instance = root.get_instance(std::get<InstanceId>(object.id)))
                     in = instance->schematic;
                 break;
+            case 4:
             case 5:
                 object.id = any(root.get_pin_ids());
                 if (const PinData *pin = root.get_pin(std::get<PinId>(object.id)))
@@ -305,6 +305,8 @@ namespace
                 break;
             case 6:
                 object.id = any(root.get_port_ids());
+                if (const PortData *port = root.get_port(std::get<PortId>(object.id)))
+                    in = port->schematic;
                 break;
             default:
                 object.id = any(root.get_net_parasitics_ids());
@@ -323,7 +325,7 @@ namespace
         }
 
         // The Instances of the same Design beside the last one `occurrence`
-        // walks, itself included; none for an empty or stale one.
+        // walks; none for an empty or stale one.
         std::vector<InstanceId> placements_beside(const Occurrence &occurrence) const
         {
             const ReadView view = session_->read();
@@ -332,7 +334,7 @@ namespace
             std::vector<InstanceId> placements;
             if (last)
                 for (const InstanceId id : root.get_schematic_instances(last->schematic))
-                    if (root.get_instance(id)->reference_design == last->reference_design)
+                    if (id != occurrence.path.back() && root.get_instance(id)->reference_design == last->reference_design)
                         placements.push_back(id);
             return placements;
         }
