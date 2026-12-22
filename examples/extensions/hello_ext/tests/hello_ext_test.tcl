@@ -22,6 +22,25 @@ expect "after adding a library" [hello_library_count] 1
 expect "libraries counted" [hello_libraries_added] 1
 expect "library name" [get_libraries -filter {.name == hello_world}] library:hello_world
 
+# A computed property that reads hello_ext's own state, set by the command.
+expect "a property from state" [get_properties library:hello_world .hello_added_order] 1
+expect "in every property" [dict get [get_properties library:hello_world] hello_added_order] 1
+expect "a filter on it" [get_libraries -filter {.hello_added_order == 1}] library:hello_world
+expect "a filter past it" [get_libraries -filter {.hello_added_order > 1}] {}
+# report_properties prints: catch what it puts.
+rename ::puts ::_hello_real_puts
+set printed {}
+proc ::puts {args} { append ::printed [lindex $args end] "\n" }
+try {
+    report_properties library:hello_world
+} finally {
+    rename ::puts {}
+    rename ::_hello_real_puts ::puts
+}
+if {![regexp {hello_added_order:\s+1\n} $printed]} {
+    error "report_properties doesn't show hello_added_order: $printed"
+}
+
 # Adding the library was one undo step.
 undo
 expect "after undo" [hello_library_count] 0

@@ -465,9 +465,10 @@ namespace le
         return {};
     }
 
-    std::optional<PropertyValue> computed_value(const ReadView &view, const ComputedProperty &property, const ObjectId &id)
+    std::optional<PropertyValue> computed_value(const LeHandle &handle, const ComputedProperty &property, const ObjectId &id)
     {
-        const ComputedValue value = property.get(view, id);
+        ext::ExtensionContext ctx(const_cast<LeHandle *>(&handle), property.extension);
+        const ComputedValue value = property.get(ctx, api_detail::borrow_read_view(handle), id);
         if (const auto *i = std::get_if<int64_t>(&value))
             return PropertyValue::make_int(property.name, *i, property.unit);
         if (const auto *d = std::get_if<double>(&value))
@@ -1118,9 +1119,8 @@ namespace le::edit
         const std::vector<ComputedProperty> &computed = computed_properties(id.index());
         if (computed.empty() || properties.empty())
             return properties;
-        const ReadView view = api_detail::borrow_read_view(handle);
         for (const ComputedProperty &property : computed)
-            if (std::optional<PropertyValue> value = computed_value(view, property, id))
+            if (std::optional<PropertyValue> value = computed_value(handle, property, id))
                 properties.push_back(display_path_value(handle.root, std::move(*value)));
         return properties;
     }
@@ -1142,7 +1142,7 @@ namespace le::edit
             if (path.size() == 1)
                 if (const ComputedProperty *computed = find_computed(id.index(), path.front()))
                 {
-                    std::optional<PropertyValue> value = computed_value(api_detail::borrow_read_view(handle), *computed, id);
+                    std::optional<PropertyValue> value = computed_value(handle, *computed, id);
                     if (!value)
                         return std::nullopt;
                     return display_path_value(handle.root, std::move(*value));

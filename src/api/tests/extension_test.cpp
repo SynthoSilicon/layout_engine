@@ -1263,6 +1263,90 @@ TEST(ComputedProperties, AreReadFilteredAndOmittedWithoutAValue)
     EXPECT_FALSE(after_a_hop.has_value()) << "a computed property is read from the object itself, not after a hop";
 }
 
+namespace
+{
+    // The libraries computed_state_test's mutation listener saw created, in
+    // order; `computed_state_test_order` on Library is the place in it.
+    struct CreationOrder
+    {
+        std::vector<le::LibraryId> libraries;
+    };
+
+    void record_creation_order(le::ext::ExtensionContext &ctx, const le::ext::MutationEvent &event)
+    {
+        ctx.with_data<CreationOrder>(
+            [&](CreationOrder &order)
+            {
+                for (const le::ChangeLogEntry &entry : event.changes)
+                    if (entry.klass == le::ChangeKlass::Library && entry.op == le::ChangeOp::CREATE)
+                        order.libraries.push_back({entry.index, entry.generation});
+            });
+    }
+
+    bool register_computed_state_test()
+    {
+        static const bool registered = []
+        {
+            le::ext::Registry &registry = le::ext::registry();
+            registry.add(le::ext::ExtensionInfo{.name = "computed_state_test", .version = "1", .prefix = "ComputedStateTest"});
+            registry.add_mutation_listener(&record_creation_order);
+            return registry.add_property<le::LibraryId>(
+                {.name = "computed_state_test_order", .description = "Its place among the libraries created"},
+                [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::LibraryId id) -> le::ext::ComputedValue
+                {
+                    return ctx.with_data<CreationOrder>(
+                        [&](const CreationOrder &order) -> le::ext::ComputedValue
+                        {
+                            const auto found = std::ranges::find(order.libraries, id);
+                            if (found == order.libraries.end())
+                                return std::monostate{};
+                            return static_cast<int64_t>(found - order.libraries.begin()) + 1;
+                        });
+                });
+        }();
+        return registered;
+    }
+}
+
+TEST(ComputedProperties, ReadTheirExtensionsStateOnTheSessionBeingRead)
+{
+    ASSERT_TRUE(register_computed_state_test());
+    // The property belongs to the extension that added it, whichever was
+    // registered last.
+    ASSERT_TRUE(register_computed_test());
+    const auto add_library = [](le::Session &session, const char *name)
+    { return session.write().create_library({.name = name}).value(); };
+    const auto order = [](const le::ReadView &view, le::LibraryId id) -> std::optional<int64_t>
+    {
+        const auto value = view.property(id, ".computed_state_test_order");
+        if (!value || !*value)
+            return std::nullopt;
+        return (*value)->int_value;
+    };
+    le::Session session;
+    const le::LibraryId first = add_library(session, "first");
+    const le::LibraryId second = add_library(session, "second");
+    le::Session elsewhere;
+    const le::LibraryId other = add_library(elsewhere, "other");
+    {
+        const le::ReadView view = session.read();
+        EXPECT_EQ(order(view, first), 1);
+        EXPECT_EQ(order(view, second), 2);
+        const std::vector<le::PropertyValue> properties = view.properties(second);
+        const auto row = std::ranges::find(properties, "computed_state_test_order", &le::PropertyValue::name);
+        ASSERT_NE(row, properties.end());
+        EXPECT_EQ(row->int_value, 2);
+        const auto found = view.get_libraries({.filter = ".computed_state_test_order > 1"});
+        ASSERT_TRUE(found.has_value()) << found.error();
+        EXPECT_EQ(*found, std::vector<le::LibraryId>{second});
+    }
+    EXPECT_EQ(order(elsewhere.read(), other), 1) << "another session has its own state";
+
+    // Computed on every read: clearing the state leaves no value.
+    le::ext::ExtensionContext(session.handle(), "computed_state_test").with_data<CreationOrder>([](CreationOrder &state) { state.libraries.clear(); });
+    EXPECT_EQ(order(session.read(), first), std::nullopt);
+}
+
 TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
 {
     ASSERT_TRUE(register_computed_test());
@@ -1273,5 +1357,8 @@ TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "Computed_test_x"}, getter));
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_test_name_length"}, getter)) << "already added";
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, nullptr));
+    EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, std::function<le::ext::ComputedValue(const le::ext::ReadView &, le::LibraryId)>{}));
+    EXPECT_FALSE(registry.add_property<le::LibraryId>(
+        {.name = "computed_test_y"}, std::function<le::ext::ComputedValue(le::ext::ExtensionContext &, const le::ext::ReadView &, le::LibraryId)>{}));
     EXPECT_TRUE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, getter));
 }

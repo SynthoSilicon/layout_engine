@@ -156,4 +156,11 @@ void le_ext_demo_ext_register(le::ext::Registry &registry)
     registry.add_property<le::InstanceId>({.name = "demo_pin_count", .description = "How many pins the instance has (demo_ext)"},
                                           [](const le::ext::ReadView &view, le::InstanceId id) -> le::ext::ComputedValue
                                           { return static_cast<int64_t>(view.root().get_instance_pins(id).size()); });
+    // One that reads your own state takes an ExtensionContext first. The
+    // reader holds the session's lock: use with_data and `view`, never
+    // ctx.read() or ctx.write(). Layout is a core class too.
+    registry.add_property<le::LayoutId>({.name = "demo_marker_changes", .description = "How many marker changes this session has seen (demo_ext)"},
+                                        [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::LayoutId) -> le::ext::ComputedValue
+                                        { return ctx.with_data<demo::State>([](const demo::State &state)
+                                                                            { return static_cast<int64_t>(state.marker_changes); }); });
 }

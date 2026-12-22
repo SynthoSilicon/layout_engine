@@ -100,7 +100,7 @@ namespace le::api_detail
             const std::vector<ComputedProperty> &list = computed_properties(object.index());
             if (index < 0 || static_cast<size_t>(index) >= list.size())
                 return std::nullopt;
-            return computed_value(borrow_read_view(handle), list[static_cast<size_t>(index)], object);
+            return computed_value(handle, list[static_cast<size_t>(index)], object);
         }
 
         /// An object a filter path's hops reached: only `full_name` is read

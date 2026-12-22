@@ -650,6 +650,25 @@ registry.add_property<le::InstanceId>(
     { return static_cast<int64_t>(view.root().get_instance_pins(id).size()); });
 ```
 
+A getter that reads your extension's own state takes its `ExtensionContext`
+first, on the session being read. Here a mutation listener (or a Tcl
+command) keeps `State::loads` up to date, and the property looks it up:
+
+```cpp
+registry.add_property<le::NetId>(
+    {.name = "my_ext_load", .description = "The net's load"},
+    [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::NetId id) -> le::ext::ComputedValue
+    {
+        return ctx.with_data<State>([&](const State &state) -> le::ext::ComputedValue
+        {
+            const auto found = state.loads.find(id);
+            if (found == state.loads.end())
+                return std::monostate{};
+            return found->second;
+        });
+    });
+```
+
 - **Where it shows:** `get_properties` (`get_properties $inst
   .my_ext_pin_count`, and in every property's dict), `report_properties`,
   the Properties panel and its CSV, `ReadView::properties`/`property`, and
@@ -670,9 +689,15 @@ registry.add_property<le::InstanceId>(
 - **Cost and threading:** the getter runs on every read - once per object a
   filtered search considers - on whichever thread reads (the console, the
   GUI), under that reader's lock, with its view. It must only read (`view`
-  and your own `data<T>()`, guarded if another thread writes it) and
-  should be cheap: keep anything expensive in `data<T>()`, updated by a
-  mutation listener, and look it up.
+  and your own state, through `ctx.with_data<T>()`) and should be cheap:
+  keep anything expensive in that state, updated by a mutation listener,
+  and look it up.
+- **Locks:** the reader already holds the session's lock, so a getter never
+  calls `ctx.read()`, `ctx.write()`, `ctx.transaction()` or
+  `ctx.current_*()`: use `view`. And since a getter waits for your state
+  while holding that lock, don't open a view inside a `with_data<T>()`
+  callback on the same state anywhere else: the two would wait for each
+  other. Open the view first, or copy what you need out of the callback.
 
 ## Database classes
 
@@ -1530,7 +1555,8 @@ The first version.
   take (a `le::Icon` converts to one).
 - Computed properties (added in 0.3, without a version bump: it can't
   break an extension): `Registry::add_property<IdT>(PropertyInfo, getter)`,
-  `ComputedValue`, and `ExtensionInfo::prefix`.
+  `ComputedValue`, and `ExtensionInfo::prefix`. A getter may take an
+  `ExtensionContext &` first, to read its extension's state.
 - Physical quantity field types and user units (added in 0.3, without a
   version bump: it can't break an extension): field types `time`,
   `capacitance`, `resistance`, `voltage`, `current`, `power`, `frequency`;

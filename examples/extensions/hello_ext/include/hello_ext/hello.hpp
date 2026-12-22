@@ -14,6 +14,9 @@ namespace hello
     struct State
     {
         int libraries_added = 0;
+        /// @brief The libraries add_library has added, in order: Library's
+        /// computed property `hello_added_order` is the place in it.
+        std::vector<le::LibraryId> added;
         /// @brief What the GUI names the libraries it adds (a setting).
         std::string library_name = "gui";
         /// @brief Whether the overlay marks the design's origin.
