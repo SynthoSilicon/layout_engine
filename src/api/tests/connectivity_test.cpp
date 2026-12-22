@@ -181,3 +181,61 @@ TEST(Connectivity, WhatChangesHowSegmentsMergeRebuildsIt)
     EXPECT_GT(rebuilt->version(), version);
     EXPECT_TRUE(rebuilt->changes_since(version).all);
 }
+
+TEST(Connectivity, UndoingANetsDeletionReconnectsItsPins)
+{
+    Design design;
+    const le::NetId net = design.session.write("add a net").create_net({.schematic = design.top_s, .name = "n"}).value();
+    const le::InstanceId x = design.session.write("place a cell").create_instance({.schematic = design.top_s, .name = "x", .reference_design = design.cell}).value();
+    const le::PinId pin = design.session.write("add a pin").create_pin({.instance = x, .name = "A", .net = net}).value();
+    const auto leaf_pins = [&]
+    {
+        const auto flat = design.connectivity();
+        const auto merged = flat->net({.id = net});
+        return merged == le::FlatConnectivity::none ? -1 : static_cast<int>(flat->net_pins(merged).size());
+    };
+    ASSERT_EQ(leaf_pins(), 1);
+    design.session.write("delete the net").delete_net(net).value();
+    EXPECT_EQ(leaf_pins(), -1);
+    ASSERT_TRUE(design.session.write().undo().value());
+    ASSERT_EQ(design.session.read().root().get_pin(pin)->net, net);
+    EXPECT_EQ(leaf_pins(), 1);
+}
+
+TEST(Connectivity, UndoingANetsDeletionRejoinsItAcrossHierarchy)
+{
+    Design design;
+    const auto segments = [&]
+    {
+        const auto flat = design.connectivity();
+        const auto merged = flat->net({.id = design.w});
+        return merged == le::FlatConnectivity::none ? 0 : static_cast<int>(flat->segments(merged).size());
+    };
+    ASSERT_EQ(segments(), 2);
+    design.session.write("delete the net").delete_net(design.w).value();
+    EXPECT_EQ(segments(), 0);
+    ASSERT_TRUE(design.session.write().undo().value());
+    EXPECT_EQ(segments(), 2);
+}
+
+TEST(Connectivity, DeletingALowerSegmentTakesItOffItsNet)
+{
+    Design design;
+    const auto before = design.connectivity();
+    ASSERT_EQ(before->segments(before->net({.id = design.w})).size(), 2u);
+    design.session.write("delete the net inside MID").delete_net(design.in).value();
+    const auto after = design.connectivity();
+    EXPECT_EQ(after->segments(after->net({.id = design.w})).size(), 1u);
+    EXPECT_TRUE(after->net_pins(after->net({.id = design.w})).empty());
+}
+
+TEST(Connectivity, RenamingALowerSegmentKeepsItOnItsNet)
+{
+    Design design;
+    ASSERT_NE(design.connectivity(), nullptr);
+    design.session.write("rename the net inside MID").update_net(design.in, {.name = "in2"}).value();
+    const auto after = design.connectivity();
+    const le::InstanceId u = after->hiers()[1].instance;
+    EXPECT_EQ(after->net({.id = design.in, .occurrence = {.path = {u}}}), after->net({.id = design.w}));
+    EXPECT_EQ(after->net_pins(after->net({.id = design.w})).size(), 1u);
+}
