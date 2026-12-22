@@ -669,6 +669,34 @@ registry.add_property<le::NetId>(
     });
 ```
 
+A Design has one Schematic however often it's instantiated, so `pin:u1/a/Y`
+and `pin:u2/a/Y` are the same `PinId`. A getter whose value differs between
+them (a slack, an arrival) takes a `const le::Occurrence &` last, which says
+which one is being read:
+
+```cpp
+registry.add_property<le::PinId>(
+    {.name = "my_ext_slack", .description = "The pin's slack"},
+    [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::PinId id, const le::Occurrence &occurrence) -> le::ext::ComputedValue
+    {
+        return ctx.with_data<State>([&](const State &state) -> le::ext::ComputedValue
+        {
+            const auto found = state.slacks.find(le::OccurrenceOf<le::PinId>{id, occurrence});
+            if (found == state.slacks.end())
+                return std::monostate{};
+            return found->second;
+        });
+    });
+```
+
+- **The occurrence:** the Instances walked to the object from the current
+  Schematic (`view.current_schematic()`), the same ones its token names, so
+  `get_pins -filter {.my_ext_slack < 0}` returns only the occurrences that
+  fail. It's empty for an object of the current Schematic, of one it
+  doesn't reach, or of a class other than Instance, Net, Port, Pin, NetBus
+  and PortBus. When the reader names no occurrence (the Properties panel,
+  or an id alone in C++), it's the one the object's token shows: the
+  shortest path. Take it only if you use it: it's worked out on every read.
 - **Where it shows:** `get_properties` (`get_properties $inst
   .my_ext_pin_count`, and in every property's dict), `report_properties`,
   the Properties panel and its CSV, `ReadView::properties`/`property`, and
@@ -1556,7 +1584,8 @@ The first version.
 - Computed properties (added in 0.3, without a version bump: it can't
   break an extension): `Registry::add_property<IdT>(PropertyInfo, getter)`,
   `ComputedValue`, and `ExtensionInfo::prefix`. A getter may take an
-  `ExtensionContext &` first, to read its extension's state.
+  `ExtensionContext &` first, to read its extension's state, and then a
+  `const Occurrence &` last, for a value per occurrence.
 - Physical quantity field types and user units (added in 0.3, without a
   version bump: it can't break an extension): field types `time`,
   `capacitance`, `resistance`, `voltage`, `current`, `power`, `frequency`;

@@ -370,6 +370,29 @@ expect "-of a listed note" [get_hello_probes -of $note] $probe
 expect_error "a token that names nothing" \
     {create_hello_probe -library $probe_lib -name p2 -pins {pin:u_mid2/u_leaf/a pin:u_mid9/u_leaf/a}} "*unknown pin*u_mid9*"
 
+# A computed property that depends on the occurrence: one Pin, a value for
+# each place its schematic is instantiated.
+expect "in one placement" [get_properties pin:u_mid/u_leaf/a .hello_via] u_mid
+expect "in the other" [get_properties pin:u_mid2/u_leaf/a .hello_via] u_mid2
+expect "in every property" [dict get [get_properties pin:u_mid2/u_leaf/a] hello_via] u_mid2
+expect "none in the current schematic" [get_properties pin:u_mid/a .hello_via] {}
+set both {instance:u_mid/u_leaf instance:u_mid2/u_leaf}
+expect "filtered on, in each -of's occurrence" [get_pins -of $both a -filter {.hello_via == u_mid2}] pin:u_mid2/u_leaf/a
+expect "filtered on across hierarchy" [get_pins -leaf -of net:n1 -filter {.hello_via == u_mid2}] pin:u_mid2/u_leaf/a
+expect "past occurrence references" [get_properties $probe .pins.hello_via] {u_mid2 u_mid}
+rename ::puts ::_hello_real_puts
+set printed {}
+proc ::puts {args} { append ::printed [lindex $args end] "\n" }
+try {
+    report_properties pin:u_mid2/u_leaf/a
+} finally {
+    rename ::puts {}
+    rename ::_hello_real_puts ::puts
+}
+if {![regexp {hello_via:\s+u_mid2\n} $printed]} {
+    error "report_properties doesn't show hello_via: $printed"
+}
+
 # Gone when its placement is: an Instance on the path deleted, the probe
 # reads unset; undo brings both back.
 delete_instance instance:u_mid2

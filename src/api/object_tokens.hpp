@@ -96,6 +96,13 @@ namespace le::tokens
     /// shortest.
     std::string schematic_token_name(const Lookup &lk, SchematicId owner, const std::string &name);
 
+    /// @brief The occurrence `id`'s token names it in: the Instances from
+    /// the current Schematic to its own, along `lk.occurrence` when that
+    /// walk reaches it, else the shortest way. Empty for an object of the
+    /// current Schematic, of one it doesn't reach, or of a class that isn't
+    /// a Schematic's (Instance, Net, Port, Pin, NetBus, PortBus).
+    Occurrence named_occurrence(const Lookup &lk, const ObjectId &id);
+
     /// @brief The Schematic an Instance-path token name (`u1/u2/n3`) reaches
     /// from the current one, with `leaf` set to its last segment and
     /// `walked` to the Instances on the way; invalid for a plain name or a

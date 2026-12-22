@@ -10,6 +10,7 @@
 #include <chrono>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -1345,6 +1346,124 @@ TEST(ComputedProperties, ReadTheirExtensionsStateOnTheSessionBeingRead)
     // Computed on every read: clearing the state leaves no value.
     le::ext::ExtensionContext(session.handle(), "computed_state_test").with_data<CreationOrder>([](CreationOrder &state) { state.libraries.clear(); });
     EXPECT_EQ(order(session.read(), first), std::nullopt);
+}
+
+namespace
+{
+    // A slack per net occurrence, as a timer keeps it.
+    struct Slacks
+    {
+        std::map<le::OccurrenceOf<le::NetId>, int64_t> values;
+    };
+
+    bool register_computed_occurrence_test()
+    {
+        static const bool registered = []
+        {
+            le::ext::Registry &registry = le::ext::registry();
+            registry.add(le::ext::ExtensionInfo{.name = "computed_occurrence_test", .version = "1", .prefix = "ComputedOccurrenceTest"});
+            const bool on_library = registry.add_property<le::LibraryId>(
+                {.name = "computed_occurrence_test_steps", .description = "How long its walk is"},
+                [](le::ext::ExtensionContext &, const le::ext::ReadView &, le::LibraryId, const le::Occurrence &occurrence) -> le::ext::ComputedValue
+                { return static_cast<int64_t>(occurrence.path.size()); });
+            return on_library && registry.add_property<le::NetId>(
+                {.name = "computed_occurrence_test_slack", .description = "Its slack where it's read"},
+                [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::NetId id, const le::Occurrence &occurrence) -> le::ext::ComputedValue
+                {
+                    return ctx.with_data<Slacks>(
+                        [&](const Slacks &slacks) -> le::ext::ComputedValue
+                        {
+                            const auto found = slacks.values.find({id, occurrence});
+                            if (found == slacks.values.end())
+                                return std::monostate{};
+                            return found->second;
+                        });
+                });
+        }();
+        return registered;
+    }
+}
+
+TEST(ComputedProperties, ReadTheOccurrenceTheObjectIsNamedIn)
+{
+    ASSERT_TRUE(register_computed_occurrence_test());
+    le::Session session;
+    le::SchematicId mid_schematic;
+    le::InstanceId u1, u2, u_leaf;
+    le::NetId top_net, mid_net, leaf_net;
+    {
+        // top has u1 and u2 of mid, which has u_leaf of leaf.
+        le::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        const auto design = [&](const char *name) { return view.create_design({.library = library, .name = name}).value(); };
+        const le::DesignId leaf = design("leaf");
+        const le::DesignId mid = design("mid");
+        leaf_net = view.create_net({.schematic = view.create_schematic({.design = leaf}).value(), .name = "a/b"}).value();
+        mid_schematic = view.create_schematic({.design = mid}).value();
+        const le::SchematicId top = view.create_schematic({.design = design("top")}).value();
+        u_leaf = view.create_instance({.schematic = mid_schematic, .name = "u_leaf", .reference_design = leaf}).value();
+        u1 = view.create_instance({.schematic = top, .name = "u1", .reference_design = mid}).value();
+        u2 = view.create_instance({.schematic = top, .name = "u2", .reference_design = mid}).value();
+        top_net = view.create_net({.schematic = top, .name = "n_top"}).value();
+        mid_net = view.create_net({.schematic = mid_schematic, .name = "n"}).value();
+        ASSERT_TRUE(view.set_current_schematic(top));
+    }
+    le::ext::ExtensionContext(session.handle(), "computed_occurrence_test")
+        .with_data<Slacks>([&](Slacks &slacks) { slacks.values = {{{top_net, {}}, 5}, {{mid_net, {{u1}}}, 10}, {{mid_net, {{u2}}}, -20}, {{leaf_net, {{u1, u_leaf}}}, 20}, {{leaf_net, {{u2, u_leaf}}}, -30}}; });
+    const auto slack = [&](le::NetId net, const le::Occurrence &occurrence) -> std::optional<int64_t>
+    {
+        const auto value = session.read().property(net, ".computed_occurrence_test_slack", occurrence);
+        if (!value || !*value)
+            return std::nullopt;
+        return (*value)->int_value;
+    };
+    EXPECT_EQ(slack(top_net, {}), 5);
+    EXPECT_EQ(slack(mid_net, {{u1}}), 10);
+    EXPECT_EQ(slack(mid_net, {{u2}}), -20);
+    // As the net's token names it: a walk that goes on past its schematic
+    // is cut there, one that doesn't reach it takes the shortest path.
+    EXPECT_EQ(slack(mid_net, {{u2, u_leaf}}), -20);
+    EXPECT_EQ(slack(top_net, {{u2}}), 5);
+    EXPECT_EQ(slack(mid_net, {}), 10);
+    // The leaf below, two steps down and by no walk or a stale one.
+    EXPECT_EQ(slack(leaf_net, {{u2, u_leaf}}), -30);
+    EXPECT_EQ(slack(leaf_net, {}), 20);
+    EXPECT_EQ(slack(leaf_net, {{u_leaf}}), 20);
+    {
+        const le::ReadView view = session.read();
+        const std::vector<le::PropertyValue> properties = view.properties(mid_net, {{u2}});
+        const auto row = std::ranges::find(properties, "computed_occurrence_test_slack", &le::PropertyValue::name);
+        ASSERT_NE(row, properties.end());
+        EXPECT_EQ(row->int_value, -20);
+
+        using Nets = std::vector<le::OccurrenceOf<le::NetId>>;
+        const auto failing = view.get_net_occurrences_by_path({}, "*/n", ".computed_occurrence_test_slack < 0");
+        ASSERT_TRUE(failing.has_value()) << failing.error();
+        EXPECT_EQ(*failing, (Nets{{mid_net, {{u2}}}}));
+        const auto in_u2 = view.get_nets({.of_schematic = mid_schematic, .filter = ".computed_occurrence_test_slack < 0", .occurrence = {{u2}}});
+        ASSERT_TRUE(in_u2.has_value()) << in_u2.error();
+        EXPECT_EQ(*in_u2, std::vector<le::NetId>{mid_net});
+    }
+    // An object that isn't a Schematic's has no occurrence, however it's read.
+    {
+        const le::ReadView view = session.read();
+        const le::LibraryId library = view.root().get_library_by_name("lib");
+        EXPECT_EQ(view.property(library, ".computed_occurrence_test_steps", {{u2}}).value()->int_value, 0);
+        EXPECT_EQ(view.get_libraries({.filter = ".computed_occurrence_test_steps > 0", .occurrence = {{u2}}}).value(), std::vector<le::LibraryId>{});
+    }
+    // A walk through a deleted Instance names the net as its token then
+    // does, by the way that is left; undo brings the walk back.
+    {
+        le::WriteView view = session.write("delete u2");
+        ASSERT_TRUE(view.delete_instance(u2));
+    }
+    EXPECT_EQ(session.read().format_token(mid_net, {{u2}}), "net:u1/n");
+    EXPECT_EQ(slack(mid_net, {{u2}}), 10);
+    ASSERT_EQ(session.write().undo(), true);
+    EXPECT_EQ(slack(mid_net, {{u2}}), -20);
+    // Walked from the current Schematic: mid's own net has no path there.
+    ASSERT_TRUE(session.write().set_current_schematic(mid_schematic));
+    EXPECT_EQ(slack(mid_net, {}), std::nullopt);
 }
 
 TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
