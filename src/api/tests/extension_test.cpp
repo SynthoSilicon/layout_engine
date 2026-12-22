@@ -1352,6 +1352,9 @@ TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
     ASSERT_TRUE(register_computed_test());
     const auto getter = [](const le::ext::ReadView &, le::LibraryId) -> le::ext::ComputedValue { return int64_t{1}; };
     le::ext::Registry &registry = le::ext::registry();
+    // Properties go to the extension added last, which another test in this
+    // process may have changed.
+    registry.add(le::ext::ExtensionInfo{.name = "computed_test", .version = "1", .prefix = "ComputedTest"});
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "name_length"}, getter)) << "Library isn't computed_test's: needs its prefix";
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "computed_testx"}, getter)) << "the prefix and an underscore";
     EXPECT_FALSE(registry.add_property<le::LibraryId>({.name = "Computed_test_x"}, getter));
