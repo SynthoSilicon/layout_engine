@@ -1,6 +1,7 @@
 # The `coverage` target's body (CMakeLists.txt): runs the whole ctest suite
 # with every instrumented binary writing raw profiles into COVERAGE_DIR/raw,
 # merges them, and reports over every binary in COVERAGE_DIR/binaries.txt.
+# Failing tests don't stop the report: failed_tests.txt then names them.
 # Inputs: BUILD_DIR, COVERAGE_DIR, CTEST, LLVM_PROFDATA, LLVM_COV, IGNORE_REGEX.
 
 file(REMOVE_RECURSE ${COVERAGE_DIR}/raw)
@@ -9,7 +10,14 @@ file(MAKE_DIRECTORY ${COVERAGE_DIR}/raw)
 # one file per process (1000+ test processes, each a full counter set).
 set(ENV{LLVM_PROFILE_FILE} "${COVERAGE_DIR}/raw/%4m.profraw")
 execute_process(COMMAND ${CTEST} --test-dir ${BUILD_DIR} -j4 RESULT_VARIABLE tests_failed)
+file(REMOVE ${COVERAGE_DIR}/failed_tests.txt)
 if(tests_failed)
+    # ctest's own list, absent when it stopped before running any.
+    set(failed_tests "ctest failed: ${tests_failed}\n")
+    if(EXISTS ${BUILD_DIR}/Testing/Temporary/LastTestsFailed.log)
+        file(READ ${BUILD_DIR}/Testing/Temporary/LastTestsFailed.log failed_tests)
+    endif()
+    file(WRITE ${COVERAGE_DIR}/failed_tests.txt "${failed_tests}")
     message(WARNING "coverage: some tests failed (see ctest's output above); reporting what ran")
 endif()
 

@@ -216,9 +216,27 @@ namespace le::ext
         {
             if (!get)
                 return add_property<IdT>(std::move(info), nullptr);
-            return add_property_(variant_index<IdT>(), std::move(info),
-                                 [get = std::move(get)](ExtensionContext &ctx, const ReadView &view, const ObjectId &id)
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false,
+                                 [get = std::move(get)](ExtensionContext &ctx, const ReadView &view, const ObjectId &id, const Occurrence &)
                                  { return get(ctx, view, std::get<IdT>(id)); });
+        }
+        /// @brief The same, for a value that differs between the places a
+        /// netlist object (Instance, Net, Port, Pin, NetBus, PortBus)
+        /// appears in the hierarchy. A Design has one Schematic however
+        /// often it's instantiated, so `pin:u1/a/Y` and `pin:u2/a/Y` are
+        /// one `id`; `occurrence` tells them apart: the Instances walked to
+        /// it from the current Schematic (view.current_schematic()), as in
+        /// its token. Empty for an object of the current Schematic, of one
+        /// it doesn't reach, or of any other class.
+        template <typename IdT>
+        bool add_property(PropertyInfo info,
+                          std::function<ComputedValue(ExtensionContext &ctx, const ReadView &view, IdT id, const Occurrence &occurrence)> get)
+        {
+            if (!get)
+                return add_property<IdT>(std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/true,
+                                 [get = std::move(get)](ExtensionContext &ctx, const ReadView &view, const ObjectId &id, const Occurrence &occurrence)
+                                 { return get(ctx, view, std::get<IdT>(id), occurrence); });
         }
         /// @brief The same, for a value computed from the database alone.
         template <typename IdT>
@@ -226,15 +244,15 @@ namespace le::ext
         {
             if (!get)
                 return add_property<IdT>(std::move(info), nullptr);
-            return add_property_(variant_index<IdT>(), std::move(info),
-                                 [get = std::move(get)](ExtensionContext &, const ReadView &view, const ObjectId &id)
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false,
+                                 [get = std::move(get)](ExtensionContext &, const ReadView &view, const ObjectId &id, const Occurrence &)
                                  { return get(view, std::get<IdT>(id)); });
         }
         /// @brief Refused: a property needs a getter.
         template <typename IdT>
         bool add_property(PropertyInfo info, std::nullptr_t)
         {
-            return add_property_(variant_index<IdT>(), std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false, nullptr);
         }
 
         /// @brief Records where an extension's files are (le_shell does,
@@ -254,7 +272,8 @@ namespace le::ext
             else
                 return variant_index<IdT, I + 1>();
         }
-        bool add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &)> get);
+        using PropertyGetter = std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &, const Occurrence &)>;
+        bool add_property_(size_t kind, PropertyInfo info, bool uses_occurrence, PropertyGetter get);
 
         std::vector<ExtensionInfo> extensions_;
         std::map<std::string, SettingsSection> settings_;

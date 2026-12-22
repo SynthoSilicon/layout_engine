@@ -65,7 +65,7 @@ namespace le::ext
         modes_.emplace_back(extension, std::move(mode));
     }
 
-    bool Registry::add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &)> get)
+    bool Registry::add_property_(size_t kind, PropertyInfo info, bool uses_occurrence, PropertyGetter get)
     {
         if (extensions_.empty())
             return false;
@@ -85,7 +85,7 @@ namespace le::ext
         const std::string name = info.name;
         std::expected<void, std::string> added = add_computed_property(
             kind,
-            ComputedProperty{.extension = extension.name, .name = std::move(info.name), .unit = info.unit, .description = std::move(info.description), .get = std::move(get)},
+            ComputedProperty{.extension = extension.name, .name = std::move(info.name), .unit = info.unit, .description = std::move(info.description), .get = std::move(get), .uses_occurrence = uses_occurrence},
             snake_prefix);
         if (!added)
         {

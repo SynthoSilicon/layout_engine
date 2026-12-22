@@ -1508,6 +1508,8 @@ add_test(NAME test_scratch_paths_check_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_check_test_scratch_paths.py)
 add_test(NAME generate_icons_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_generate_icons.py)
+add_test(NAME coverage_summary_unit
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_coverage_summary.py)
 set_tests_properties(generate_icons_unit PROPERTIES ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
 
 # Code built with LE_COMPILE_OPTIONS fails to build when a non-void function

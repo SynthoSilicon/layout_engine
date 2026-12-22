@@ -83,6 +83,21 @@ if {[catch {get_abstracts -of library:testcell} err]} {
     exit 1
 }
 
+# Every get_<type>, on each kind of object its -of takes: a token naming
+# nothing is an error, not a search of the default scope.
+set of_axes 0
+foreach command [lsort [dict keys $::command_help get_*]] {
+    if {![catch {$command -of nothing} err] || ![regexp {only accepts (.*): tokens \(got} $err -> kinds]} {
+        continue
+    }
+    foreach kind [split [string map {{: or } |} $kinds] |] {
+        check_true "$command -of an unknown $kind errors" [catch {$command -of $kind:NO_SUCH_OBJECT} err]
+        check_true "...naming it ($err)" [string match "$command: \"$kind:NO_SUCH_OBJECT\" names no object*" $err]
+        incr of_axes
+    }
+}
+check_true "the -of sweep found the searches ($of_axes)" [expr {$of_axes > 30}]
+
 # --- Library/Design/Abstract properties (get_properties beyond
 # Terminals) ---
 
@@ -988,5 +1003,14 @@ check "undo restores the cleared reference" 1 [undo]
 check "the net is back after undo" $ref_net [get_properties $ref_pin .net]
 check "redo clears it again" 1 [redo]
 check "the net is cleared after redo" {} [get_properties $ref_pin .net]
+
+# Tcl writes a list holding a name with an unmatched brace using a
+# backslash, not braces, so a search's result starts like a bare token.
+set braced_library [create_library -name "br\{ace"]
+set braced_design [create_design -library $braced_library -name IN_BRACED]
+check "the list form has a backslash" "library:br\\\{ace" [get_libraries "br\{ace"]
+check "-of a found name with a brace" $braced_design [get_designs -of [get_libraries "br\{ace"]]
+check "-of its bare token" $braced_design [get_designs -of $braced_library]
+check "its properties" "br\{ace" [get_properties [get_libraries "br\{ace"] .name]
 
 puts "le_tcl CRUD test passed"

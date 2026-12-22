@@ -46,13 +46,31 @@ namespace
 {
     constexpr const char *kExtension = "random_edits";
 
-    // The extension's state: a load per Net name and a note per Instance
-    // name, which its computed properties show.
+    // The extension's state, which its computed properties show: a load per
+    // Net name, a note per Instance name, and a slack per placement of a Net
+    // or Instance, by its path (`u0/i`).
     struct Loads
     {
         std::map<std::string, double> nets;
         std::map<std::string, int64_t> instances;
+        std::map<std::string, int64_t> slacks;
     };
+
+    constexpr const char *kSlack = "random_edits_slack";
+
+    ext::ComputedValue slack(ext::ExtensionContext &ctx, const ReadView &view, const std::string &name, const Occurrence &occurrence)
+    {
+        std::string path;
+        for (const InstanceId id : occurrence.path)
+            path += view.root().get_instance(id)->name + "/";
+        path += name;
+        return ctx.with_data<Loads>(
+            [&](const Loads &loads) -> ext::ComputedValue
+            {
+                const auto at = loads.slacks.find(path);
+                return at == loads.slacks.end() ? ext::ComputedValue() : ext::ComputedValue(at->second);
+            });
+    }
 
     void register_extension()
     {
@@ -81,7 +99,13 @@ namespace
                                                                  const auto at = loads.instances.find(name);
                                                                  return at == loads.instances.end() ? ext::ComputedValue() : ext::ComputedValue(at->second);
                                                              });
-                                                     });
+                                                     }) &&
+                   registry.add_property<NetId>({.name = kSlack, .description = "This placement's slack"},
+                                                [](ext::ExtensionContext &ctx, const ReadView &view, NetId id, const Occurrence &occurrence)
+                                                { return slack(ctx, view, view.root().get_net(id)->name, occurrence); }) &&
+                   registry.add_property<InstanceId>({.name = kSlack, .description = "This placement's slack"},
+                                                     [](ext::ExtensionContext &ctx, const ReadView &view, InstanceId id, const Occurrence &occurrence)
+                                                     { return slack(ctx, view, view.root().get_instance(id)->name, occurrence); });
         }();
         ASSERT_TRUE(registered);
     }
@@ -190,6 +214,15 @@ namespace
         void read_focus()
         {
             read(focus_);
+            // The same object in another placement: only the occurrence differs.
+            if (const std::vector<InstanceId> placements = placements_beside(focus_.occurrence); !placements.empty() && chance(50))
+            {
+                Object beside = focus_;
+                beside.occurrence.path.back() = any(placements);
+                read(beside);
+                if (chance(50))
+                    focus_ = beside;
+            }
             if (chance(30))
             {
                 focus_ = any_object();
@@ -197,6 +230,9 @@ namespace
                 read(focus_);
             }
         }
+
+        // How many reads below the current Schematic had a slack to show.
+        int shown_slacks() const { return shown_slacks_; }
 
     private:
         using Object = OccurrenceOf<ObjectId>;
@@ -286,6 +322,21 @@ namespace
             return object;
         }
 
+        // The Instances of the same Design beside the last one `occurrence`
+        // walks, itself included; none for an empty or stale one.
+        std::vector<InstanceId> placements_beside(const Occurrence &occurrence) const
+        {
+            const ReadView view = session_->read();
+            const Root &root = view.root();
+            const InstanceData *last = occurrence.empty() ? nullptr : root.get_instance(occurrence.path.back());
+            std::vector<InstanceId> placements;
+            if (last)
+                for (const InstanceId id : root.get_schematic_instances(last->schematic))
+                    if (root.get_instance(id)->reference_design == last->reference_design)
+                        placements.push_back(id);
+            return placements;
+        }
+
         // Reads `object`'s table through the shim, as Tcl does, and expects
         // what its properties are now.
         void read(const Object &object)
@@ -299,6 +350,20 @@ namespace
                 if (!named)
                     return; // deleted, or not below the current Schematic
                 expected = rows_of(view.properties(named->id, named->occurrence));
+            }
+            // The per-placement property, from the state itself: a value for
+            // another placement would be in both tables.
+            if (std::holds_alternative<NetId>(object.id) || std::holds_alternative<InstanceId>(object.id))
+            {
+                const std::string want = extension().with_data<Loads>(
+                    [&](const Loads &loads)
+                    {
+                        const auto at = loads.slacks.find(token.substr(token.find(':') + 1));
+                        return at == loads.slacks.end() ? std::string() : std::to_string(at->second);
+                    });
+                const auto row = std::ranges::find(expected, kSlack, &Rows::value_type::first);
+                EXPECT_EQ(row == expected.end() ? std::string() : row->second, want) << token << "'s slack";
+                shown_slacks_ += !want.empty() && token.find('/') != std::string::npos;
             }
             const ShimTable &table = shim_table(object.id);
             Rows shown;
@@ -314,6 +379,14 @@ namespace
         std::string state_change()
         {
             std::string net, instance;
+            if (chance(40))
+            {
+                const std::string token = session_->read().format_token(focus_.id, focus_.occurrence);
+                const std::string path = token.substr(token.find(':') + 1);
+                const int64_t value = static_cast<int64_t>(below(1000));
+                extension().with_data<Loads>([&](Loads &loads) { loads.slacks[path] = value; });
+                return std::format("extension state of {}: slack {}", token, value);
+            }
             {
                 const ReadView view = session_->read();
                 const Root &root = view.root();
@@ -529,6 +602,7 @@ namespace
         std::unique_ptr<Session> session_;
         std::vector<std::unique_ptr<Session>> previous_;
         Object focus_;
+        int shown_slacks_ = 0;
     };
 
     std::uint64_t setting(const char *name, std::uint64_t otherwise)
@@ -565,6 +639,7 @@ TEST(RandomEdits, EveryReadIsCurrent)
     const std::uint64_t first = setting("LE_RANDOM_SEED", 1);
     const std::uint64_t seeds = setting("LE_RANDOM_SEEDS", std::getenv("LE_RANDOM_SEED") ? 1 : 10);
     const std::uint64_t steps = setting("LE_RANDOM_STEPS", 200);
+    int shown_slacks = 0;
     for (std::uint64_t seed = first; seed < first + seeds; ++seed)
     {
         World world(seed);
@@ -577,7 +652,10 @@ TEST(RandomEdits, EveryReadIsCurrent)
                 FAIL() << "seed " << seed << " failed at step " << step << ". Run it again with LE_RANDOM_SEED=" << seed << " LE_RANDOM_STEPS=" << step + 1
                        << ". Its steps:\n" << log;
         }
+        shown_slacks += world.shown_slacks();
     }
+    if (seeds >= 10 && steps >= 200)
+        EXPECT_GT(shown_slacks, 0) << "no read showed a value of one placement";
 }
 
 #ifndef NDEBUG
