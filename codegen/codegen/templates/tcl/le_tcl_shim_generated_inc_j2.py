@@ -22,7 +22,7 @@ int {{snake}}_token_resolves(const char *id)
 int {{snake}}_property_count(const char *id)
 {
     const le::ReadView view = read_view();
-    return static_cast<int>(properties_of_token(view, id, resolve_{{snake}}_id).size());
+    return static_cast<int>(properties_of_token(view, id, resolve_{{snake}}_id, /*start=*/true).size());
 }
 
 const char *{{snake}}_property_name(const char *id, int index)
@@ -75,8 +75,9 @@ int set_current_{{snake}}_cmd(const char *id)
 }
 {% endfor %}
 
-// --- get_<type>: the count found (-1 for a bad -filter, its reason in
-// last_error_cmd), each read back by get_<type>_at. ---
+// --- get_<type>: the count found (-1 for a bad -filter or an -of token
+// naming no object, the reason in last_error_cmd), each read back by
+// get_<type>_at. ---
 {% for klass in classes %}
 {%- set scope = search_scopes[klass.name] %}
 {%- set id_field = klass.tcl_friendly_id_field() %}
@@ -89,6 +90,8 @@ int get_{{plural}}_cmd({% for op in scope.of_params %}const char *of_{{op.parent
     le::{{klass.name}}Query query;
     {%- for op in scope.of_params %}
     query.of_{{op.parent_field.name}} = resolve_{{op.parent_klass.to_snake_case()}}_id(lk, of_{{op.parent_field.name}});
+    if (unknown_of_token("get_{{plural}}", of_{{op.parent_field.name}}, view.root().get_{{op.parent_klass.to_snake_case()}}(query.of_{{op.parent_field.name}})))
+        return -1;
     {%- endfor %}
     {%- if id_field %}
     query.name = name_expression ? name_expression : "";

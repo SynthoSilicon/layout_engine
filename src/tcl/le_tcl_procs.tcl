@@ -301,15 +301,17 @@ proc _require_options {command opts required} {
 # space only when its object's name does. Given bare, such a token reads
 # as a list of words some of which have no `kind:` prefix, so a value
 # with any word that isn't a token is one token. A bare token (one
-# starting `kind:`) is kept exactly as written, since reading it as a
-# list element would drop its backslashes.
+# starting `kind:`) is kept as written, less any whitespace after it,
+# since reading it as a list element would drop its backslashes - unless
+# it is just how Tcl writes a list of that one element (`net:a\{b`, for
+# the name `a{b`).
 proc _token_list {value} {
     if {[catch {llength $value} count]} {
         return [list $value]
     }
     if {$count <= 1} {
-        if {$count == 1 && [regexp {^[A-Za-z_][A-Za-z0-9_]*:} $value]} {
-            return [list $value]
+        if {$count == 1 && [regexp {^[A-Za-z_][A-Za-z0-9_]*:} $value] && $value ne [list [lindex $value 0]]} {
+            return [list [string trimright $value]]
         }
         return $value
     }
@@ -2248,8 +2250,8 @@ register_command_help dump_png \
 # tokenizes a proc's own `args` into that shape; each has_name_expr=0
 # type (Abstract/TerminalPort/Obstruction/Shape - none have a name field)
 # rejects a bare positional token
-# instead of silently ignoring it. `-of`'s own value is itself a Tcl list
-# (same idiom as `-rect {...}`/`-points {...}` elsewhere in this file) -
+# instead of silently ignoring it. `-of`'s own value is one token or a Tcl
+# list of them (_token_list) -
 # `-of design:A` and `-of {design:A design:B}` both work, the latter OR'd.
 # `flags` lists a command's own extra boolean flags (`-leaf`), each a key
 # of the result without its dash, 1 when given.
@@ -2274,7 +2276,7 @@ proc parse_get_args {cmd_name args_list has_name_expr {flags {}}} {
             if {$i + 1 >= $n} {
                 error "$cmd_name: -of requires a value"
             }
-            foreach t [lindex $args_list [expr {$i + 1}]] {
+            foreach t [_token_list [lindex $args_list [expr {$i + 1}]]] {
                 lappend of_tokens $t
             }
             incr i 2

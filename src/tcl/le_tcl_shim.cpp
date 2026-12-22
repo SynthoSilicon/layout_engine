@@ -1,5 +1,6 @@
 #include "le_tcl_shim.hpp"
 #include "le/extension_tcl.hpp"
+#include "computed_properties.hpp"
 
 #include "object_tokens.hpp"
 #include "views.hpp"
@@ -190,11 +191,25 @@ namespace
         return results[static_cast<size_t>(index)].c_str();
     }
 
+    // Whether a search's -of `token` was given but names nothing (`object`,
+    // what it resolved to, is null), keeping the reason for last_error_cmd.
+    // Without this check the search would run over its default scope.
+    bool unknown_of_token(const char *command, const char *token, const void *object)
+    {
+        if (!token || !*token || object)
+            return false;
+        last_error() = std::format("{}: \"{}\" names no object (a name resolves within the current schematic or layout)", command, token);
+        return true;
+    }
+
     // `id`'s property table, kept while Tcl reads it row by row (count,
     // then each name and value) and neither the database, the current
     // objects its reference tokens are named from, nor the user units its
-    // physical quantities are shown in change.
-    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence)
+    // physical quantities are shown in change. A read starts with the count
+    // (`start`), which builds the table again for a class with computed
+    // properties: they can read an extension's state, which changes without
+    // the database changing.
+    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence, bool start)
     {
         struct Cache
         {
@@ -209,7 +224,7 @@ namespace
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
+        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
             cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic() ||
             cache.units != view.user_units())
             cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
@@ -220,11 +235,11 @@ namespace
     // The property table of the object `token` names, in the occurrence
     // the token names it in.
     template <typename Resolve>
-    const std::vector<le::PropertyValue> &properties_of_token(const le::ReadView &view, const char *token, Resolve &&resolve)
+    const std::vector<le::PropertyValue> &properties_of_token(const le::ReadView &view, const char *token, Resolve &&resolve, bool start = false)
     {
         const Lookup lk = lookup(view);
         const le::ObjectId id(resolve(lk, token));
-        return properties_of(view, id, lk.occurrence);
+        return properties_of(view, id, lk.occurrence, start);
     }
 
     const char *property_name_at(const std::vector<le::PropertyValue> &rows, int index)
@@ -474,7 +489,7 @@ int link_unresolved_instances_cmd()
     return resolved ? static_cast<int>(*resolved) : fail(resolved.error(), -1);
 }
 
-// Hierarchical path searches: the count found (-1 for a bad -filter),
+// Hierarchical path searches: the count found (-1 for a bad -filter or `of` token),
 // each read back by get_<type>_at like a flat search. From the current
 // Schematic, one token per occurrence (`u2/u1` and `u3/u1` for one
 // Instance placed twice); under another `of`, one per object.
@@ -484,6 +499,8 @@ int get_instances_by_path_cmd(const char *of_schematic, const char *path, const 
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_instances", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_instances_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
@@ -505,6 +522,8 @@ int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char 
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_nets", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_nets_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
@@ -526,6 +545,8 @@ int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_ports", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_ports_by_path(of, path ? path : "", filter_expression ? filter_expression : "");

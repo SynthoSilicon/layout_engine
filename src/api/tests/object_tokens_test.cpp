@@ -65,6 +65,21 @@ namespace
     };
 }
 
+TEST_F(TokenFixture, ANameWithASlashResolvesPlainOrEscapedInTheCurrentSchematic)
+{
+    le::InstanceId slash;
+    {
+        le::WriteView view = session.write();
+        slash = view.unrecorded_root().create_instance({.schematic = top_schematic, .name = "u/slash"});
+    }
+    EXPECT_EQ(token(slash), "instance:u/slash");
+    const le::ReadView view = session.read();
+    EXPECT_EQ(view.resolve_token("instance:u/slash"), le::ObjectId(slash));
+    EXPECT_EQ(view.resolve_token("instance:u\\/slash"), le::ObjectId(slash));
+    EXPECT_FALSE(view.resolve_token("instance:u\\/nope"));
+    EXPECT_FALSE(view.resolve_token("instance:"));
+}
+
 TEST_F(TokenFixture, FriendlyNamesResolveAsTheCommandsResolveThem)
 {
     const le::ReadView view = session.read();

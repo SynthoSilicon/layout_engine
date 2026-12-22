@@ -18,13 +18,29 @@ namespace hello
     bool add_library(le::ext::ExtensionContext &ctx, const std::string &name)
     {
         le::ext::WriteView view = ctx.write("hello_add_library " + name);
-        if (name.empty() || !view.create_library({.name = "hello_" + name}))
+        if (name.empty())
         {
             view.fail();
             return false;
         }
-        ctx.with_data<State>([](State &state) { ++state.libraries_added; });
+        const auto library = view.create_library({.name = "hello_" + name});
+        if (!library)
+        {
+            view.fail();
+            return false;
+        }
+        ctx.with_data<State>(
+            [&](State &state)
+            {
+                ++state.libraries_added;
+                state.added.push_back(*library);
+            });
         return true;
+    }
+
+    void forget_added(le::ext::ExtensionContext &ctx)
+    {
+        ctx.with_data<State>([](State &state) { state.added.clear(); });
     }
 
     bool add_marker(le::ext::ExtensionContext &ctx, const std::string &name)
@@ -123,8 +139,41 @@ namespace
     }
 }
 
+namespace
+{
+    // Library's `hello_added_order`: its place among the libraries
+    // hello_add_library added this session, from this extension's state.
+    le::ext::ComputedValue added_order(le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::LibraryId id)
+    {
+        return ctx.with_data<hello::State>(
+            [&](const hello::State &state) -> le::ext::ComputedValue
+            {
+                const auto found = std::ranges::find(state.added, id);
+                if (found == state.added.end())
+                    return std::monostate{};
+                return static_cast<int64_t>(found - state.added.begin()) + 1;
+            });
+    }
+}
+
+namespace
+{
+    // Pin's `hello_via`: the name of the outermost instance its token walks
+    // through (`u1` for `pin:u1/a/Y`), no value in the current schematic. One
+    // Pin has a value for each place its Schematic is instantiated.
+    le::ext::ComputedValue via(le::ext::ExtensionContext &, const le::ext::ReadView &view, le::PinId, const le::Occurrence &occurrence)
+    {
+        if (occurrence.empty())
+            return std::monostate{};
+        return view.root().get_instance(occurrence.path.front())->name;
+    }
+}
+
 void le_ext_hello_ext_register(le::ext::Registry &registry)
 {
+    registry.add_property<le::PinId>({.name = "hello_via", .description = "The outermost instance it is reached through"}, via);
+    registry.add_property<le::LibraryId>({.name = "hello_added_order", .description = "Its place among the libraries hello_add_library added"},
+                                         added_order);
     registry.add_create_check<le::HelloResultData>(check_result_create);
     registry.add_update_check<le::HelloResultData, le::HelloResultChanges>(check_result_update);
     registry.add_delete_check<le::HelloResultId>(check_result_delete);

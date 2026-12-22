@@ -73,10 +73,57 @@ namespace le::tokens
         return it == paths.end() ? name : it->second + hierarchy::escape_segment(name);
     }
 
+    Occurrence named_occurrence(const Lookup &lk, const ObjectId &id)
+    {
+        SchematicId owner;
+        const auto in_schematic = [&](const auto *data)
+        {
+            if (data)
+                owner = data->schematic;
+        };
+        if (const auto *instance = std::get_if<InstanceId>(&id))
+            in_schematic(lk.root.get_instance(*instance));
+        else if (const auto *net = std::get_if<NetId>(&id))
+            in_schematic(lk.root.get_net(*net));
+        else if (const auto *port = std::get_if<PortId>(&id))
+            in_schematic(lk.root.get_port(*port));
+        else if (const auto *net_bus = std::get_if<NetBusId>(&id))
+            in_schematic(lk.root.get_net_bus(*net_bus));
+        else if (const auto *port_bus = std::get_if<PortBusId>(&id))
+            in_schematic(lk.root.get_port_bus(*port_bus));
+        else if (const auto *pin = std::get_if<PinId>(&id))
+        {
+            if (const PinData *data = lk.root.get_pin(*pin))
+                in_schematic(lk.root.get_instance(data->instance));
+        }
+        else
+            return {};
+        Occurrence named;
+        if (owner == lk.schematic)
+            return named;
+        if (!lk.occurrence.empty())
+        {
+            const std::vector<SchematicId> reached = hierarchy::occurrence_schematics(lk.root, lk.schematic, lk.occurrence);
+            if (const auto at = std::ranges::find(reached, owner); at != reached.end())
+            {
+                named.path.assign(lk.occurrence.path.begin(), lk.occurrence.path.begin() + (at - reached.begin()));
+                return named;
+            }
+        }
+        const auto &paths = schematic_paths(lk);
+        if (const auto it = paths.find(owner); it != paths.end())
+        {
+            // The path ends in "/", which split_path refuses.
+            const std::string_view path(it->second);
+            hierarchy::descend_exact(lk.root, lk.schematic, hierarchy::split_path(path.substr(0, path.size() - 1)), named);
+        }
+        return named;
+    }
+
     SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked)
     {
         const std::vector<std::string> segments = hierarchy::split_path(name);
-        if (segments.size() < 2)
+        if (segments.empty())
             return SchematicId{};
         leaf = segments.back();
         return hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1), walked);

@@ -42,6 +42,12 @@ int hello_libraries_added_cmd()
     return context().with_data<hello::State>([](const hello::State &state) { return state.libraries_added; });
 }
 
+void hello_forget_added_cmd()
+{
+    le::ext::ExtensionContext ctx = context();
+    hello::forget_added(ctx);
+}
+
 void le_ext_hello_ext_init_tcl(Tcl_Interp *interp)
 {
     Tcl_CreateObjCommand(interp, "hello_ext_info", info_command, nullptr, nullptr);

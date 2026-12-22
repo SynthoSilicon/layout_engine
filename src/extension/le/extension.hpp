@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <shared_mutex>
@@ -201,19 +202,57 @@ namespace le::ext
         /// get_properties, report_properties, the Properties panel and its
         /// CSV show it after the stored properties (when it has a value),
         /// and `-filter {.name > 2}` compares it - once per object the
-        /// search considers. `get` runs under the caller's lock with its
-        /// view, on whichever thread reads, so it must only read, from
-        /// `view` and its own data<T>() state, and should be cheap: cache
-        /// anything expensive. Return std::monostate for no value.
+        /// search considers. `ctx` is this extension's, on the session being
+        /// read. `get` runs under the caller's lock with its view, on
+        /// whichever thread reads, so it must only read, from `view` and
+        /// ctx.with_data<T>(), and should be cheap: cache anything
+        /// expensive. Everything of `ctx` that takes the session's lock
+        /// (read(), write(), transaction(), current_*()) deadlocks here:
+        /// use `view`. Return std::monostate for no value.
         /// Refused, with a warning, if the name isn't valid, the class has
         /// it already, or it lacks the prefix on another owner's class.
+        template <typename IdT>
+        bool add_property(PropertyInfo info, std::function<ComputedValue(ExtensionContext &ctx, const ReadView &view, IdT id)> get)
+        {
+            if (!get)
+                return add_property<IdT>(std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false,
+                                 [get = std::move(get)](ExtensionContext &ctx, const ReadView &view, const ObjectId &id, const Occurrence &)
+                                 { return get(ctx, view, std::get<IdT>(id)); });
+        }
+        /// @brief The same, for a value that differs between the places a
+        /// netlist object (Instance, Net, Port, Pin, NetBus, PortBus)
+        /// appears in the hierarchy. A Design has one Schematic however
+        /// often it's instantiated, so `pin:u1/a/Y` and `pin:u2/a/Y` are
+        /// one `id`; `occurrence` tells them apart: the Instances walked to
+        /// it from the current Schematic (view.current_schematic()), as in
+        /// its token. Empty for an object of the current Schematic, of one
+        /// it doesn't reach, or of any other class.
+        template <typename IdT>
+        bool add_property(PropertyInfo info,
+                          std::function<ComputedValue(ExtensionContext &ctx, const ReadView &view, IdT id, const Occurrence &occurrence)> get)
+        {
+            if (!get)
+                return add_property<IdT>(std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/true,
+                                 [get = std::move(get)](ExtensionContext &ctx, const ReadView &view, const ObjectId &id, const Occurrence &occurrence)
+                                 { return get(ctx, view, std::get<IdT>(id), occurrence); });
+        }
+        /// @brief The same, for a value computed from the database alone.
         template <typename IdT>
         bool add_property(PropertyInfo info, std::function<ComputedValue(const ReadView &view, IdT id)> get)
         {
             if (!get)
-                return add_property_(variant_index<IdT>(), std::move(info), nullptr);
-            return add_property_(variant_index<IdT>(), std::move(info),
-                                 [get = std::move(get)](const ReadView &view, const ObjectId &id) { return get(view, std::get<IdT>(id)); });
+                return add_property<IdT>(std::move(info), nullptr);
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false,
+                                 [get = std::move(get)](ExtensionContext &, const ReadView &view, const ObjectId &id, const Occurrence &)
+                                 { return get(view, std::get<IdT>(id)); });
+        }
+        /// @brief Refused: a property needs a getter.
+        template <typename IdT>
+        bool add_property(PropertyInfo info, std::nullptr_t)
+        {
+            return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false, nullptr);
         }
 
         /// @brief Records where an extension's files are (le_shell does,
@@ -233,7 +272,8 @@ namespace le::ext
             else
                 return variant_index<IdT, I + 1>();
         }
-        bool add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(const ReadView &, const ObjectId &)> get);
+        using PropertyGetter = std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &, const Occurrence &)>;
+        bool add_property_(size_t kind, PropertyInfo info, bool uses_occurrence, PropertyGetter get);
 
         std::vector<ExtensionInfo> extensions_;
         std::map<std::string, SettingsSection> settings_;

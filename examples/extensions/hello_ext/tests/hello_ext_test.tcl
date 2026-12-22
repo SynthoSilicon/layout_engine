@@ -22,6 +22,30 @@ expect "after adding a library" [hello_library_count] 1
 expect "libraries counted" [hello_libraries_added] 1
 expect "library name" [get_libraries -filter {.name == hello_world}] library:hello_world
 
+# A computed property that reads hello_ext's own state, set by the command.
+expect "a property from state" [get_properties library:hello_world .hello_added_order] 1
+expect "in every property" [dict get [get_properties library:hello_world] hello_added_order] 1
+expect "a filter on it" [get_libraries -filter {.hello_added_order == 1}] library:hello_world
+expect "a filter past it" [get_libraries -filter {.hello_added_order > 1}] {}
+# report_properties prints: catch what it puts.
+rename ::puts ::_hello_real_puts
+set printed {}
+proc ::puts {args} { append ::printed [lindex $args end] "\n" }
+try {
+    report_properties library:hello_world
+} finally {
+    rename ::puts {}
+    rename ::_hello_real_puts ::puts
+}
+if {![regexp {hello_added_order:\s+1\n} $printed]} {
+    error "report_properties doesn't show hello_added_order: $printed"
+}
+
+# The state changes without the database changing: every read sees it.
+hello_forget_added
+expect "gone from the property" [get_properties library:hello_world .hello_added_order] {}
+expect "gone from every property" [dict exists [get_properties library:hello_world] hello_added_order] 0
+
 # Adding the library was one undo step.
 undo
 expect "after undo" [hello_library_count] 0
@@ -345,6 +369,29 @@ expect "-of a listed pin" [get_hello_probes -of pin:u_mid/u_out/y] $probe
 expect "-of a listed note" [get_hello_probes -of $note] $probe
 expect_error "a token that names nothing" \
     {create_hello_probe -library $probe_lib -name p2 -pins {pin:u_mid2/u_leaf/a pin:u_mid9/u_leaf/a}} "*unknown pin*u_mid9*"
+
+# A computed property that depends on the occurrence: one Pin, a value for
+# each place its schematic is instantiated.
+expect "in one placement" [get_properties pin:u_mid/u_leaf/a .hello_via] u_mid
+expect "in the other" [get_properties pin:u_mid2/u_leaf/a .hello_via] u_mid2
+expect "in every property" [dict get [get_properties pin:u_mid2/u_leaf/a] hello_via] u_mid2
+expect "none in the current schematic" [get_properties pin:u_mid/a .hello_via] {}
+set both {instance:u_mid/u_leaf instance:u_mid2/u_leaf}
+expect "filtered on, in each -of's occurrence" [get_pins -of $both a -filter {.hello_via == u_mid2}] pin:u_mid2/u_leaf/a
+expect "filtered on across hierarchy" [get_pins -leaf -of net:n1 -filter {.hello_via == u_mid2}] pin:u_mid2/u_leaf/a
+expect "past occurrence references" [get_properties $probe .pins.hello_via] {u_mid2 u_mid}
+rename ::puts ::_hello_real_puts
+set printed {}
+proc ::puts {args} { append ::printed [lindex $args end] "\n" }
+try {
+    report_properties pin:u_mid2/u_leaf/a
+} finally {
+    rename ::puts {}
+    rename ::_hello_real_puts ::puts
+}
+if {![regexp {hello_via:\s+u_mid2\n} $printed]} {
+    error "report_properties doesn't show hello_via: $printed"
+}
 
 # Gone when its placement is: an Instance on the path deleted, the probe
 # reads unset; undo brings both back.

@@ -656,6 +656,53 @@ registry.add_property<le::InstanceId>(
     { return static_cast<int64_t>(view.root().get_instance_pins(id).size()); });
 ```
 
+A getter that reads your extension's own state takes its `ExtensionContext`
+first, on the session being read. Here a mutation listener (or a Tcl
+command) keeps `State::loads` up to date, and the property looks it up:
+
+```cpp
+registry.add_property<le::NetId>(
+    {.name = "my_ext_load", .description = "The net's load"},
+    [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::NetId id) -> le::ext::ComputedValue
+    {
+        return ctx.with_data<State>([&](const State &state) -> le::ext::ComputedValue
+        {
+            const auto found = state.loads.find(id);
+            if (found == state.loads.end())
+                return std::monostate{};
+            return found->second;
+        });
+    });
+```
+
+A Design has one Schematic however often it's instantiated, so `pin:u1/a/Y`
+and `pin:u2/a/Y` are the same `PinId`. A getter whose value differs between
+them (a slack, an arrival) takes a `const le::Occurrence &` last, which says
+which one is being read:
+
+```cpp
+registry.add_property<le::PinId>(
+    {.name = "my_ext_slack", .description = "The pin's slack"},
+    [](le::ext::ExtensionContext &ctx, const le::ext::ReadView &, le::PinId id, const le::Occurrence &occurrence) -> le::ext::ComputedValue
+    {
+        return ctx.with_data<State>([&](const State &state) -> le::ext::ComputedValue
+        {
+            const auto found = state.slacks.find(le::OccurrenceOf<le::PinId>{id, occurrence});
+            if (found == state.slacks.end())
+                return std::monostate{};
+            return found->second;
+        });
+    });
+```
+
+- **The occurrence:** the Instances walked to the object from the current
+  Schematic (`view.current_schematic()`), the same ones its token names, so
+  `get_pins -filter {.my_ext_slack < 0}` returns only the occurrences that
+  fail. It's empty for an object of the current Schematic, of one it
+  doesn't reach, or of a class other than Instance, Net, Port, Pin, NetBus
+  and PortBus. When the reader names no occurrence (the Properties panel,
+  or an id alone in C++), it's the one the object's token shows: the
+  shortest path. Take it only if you use it: it's worked out on every read.
 - **Where it shows:** `get_properties` (`get_properties $inst
   .my_ext_pin_count`, and in every property's dict), `report_properties`,
   the Properties panel and its CSV, `ReadView::properties`/`property`, and
@@ -676,9 +723,15 @@ registry.add_property<le::InstanceId>(
 - **Cost and threading:** the getter runs on every read - once per object a
   filtered search considers - on whichever thread reads (the console, the
   GUI), under that reader's lock, with its view. It must only read (`view`
-  and your own `data<T>()`, guarded if another thread writes it) and
-  should be cheap: keep anything expensive in `data<T>()`, updated by a
-  mutation listener, and look it up.
+  and your own state, through `ctx.with_data<T>()`) and should be cheap:
+  keep anything expensive in that state, updated by a mutation listener,
+  and look it up.
+- **Locks:** the reader already holds the session's lock, so a getter never
+  calls `ctx.read()`, `ctx.write()`, `ctx.transaction()` or
+  `ctx.current_*()`: use `view`. And since a getter waits for your state
+  while holding that lock, don't open a view inside a `with_data<T>()`
+  callback on the same state anywhere else: the two would wait for each
+  other. Open the view first, or copy what you need out of the callback.
 
 ## Database classes
 
@@ -1537,7 +1590,9 @@ The first version.
   take (a `le::Icon` converts to one).
 - Computed properties (added in 0.3, without a version bump: it can't
   break an extension): `Registry::add_property<IdT>(PropertyInfo, getter)`,
-  `ComputedValue`, and `ExtensionInfo::prefix`.
+  `ComputedValue`, and `ExtensionInfo::prefix`. A getter may take an
+  `ExtensionContext &` first, to read its extension's state, and then a
+  `const Occurrence &` last, for a value per occurrence.
 - Physical quantity field types and user units (added in 0.3, without a
   version bump: it can't break an extension): field types `time`,
   `capacitance`, `resistance`, `voltage`, `current`, `power`, `frequency`;
@@ -1639,3 +1694,7 @@ The first version.
   `has_current_access=True` (Technology, or an extension's class with no
   parent) lists every object instead of only the current one (or none);
   the current object still scopes its children's gets and short tokens.
+- `-of` with an unknown token (changed after 0.3.1, without a version bump):
+  every `get_<type>s -of` fails when a token names no object instead of
+  searching its default scope, as the generated `get_<type>s_cmd` does for
+  a nonempty `of_` token.
