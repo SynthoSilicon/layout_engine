@@ -2517,7 +2517,7 @@ Creates a NetBus and returns its token. NetBus: A multi-bit bus grouping of a Sc
 
 ### create_net_parasitics
 
-`create_net_parasitics -rc_corner <token> -net <token> [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] -source <str> -node_count <int> [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+`create_net_parasitics -rc_corner <token> -net <token> [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-part_instances <token...>] -source <str> -node_count <int> [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-part_sources <str...>] [-part_node_start <uint...>] [-part_res_start <uint...>] [-part_cap_start <uint...>] [-part_cc_start <uint...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
 
 Creates a NetParasitics and returns its token. NetParasitics: The RC network of one net placement at one RC corner, as an extractor, a SPEF file or an estimate gives it: nodes, resistors between them, ground capacitances and coupling capacitances to other nets' nodes. Parasitics are not saved by write_db
 
@@ -2528,6 +2528,7 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement |
 | `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance |
+| `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file |
 | `-source` | `str` | yes | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | yes | How many nodes the network has, numbered from 0 |
 | `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
@@ -2543,6 +2544,11 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
 | `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
+| `-part_node_start` | `uint...` | no | The first node of each block's part |
+| `-part_res_start` | `uint...` | no | The first resistor of each block's part |
+| `-part_cap_start` | `uint...` | no | The first ground capacitance of each block's part |
+| `-part_cc_start` | `uint...` | no | The first coupling capacitance of each block's part |
 | `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units) |
 | `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units) |
 | `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units) |
@@ -2831,7 +2837,7 @@ Resolves instances whose design wasn't known when they were read - e.g. after a 
 
 `read_spef [-rc_corner <corner>] [-scale_res <factor>] [-scale_cap <factor>] [-scale_coupling <factor>] [-path <instance>] <filename> [-help]`
 
-Reads the RC networks of a SPEF file into net parasitics at an RC corner, made if it doesn't exist, and returns the corner's token. Nets, pins and ports are found by name from the current schematic; a net that crosses hierarchy may be named by any of its segments. A net that already has parasitics at the corner gets the file's instead, and nets not in the file keep theirs. A value given as min:typ:max is read as its typical value. Nets and pins the design doesn't have, and coupling capacitances to nets not in the file (which become ground capacitances), are reported as warnings with a count; inductors, physical nets and *DEFINE are ignored. An error in the file is reported with its line, and nothing is read. It is one undo step. Parasitics are not saved by write_db.
+Reads the RC networks of a SPEF file into net parasitics at an RC corner, made if it doesn't exist, and returns the corner's token. Nets, pins and ports are found by name from the current schematic; a net that crosses hierarchy may be named by any of its segments. Reading is not incremental: the parasitics at the corner of everything the file describes are cleared first, including nets it doesn't have. With -path the file describes a block from its pins inward, and it joins the file of the level above at those pins, whichever is read first; without -path it describes the design but for blocks with files of their own, which keep theirs. A file extracted flat can't be combined with files of its blocks, which is an error. A value given as min:typ:max is read as its typical value. Nets and pins the design doesn't have, and coupling capacitances to nets not in the file (which become ground capacitances), are reported as warnings with a count; inductors, physical nets and *DEFINE are ignored. After an error nothing is read and the corner is as it was. It is one undo step. Parasitics are not saved by write_db.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2901,7 +2907,7 @@ Changes the given fields of a NetBus; omitted flags leave a field unchanged.
 
 ### update_net_parasitics
 
-`update_net_parasitics <id> [-rc_corner <token>] [-net <token>] [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-source <str>] [-node_count <int>] [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
+`update_net_parasitics <id> [-rc_corner <token>] [-net <token>] [-node_pins <token...>] [-node_ports <token...>] [-cc_other <token...>] [-part_instances <token...>] [-source <str>] [-node_count <int>] [-node_pin_index <uint...>] [-node_port_index <uint...>] [-node_x <um...>] [-node_y <um...>] [-node_names <str...>] [-res_a <uint...>] [-res_b <uint...>] [-res_ohms <resistance...>] [-cap_node <uint...>] [-cap_farads <capacitance...>] [-cc_node <uint...>] [-cc_other_node <uint...>] [-cc_farads <capacitance...>] [-part_sources <str...>] [-part_node_start <uint...>] [-part_res_start <uint...>] [-part_cap_start <uint...>] [-part_cc_start <uint...>] [-c1 <capacitance>] [-r <resistance>] [-c2 <capacitance>] [-help]`
 
 Changes the given fields of a NetParasitics; omitted flags leave a field unchanged.
 
@@ -2912,6 +2918,7 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement; an empty value clears it |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement; an empty value clears it |
 | `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; an empty value clears it |
+| `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file; an empty value clears it |
 | `-source` | `str` | no | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | no | How many nodes the network has, numbered from 0 |
 | `-node_pin_index` | `uint...` | no | The node each of node_pins sits on |
@@ -2927,6 +2934,11 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
 | `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
+| `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
+| `-part_node_start` | `uint...` | no | The first node of each block's part |
+| `-part_res_start` | `uint...` | no | The first resistor of each block's part |
+| `-part_cap_start` | `uint...` | no | The first ground capacitance of each block's part |
+| `-part_cc_start` | `uint...` | no | The first coupling capacitance of each block's part |
 | `-c1` | `capacitance` | no | A reduced pi model's near capacitance (SPEF *R_NET) (in the session's capacitance unit: report_units); an empty value clears it |
 | `-r` | `resistance` | no | A reduced pi model's resistance (in the session's resistance unit: report_units); an empty value clears it |
 | `-c2` | `capacitance` | no | A reduced pi model's far capacitance (in the session's capacitance unit: report_units); an empty value clears it |
