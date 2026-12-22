@@ -160,8 +160,11 @@ jobs:
           key: ccache-clang-build-${{ github.run_id }}
 
   # Line and branch coverage of the whole test suite, as a table on the run's
-  # summary page and the full reports as an artifact. No threshold: failing
-  # tests are named in the summary and fail the other jobs, not this one. No
+  # summary page and the full reports as an artifact. No threshold, and a
+  # failing ctest test doesn't fail this job (it does the others): the
+  # summary names it. The runner has no display, so code that needs a window
+  # shows as not run. llvm-cov's "functions have mismatched data" is normal:
+  # most binaries hold unused copies of header functions another one runs. No
   # ccache: the repository's cache is already full, and another 2 GB would
   # evict the PR jobs'.
   coverage:

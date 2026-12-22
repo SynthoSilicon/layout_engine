@@ -101,8 +101,9 @@ codegen's and `le`'s unit tests under coverage.py into
 `python3 scripts/coverage_summary.py . build_cov` prints the C++ report as a
 table per module, leaving out the tests themselves. CI's `coverage` job does
 all of this nightly: the table is on the run's summary page and the reports
-are its `coverage` artifact, kept 30 days. There is no minimum. To run it on a
-branch: `gh workflow run ci.yml --ref <branch> -f full=false -f coverage=true`.
+are its `coverage` artifact, kept 30 days. There is no minimum. The
+runner has no display, so GUI code that needs a window shows as not run. To run
+it on a branch: `gh workflow run ci.yml --ref <branch> -f full=false -f coverage=true`.
 
 ## With the machine's own packages
 
