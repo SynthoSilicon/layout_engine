@@ -138,6 +138,8 @@
 int read_lef(const char *path, const char *library_name);
 int read_def(const char *path, const char *library_name);
 int read_def_placements_cmd(const char *path, const char *layout_token);
+const char *read_spef_cmd(const char *path, const char *corner, double scale_res, double scale_cap, double scale_coupling, const char *instance);
+int write_spef_cmd(const char *path, const char *corner);
 const char *replace_report_table_cmd(const char *name, const char *description, const char *source,
                                      const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows);
 int delete_report_tables_cmd(const char *source);

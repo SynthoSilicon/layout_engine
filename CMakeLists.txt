@@ -774,7 +774,7 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # database file (.led, walking codegen's native_tables.hpp). ---
 add_library(io STATIC
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
-    src/io/sv_reader.cpp
+    src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
     src/io/native_format.cpp src/io/migration_steps.cpp
 )
 add_dependencies(io lef_lib def_lib)
@@ -800,7 +800,7 @@ target_link_libraries(io
 # API (api.hpp) every front end calls. Compiled: LeHandle's real definition
 # (le_handle.hpp) stays out of both public headers. ---
 add_library(api STATIC src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
-    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/extension.cpp src/api/views.cpp
+    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
     src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
 # need the build tree's root on their include path (and the codegen step)
@@ -1068,6 +1068,16 @@ if(SWIG_FOUND AND TCL_FOUND)
             $<TARGET_FILE:le_tcl>
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
             ${CMAKE_CURRENT_SOURCE_DIR}/src/api/tests/fixtures/testcell.lef
+    )
+
+    # read_spef and write_spef (src/tcl/tests/spef_test.tcl).
+    add_test(
+        NAME le_tcl_spef
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/spef_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
     )
 
     # Report tables (src/tcl/tests/report_tables_test.tcl).
@@ -1432,6 +1442,7 @@ add_executable(backend_tests
     src/io/tests/sv_reader_test.cpp
     src/io/tests/verilog_stub_writer_test.cpp
     src/io/tests/native_format_test.cpp
+    src/io/tests/spef_reader_test.cpp
     src/io/tests/golden_files_test.cpp
     src/api/tests/api_test.cpp
     src/api/tests/le_handle_test.cpp
@@ -1450,6 +1461,7 @@ add_executable(backend_tests
     src/api/tests/read_undo_test.cpp
     src/api/tests/def_placements_test.cpp
     src/api/tests/report_tables_test.cpp
+    src/api/tests/spef_test.cpp
     src/api/tests/selection_test.cpp
     src/api/tests/power_grid_port_markers_test.cpp
     src/api/tests/delete_pieces_test.cpp

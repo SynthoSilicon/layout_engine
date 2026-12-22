@@ -448,6 +448,7 @@ database change, except reading a file. Every read is on `ReadView` and
 | `add_ruler(points)`, `finish_ruler()`, `clear_rulers()` | Adds a finished ruler (at least 2 points), finishes the one being drawn, or removes them all. |
 | `read_lef(path, library)`, `read_def(path, library)`, `read_verilog(files, netlist, library)`, `read_db(path, with_session)` | Read a file, as the Tcl commands do. A read is part of the open undo step and tells mutation listeners `everything`. |
 | `read_def_placements(path, layout)` | Sets each Placement of `layout` (the current Layout if invalid) that a placed DEF component names to the component's status, location and orientation, reading only DESIGN, UNITS and COMPONENTS. Fails, changing nothing, if the DEF is of another design, has no COMPONENTS, or an update is refused. A component with no placement is skipped; one placing another cell or with an unrecognized orientation is left out. Returns a `le::DefPlacementsReport` (how many changed, unmatched components, cell mismatches, invalid components); recorded like any edit, so mutation listeners see each changed Placement. |
+| `read_spef(path, options)`, `write_spef(path, corner)` | Read a SPEF file into the `NetParasitics` of an RC corner (`le::SpefReadOptions`: corner name, scales, instance path), returning a `le::SpefReport`, and write a corner's (the only one's if left out). See `docs/PARASITICS.md`. A read is undoable, like any edit. |
 | `write_lef(path, abstracts, library, layers)`, `write_def(path, layout)`, `write_db(path, with_session)`, `write_verilog_stubs(path, library)` | Write one; leaving out the Abstracts, Layout or Library means the current one, as in Tcl. |
 
 **Report tables.** A `le::ReportTable` holds a check's results for the
@@ -1549,6 +1550,9 @@ The first version.
   extension): the core `RcCorner` and `NetParasitics` classes,
   `<le/parasitics.hpp>`'s `ParasiticsBuilder` and
   `le::edit::check_net_parasitics` (`docs/PARASITICS.md`).
+- SPEF (added in 0.3, without a version bump: it can't break an
+  extension): `WriteView::read_spef` and `write_spef`, with
+  `SpefReadOptions` and `SpefReport`; Tcl `read_spef` and `write_spef`.
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for

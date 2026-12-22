@@ -29,7 +29,7 @@ placement's network at that corner.
 | `node_pins`, `node_pin_index` | Each pin that is a node (in its placement), and the node it's on |
 | `node_ports`, `node_port_index` | The same for the net's ports, when the net is in the current Schematic |
 | `node_x`, `node_y` | Each node's location in dbu, or both empty |
-| `node_names` | Each node's name (SPEF's `n42:3`), or empty |
+| `node_names` | Each node's name, spelled as [SPEF](#spef) spells it (`n42:3`), or empty |
 | `res_a`, `res_b`, `res_ohms` | One resistor per index: its two nodes and its resistance |
 | `cap_node`, `cap_farads` | One ground capacitance per index: its node and value |
 | `cc_node`, `cc_other`, `cc_other_node`, `cc_farads` | One coupling capacitance per index: its node, the other net's `NetParasitics` at the same corner, that net's node, and the value |
@@ -97,3 +97,73 @@ get_net_parasitics -of net:u_core/n42
 ```
 
 With the default units, `-res_ohms` is in kohm and `-cap_farads` in pF.
+
+## SPEF
+
+`read_spef` and `write_spef` (Tcl), or `WriteView::read_spef(path, options)`
+and `write_spef(path, corner)` (C++), read and write SPEF (IEEE 1481), the
+usual file form of this data.
+
+```tcl
+read_spef -rc_corner cworst top.spef            ;# -> rc_corner:cworst
+read_spef -rc_corner cworst -path u_core core.spef
+write_spef -rc_corner cworst out.spef
+```
+
+```cpp
+le::ext::WriteView view = ctx.write("read spef");
+const auto report = view.read_spef("top.spef", {.corner = "cworst"});  // std::expected<le::SpefReport, std::string>
+```
+
+### Reading
+
+- **Sections.** The header, `*NAME_MAP`, `*D_NET` (`*CONN`, `*CAP`, `*RES`)
+  and `*R_NET`'s `*C2_R1_C1`, as `c1`, `r`, `c2` (the first driver's, if
+  there are several). A `min:typ:max` value is its typical one. `*PORTS`
+  and `*LOADS` are read past; `*INDUC`, `*D_PNET`, `*R_PNET`, `*DEFINE` and
+  `*PDEFINE` are ignored, with one warning.
+- **Names** are found from the current Schematic. A net may be named by any
+  of its segments; its object names the canonical one. A `*I` is a leaf
+  pin, a `*P` a top port. A `/` that is part of an Instance or Net name may
+  be escaped or not.
+- **`-path u_core`** reads a block's own file: every name is below that
+  instance, and its `*P` entries are the instance's pins, which are nodes
+  without a pin. A net that crosses the block's boundary gets only what the
+  file has of it, in place of any network it had.
+- **Nodes** are numbered as the `*CONN` entries come, then the others in
+  name order. `node_names` spells them one way whatever the file declares:
+  `/`, `:` and `[ ]` as divider, delimiter and bus delimiters, and a
+  backslash before any other character that isn't a letter, digit or `_`.
+- **Locations** are kept if every node of the net has one and a Technology
+  gives dbu.
+- **Coupling capacitances** between the same two nodes are added up. One to
+  a net or node not in the file becomes a ground capacitance.
+- **Existing objects.** A net's object at the corner is updated in place.
+  Nets not in the file keep theirs, but their couplings to an updated net
+  become ground capacitances, since that net's nodes are new.
+- **Errors.** A syntax or unit error is reported as `file:line: what`, and
+  nothing is read. A read is one undo step.
+
+These are warnings, each with a count (and in `le::SpefReport`):
+
+| Message | Meaning |
+|---|---|
+| `N net(s) aren't in the design, skipped` | No Net of that name below the current Schematic (or `-path`) |
+| `N section(s) name a net an earlier one gave, skipped` | Two segments of one net, or the same name twice |
+| `N connection(s) aren't a leaf pin or port on their net, read as plain nodes` | The node is kept, without a pin |
+| `N coupling capacitance(s) reach nets or nodes not in the file, grounded` | |
+| `N coupling capacitance(s) of nets not in the file reached replaced nets, grounded` | |
+| `ignored N inductor(s) and N physical-net or *DEFINE section(s)` | |
+
+### Writing
+
+Files are in 1 NS, 1 FF, 1 OHM and 1 HENRY, with `/`, `:` and `[ ]`. A node
+is written as its pin (`inst:pin`) or port, else by its `node_names` entry
+if that names a node of the net, else as `net:N`. An object with only a pi
+model is an `*R_NET`; one that also has a network is a `*D_NET` of the
+network. SPEF has one pin per node, so a second pin on a node is written as
+a node of its own, joined by a 0 ohm resistor. Reading a written file gives
+the same objects, with capacitances to within rounding.
+
+`*R_NET` sections list `*CONN`, which SPEF doesn't have there, so that the
+pins read back.

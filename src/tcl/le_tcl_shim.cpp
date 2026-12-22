@@ -345,6 +345,33 @@ int read_def_placements_cmd(const char *path, const char *layout_token)
     return error.empty() ? 0 : fail(error + " - left unchanged");
 }
 
+const char *read_spef_cmd(const char *path, const char *corner, double scale_res, double scale_cap, double scale_coupling, const char *instance)
+{
+    le::WriteView view = write_view();
+    const auto report = view.read_spef(path ? path : "", {.corner = le::tokens::strip_prefix(corner, "rc_corner:").value_or(corner ? corner : ""),
+                                                          .scale_res = scale_res,
+                                                          .scale_cap = scale_cap,
+                                                          .scale_coupling = scale_coupling,
+                                                          .instance = le::tokens::strip_prefix(instance, "instance:").value_or(instance ? instance : "")});
+    if (!report)
+        return fail_text("read_spef: " + report.error());
+    return return_string(format_rc_corner_id(lookup(view), report->corner));
+}
+
+int write_spef_cmd(const char *path, const char *corner)
+{
+    le::WriteView view = write_view();
+    le::RcCornerId id;
+    if (corner && *corner)
+    {
+        const std::string name = le::tokens::strip_prefix(corner, "rc_corner:").value_or(corner);
+        id = view.root().get_rc_corner_by_name(name);
+        if (!id.valid())
+            return fail(std::format("unknown RC corner '{}'", name));
+    }
+    return status(view.write_spef(path ? path : "", id));
+}
+
 const char *replace_report_table_cmd(const char *name, const char *description, const char *source,
                                      const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows)
 {

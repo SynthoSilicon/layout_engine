@@ -163,7 +163,7 @@ set ::command_categories {}
 foreach {_le_category _le_names} {
     Abstract {read_lef write_lef}
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
-    Schematic {read_verilog write_verilog_stubs link get_nets get_ports get_instances delete_net update_instance update_net}
+    Schematic {read_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -1990,6 +1990,58 @@ register_command_help write_def \
     {
         {-layout {type token required 0 description {Layout to write - defaults to the current Layout}}}
         {<filename> {type file required 1 description {Output DEF file path}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+# SPEF files, read into and written from NetParasitics (docs/PARASITICS.md).
+proc read_spef {args} {
+    _return_usage_if_help read_spef $args
+    set opts [_parse_options read_spef {-rc_corner default -scale_res 1 -scale_cap 1 -scale_coupling 1 -path {}} $args {} positional]
+    if {[llength $positional] != 1} {
+        error "read_spef: expected exactly one <filename> argument, got \"$positional\""
+    }
+    foreach flag {-scale_res -scale_cap -scale_coupling} {
+        if {![string is double -strict [dict get $opts $flag]]} {
+            error "read_spef: $flag must be a number, got \"[dict get $opts $flag]\""
+        }
+    }
+    set corner [read_spef_cmd [_expand_path [lindex $positional 0]] [dict get $opts -rc_corner] [dict get $opts -scale_res] \
+        [dict get $opts -scale_cap] [dict get $opts -scale_coupling] [dict get $opts -path]]
+    if {$corner eq {}} {
+        error [last_error_cmd]
+    }
+    return $corner
+}
+register_command_help read_spef \
+    "read_spef \[-rc_corner <corner>\] \[-scale_res <factor>\] \[-scale_cap <factor>\] \[-scale_coupling <factor>\] \[-path <instance>\] <filename> \[-help\] - Reads a SPEF file's parasitics into an RC corner" \
+    "Reads the RC networks of a SPEF file into net parasitics at an RC corner, made if it doesn't exist, and returns the corner's token. Nets, pins and ports are found by name from the current schematic; a net that crosses hierarchy may be named by any of its segments. A net that already has parasitics at the corner gets the file's instead, and nets not in the file keep theirs. A value given as min:typ:max is read as its typical value. Nets and pins the design doesn't have, and coupling capacitances to nets not in the file (which become ground capacitances), are reported as warnings with a count; inductors, physical nets and *DEFINE are ignored. An error in the file is reported with its line, and nothing is read. It is one undo step. Parasitics are not saved by write_db." \
+    {
+        {-rc_corner {type str required 0 description {RC corner to read into, a name or a token - created if it doesn't exist; default if omitted}}}
+        {-scale_res {type double required 0 description {Factor to multiply resistances by}}}
+        {-scale_cap {type double required 0 description {Factor to multiply ground capacitances by}}}
+        {-scale_coupling {type double required 0 description {Factor to multiply coupling capacitances by}}}
+        {-path {type str required 0 description {Instance the file describes, a path or a token - its names are below that instance; the current schematic if omitted}}}
+        {<filename> {type file required 1 description {SPEF file to read}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc write_spef {args} {
+    _return_usage_if_help write_spef $args
+    set opts [_parse_options write_spef {-rc_corner {}} $args {} positional]
+    if {[llength $positional] != 1} {
+        error "write_spef: expected exactly one <filename> argument, got \"$positional\""
+    }
+    if {[write_spef_cmd [_expand_path [lindex $positional 0]] [dict get $opts -rc_corner]] != 0} {
+        error "write_spef: [last_error_cmd]"
+    }
+    return ""
+}
+register_command_help write_spef \
+    "write_spef \[-rc_corner <corner>\] <filename> \[-help\] - Writes an RC corner's parasitics as a SPEF file" \
+    "Writes the net parasitics at an RC corner as a SPEF file, naming nets and pins from the current schematic, in ns, fF and ohms. A net with only a reduced pi model is written as an *R_NET, any other as a *D_NET. Two pins on one node are written as two nodes joined by a 0 ohm resistor. Parasitics of nets not in the current design are skipped with a warning." \
+    {
+        {-rc_corner {type str required 0 description {RC corner to write, a name or a token - may be omitted when there is only one}}}
+        {<filename> {type file required 1 description {Output SPEF file path}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

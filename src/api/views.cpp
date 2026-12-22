@@ -592,6 +592,12 @@ namespace le
     }
     std::expected<void, std::string> WriteView::write_def(const std::string &path, LayoutId layout) { return edit::write_def(*handle_, path, layout); }
 
+    std::expected<SpefReport, std::string> WriteView::read_spef(const std::string &path, const SpefReadOptions &options)
+    {
+        return edit::read_spef(*handle_, path, options);
+    }
+    std::expected<void, std::string> WriteView::write_spef(const std::string &path, RcCornerId corner) { return edit::write_spef(*handle_, path, corner); }
+
     std::expected<ReportTableId, std::string> WriteView::replace_report_table(ReportTableData table)
     {
         return edit::replace_report_table(*handle_, std::move(table));

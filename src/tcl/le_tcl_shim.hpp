@@ -58,6 +58,11 @@ int read_lef(const char *path, const char *library_name);
 int read_def(const char *path, const char *library_name);
 /// @brief read_def -placements_only: `layout_token` empty means the current Layout.
 int read_def_placements_cmd(const char *path, const char *layout_token);
+/// @brief read_spef: the RC corner's token, or "" on an error. `corner`
+/// (made if missing) and `instance` are each a name or a token.
+const char *read_spef_cmd(const char *path, const char *corner, double scale_res, double scale_cap, double scale_coupling, const char *instance);
+/// @brief write_spef: `corner` is a name or a token; empty means the only one.
+int write_spef_cmd(const char *path, const char *corner);
 /// @brief replace_report_table: each of `columns` is {name ?type? ?units?}
 /// (type STRING, INTEGER or REAL, default STRING), each of `rows`
 /// {status cell...}. The new table's token, or "" on an error.
