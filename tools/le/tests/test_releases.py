@@ -98,12 +98,16 @@ class TestReleases(unittest.TestCase):
 
     def test_bundle_of_a_release_project_carries_its_script_extensions(self):
         helpers.fake_release(self.github, self.release_key, "0.3.0")
+        (self.root / "work" / "greet").mkdir(parents=True)
+        helpers.run("git", "init", "-q", cwd=self.root / "work" / "greet")
+        (self.root / "work" / "greet" / "LICENSE").write_text("greet's license\n")
         self.publish("greet", "Greet", "1.0.0")
         self.assertEqual(self.add("greet", "--github", "acme/greet", "--version", ">=1.0", "--publisher", "acme"), 0, self.last_error)
         destination = self.root / "deploy"
         self.assertEqual(self.le("bundle", str(destination)), 0, self.last_error)
         self.assertTrue((destination / "le_shell").exists())
         self.assertTrue((destination / "ext" / "greet" / "tcl" / "greet.tcl").is_file())
+        self.assertEqual((destination / "ext" / "greet" / "LICENSE").read_text(), "greet's license\n")
         index = json.loads((destination / "extensions.json").read_text())
         self.assertEqual([(e["name"], e["dir"]) for e in index["extensions"]], [("greet", "ext/greet")])
 

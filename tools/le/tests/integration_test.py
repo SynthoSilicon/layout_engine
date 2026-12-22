@@ -106,7 +106,8 @@ def main() -> int:
         le(project, "trust", "acme", "@" + str(key) + ".pub")
         le(project, "add", "script_ext", "--github", "acme/script_ext", "--tag", "v0.1.0", "--publisher", "acme")
         my_ext = root / "my_ext"
-        le(root, "new-extension", "my_ext", "--template", "full", "--directory", str(my_ext))
+        le(root, "new-extension", "my_ext", "--template", "full", "--directory", str(my_ext),
+           "--license", "apache-2.0", "--copyright", "Acme")
         le(project, "add", "my_ext", "--path", str(my_ext))
         le(project, "add", "hello_ext", "--path", str(hello_ext))
         if USE_TOOLCHAIN:
@@ -125,6 +126,9 @@ def main() -> int:
         if "hello_ext 0.1.0" not in out:
             raise SystemExit(f"unexpected le shell output:\n{out}")
         run_bundle(project, root / "deployed", script, "hello_ext 0.1.0")
+        for name in ("LICENSE", "NOTICE"):
+            if not list(root.glob(f"deployed*/ext/my_ext/{name}")):
+                raise SystemExit(f"le bundle left out my_ext's {name}")
 
         # Edit the path extension's procs: `le shell` notices and rebuilds.
         procs = hello_ext / "tcl" / "hello_ext.tcl"

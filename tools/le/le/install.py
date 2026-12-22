@@ -386,7 +386,7 @@ def needs_source_build(root: Path) -> Tuple[bool, str]:
 def _write_script_index(state: Path, ordered: List[extension_manifest.Manifest], version: str, api: int,
                         startup: Optional[Path]) -> Path:
     """The project's own extensions.json for a release le_shell: each script
-    extension's procs and resources copied under .le/ext/<name>/."""
+    extension's procs, resources and license files copied under .le/ext/<name>/."""
     ext_root = state / "ext"
     if ext_root.exists():
         shutil.rmtree(ext_root)
@@ -394,7 +394,7 @@ def _write_script_index(state: Path, ordered: List[extension_manifest.Manifest],
     for m in ordered:
         target = ext_root / m.name
         procs = []
-        for path in [*m.tcl_procs, *m.resources]:
+        for path in [*m.tcl_procs, *m.resources, *m.license_files]:
             relative = path.relative_to(m.directory)
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

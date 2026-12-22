@@ -361,7 +361,8 @@ deselect, open and fit views, add rulers, read and write LEF/DEF/Verilog/
 Reports panel and CSV, session only) for a check's results.
 
 **Resources.** Data files listed in `resources` install under
-`ext/xyz_ext/` in a bundle, at the same relative paths.
+`ext/xyz_ext/` in a bundle, at the same relative paths. `LICENSE` and
+`NOTICE` files (any suffix) at the top of the extension go along without being listed.
 
 **Dependencies.** Another extension goes in `[dependencies]` with a
 version constraint; it loads first and must be in the same project. Its
