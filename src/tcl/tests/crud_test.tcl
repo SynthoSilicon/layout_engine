@@ -84,7 +84,8 @@ if {[catch {get_abstracts -of library:testcell} err]} {
 }
 
 # Every get_<type>, on each kind of object its -of takes: a token naming
-# nothing is an error, not a search of the default scope.
+# nothing is an error, not a search of the default scope, and so is an
+# empty list.
 set of_axes 0
 foreach command [lsort [dict keys $::command_help get_*]] {
     if {![catch {$command -of nothing} err] || ![regexp {only accepts (.*): tokens \(got} $err -> kinds]} {
@@ -95,8 +96,21 @@ foreach command [lsort [dict keys $::command_help get_*]] {
         check_true "...naming it ($err)" [string match "$command: \"$kind:NO_SUCH_OBJECT\" names no object*" $err]
         incr of_axes
     }
+    check_true "$command -of an empty list errors" [catch {$command -of {}} err]
+    check_true "...saying so ($err)" [string match "$command: the -of list is empty*" $err]
 }
 check_true "the -of sweep found the searches ($of_axes)" [expr {$of_axes > 30}]
+
+foreach {what script} {
+    "a search that found nothing" {get_designs -of [get_libraries DOES_NOT_EXIST]}
+    "one with a name" {get_designs -of [get_libraries DOES_NOT_EXIST] TESTCELL}
+    "a blank list" {get_designs -of " \n"}
+    "an empty list beside another" {get_designs -of {} -of library:testcell}
+} {
+    check_true "-of $what errors" [catch $script err]
+    check_true "...saying the list is empty" [string match "get_designs: the -of list is empty*" $err]
+}
+check_true "-help still works beside one" [string match "get_designs *" [get_designs -of {} -help]]
 
 # --- Library/Design/Abstract properties (get_properties beyond
 # Terminals) ---

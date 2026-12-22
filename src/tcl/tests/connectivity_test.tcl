@@ -63,6 +63,8 @@ check "filter on it" $n1_segments [get_nets ** -filter {.canonical_net == net:n1
 check "a top-level filter" [list net:n1] [get_nets -filter {.canonical_net == net:n1}]
 
 check_error "-leaf needs -of" {get_pins -leaf} "*-leaf needs -of*"
+check_error "-leaf of no nets" {get_pins -leaf -of [get_nets nope]} "get_pins: the -of list is empty*"
+check_error "-connected of no nets" {get_nets -connected -of [get_nets nope]} "get_nets: the -of list is empty*"
 check_error "-leaf takes nets" {get_pins -leaf -of instance:u_mid} "*-of only accepts net:*"
 check_error "-connected takes nets" {get_nets -connected -of $top} "*-of only accepts net:*"
 check_error "an unknown net" {get_pins -leaf -of net:nope} "*unknown net*"

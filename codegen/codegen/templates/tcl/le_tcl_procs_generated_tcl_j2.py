@@ -155,7 +155,7 @@ set get_{{plural}}_options {}
 lappend get_{{plural}}_options {<name-expr> {type str required 0 description {Pattern (Tcl glob) matched against {{id_field.name}} - several match any of them}}}
 {%- endif %}
 {%- if scope.of_params %}
-lappend get_{{plural}}_options {-of {type token... required 0 description {Search only within these objects (tokens) - the current view if omitted}}}
+lappend get_{{plural}}_options {-of {type token... required 0 description {Search only within these objects (tokens; an empty list is an error) - the current view if omitted}}}
 {%- endif %}
 lappend get_{{plural}}_options {-filter {type expr required 0 description {Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string)}}}
 lappend get_{{plural}}_options {-help {type flag required 0 description {Show this usage message and return immediately}}}
