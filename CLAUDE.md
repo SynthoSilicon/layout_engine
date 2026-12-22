@@ -633,7 +633,8 @@ Coverage: a Clang tree with `-DENABLE_COVERAGE=ON` (plus `LLVM_PROFDATA_EXE`/
 `cmake --build build_cov --target coverage` runs the whole ctest suite and
 reports over every binary, generated code included (`build_cov/coverage/`).
 `coverage-python` runs codegen's and le's unit tests under coverage.py
-(`LE_COVERAGE_PYTHON`).
+(`LE_COVERAGE_PYTHON`). CI's nightly `coverage` job reports both
+(`scripts/coverage_summary.py` writes its table), with no minimum.
 
 Benchmarks (Release builds only): `pipeline_benchmarks` (per-stage, over
 the `aes_scaling_*` tiling fixture in `test_data/`), `pipeline_stage_benchmark`
