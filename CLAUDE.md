@@ -510,9 +510,10 @@ details). codegen fingerprints the schema and compares it with
 `src/database/schema_history/`, failing the build on a change without a
 bump; a new version needs its snapshot (written by the build), a migration
 (`src/database/migrations/`, drafted by `--target makemigration`) and golden
-files (`src/io/tests/golden/<version>/`), all committed together. Before the
-first release a change may re-baseline instead of migrating
-(plans/NATIVE_FILE_FORMAT_RESEARCH.md §4.1).
+files (`src/io/tests/golden/<version>/`), all committed together. Never
+re-baseline: users have saved `.led` files, so every change migrates, and an
+earlier version's snapshot, migration and golden files are never deleted or
+regenerated (plans/NATIVE_FILE_FORMAT_RESEARCH.md §4.1).
 
 ## TCL codegen
 

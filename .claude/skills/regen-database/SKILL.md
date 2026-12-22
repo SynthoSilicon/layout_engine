@@ -49,12 +49,12 @@ field type.
    looked like; migrations are checked against it
    (plans/NATIVE_FILE_FORMAT_RESEARCH.md §4).
 
-3. **Migration or re-baseline.** Before the first release, a schema change
-   may re-baseline instead of migrating (plans/NATIVE_FILE_FORMAT_RESEARCH.md
-   §4.1): delete the previous version's snapshot and its
-   `src/io/tests/golden/<old version>/` directory, so the new version becomes
-   the baseline. Otherwise the new version needs a **migration** saying how
-   data from the previous version becomes this one - the build fails with
+3. **Migration.** Never re-baseline: users have saved `.led` files, so never
+   delete or regenerate an earlier version's snapshot, migration or
+   `src/io/tests/golden/<version>/` directory
+   (plans/NATIVE_FILE_FORMAT_RESEARCH.md §4.1). Every new version needs a
+   **migration** saying how data from the previous version becomes this one -
+   the build fails with
    "schema version X has no migration" until it exists. Draft it, then
    review/finish it and rebuild:
 
@@ -82,8 +82,7 @@ field type.
 
    `GoldenFiles.EveryVersionsFilesStillLoad` fails until they exist. If an
    older version's golden file stops loading, the schema change needs a
-   migration - don't regenerate or delete old versions' files (except when
-   re-baselining before the first release, step 3).
+   migration - don't regenerate or delete old versions' files.
 
 5. **Diff the output if needed.** Generated code lives in the build tree, so
    `git diff` won't show it. Copy `build/generated/` aside before
