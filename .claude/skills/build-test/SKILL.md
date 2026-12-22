@@ -53,3 +53,13 @@ allowed-tools:
    Prints a `llvm-cov report --show-branch-summary` table and writes
    `build/coverage/lcov.info`. Requires Clang + `llvm-profdata`/`llvm-cov`
    (auto-resolved via `xcrun` on macOS).
+
+9. **Benchmarks** (Release builds only): `pipeline_benchmarks` (per stage,
+   over the `aes_scaling_*` tiling fixture in `test_data/`),
+   `pipeline_stage_benchmark` (+ `scripts/pipeline_stage_benchmark.py`),
+   `resolver_profile` (+ `scripts/resolver_profile.py`), `selection_profile`,
+   `native_format_profile`, `spatial_index_benchmark`; tools
+   `generate_tiled_design` and `lef_roundtrip_diff`. When comparing, use
+   `--benchmark_repetitions=5 --benchmark_report_aggregates_only=true`.
+   Results history: `plans/BENCHMARKS.md`,
+   `plans/PIPELINE_REFACTOR_BENCHMARK_RESULTS.md`.
