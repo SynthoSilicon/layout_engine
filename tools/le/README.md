@@ -81,7 +81,9 @@ copyright line), `mit`, `bsd-3-clause` or `proprietary` (all rights
 reserved); `--copyright` names the holder, by default git's `user.name`.
 `le` never picks a license: without the option it writes none, and
 `new-extension` says so. A `LICENSE` or `NOTICE` already in the project's
-directory is never replaced.
+directory is never replaced. The template code a new extension starts from may
+be used under any license, without attribution
+(`examples/templates/README.md`).
 
 `install` and `update` first print the Layout Engine they resolved: its
 version, schema version and source (e.g. `le: layout_engine 0.3.0 (schema

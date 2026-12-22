@@ -135,7 +135,7 @@ Reference for every command and file: `tools/le/README.md`.
    It has no license unless you name one: `--license apache-2.0`, `mit`,
    `bsd-3-clause` or `proprietary` writes `LICENSE`, with `--copyright
    "NAME"` as its holder. Without a license nobody else may use a published
-   extension.
+   extension. The template code itself puts no condition on your choice.
 2. Add it to the project, run its tests and try it: `le add my_ext --path
    ext/my_ext`, `le test my_ext`, `le shell`. Edit, then `le test` or
    `le shell` again: they rebuild what changed.
