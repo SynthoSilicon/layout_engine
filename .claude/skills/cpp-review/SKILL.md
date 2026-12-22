@@ -94,7 +94,7 @@ assertion on its actual output, not just "was this line executed."
 - Calling a `has*()`-guarded getter on a vendored-parser object (`lefi*`)
   without the guard — the parser reuses scratch structs across callback
   invocations and does not reset fields to a neutral default (see
-  `CLAUDE.md`'s LEF/DEF notes) — an unguarded getter can silently
+  `.claude/rules/io.md`) — an unguarded getter can silently
   read a value that leaked forward from a previous, unrelated element.
 
 **Anything else important.** Off-by-one errors, incorrect unit conversion
@@ -102,7 +102,7 @@ assertion on its actual output, not just "was this line executed."
 (the render pipeline runs on oneTBB and renders on a background thread
 while GUI panels read under `LeHandle`'s shared lock — flag shared mutable
 state that lock or other synchronization doesn't cover), and adherence to `CLAUDE.md`'s
-stated conventions (pool lookups return nullable pointers rather than
+and the changed modules' `.claude/rules/` files' conventions (pool lookups return nullable pointers rather than
 throwing; validate at system/file-parsing boundaries but not on internal
 data this code already guarantees — see the `geometry.hpp` vs.
 `lef_reader.cpp` dead-code decisions in git history for the reasoning split).

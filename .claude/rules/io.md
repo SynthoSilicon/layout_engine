@@ -1,0 +1,72 @@
+---
+paths:
+  - "src/io/**"
+  - "src/lefdef/**"
+---
+
+# File formats
+
+- `LEFReader`/`LEFWriter`/`DEFReader`/`DEFWriter` are over the vendored
+  `lefr*`/`lefw*`/`defr*`/`defw*` APIs in `src/lefdef/` (Si2 6.0.62-p004,
+  built by its own Makefiles through `ExternalProject_Add`; never hand-edit).
+  `plans/LEFDEF_BUGS.md` lists its bugs and how `src/io/` works around each.
+  Its Makefiles race under a parallel jobserver, so those steps force
+  `make -j1` with `MAKEFLAGS` unset, and they build in-source and trust
+  timestamps, so objects from another toolchain break the build.
+- `SVReader`: SystemVerilog/Verilog into the logical model via the slang
+  frontend. `read_netlist` elaborates (accurate, intolerant of errors);
+  `read_rtl` is syntax-only and stores unsupported content on
+  `Instance.rtl_text`. Both end with `link_unresolved_instances`, which is
+  re-runnable so a later LEF read can resolve standard cells.
+- Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
+  timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
+- `native_format.*`: the native `.led` database file (`write_db`/
+  `read_db`), columnar and zstd-compressed, driven by codegen's
+  `native_tables.hpp`; loads older schema versions by name plus the
+  migration chain (renames, and `RunCode` data steps hand-written in
+  `migration_steps.hpp`). An optional `SESS` chunk keeps the session (open
+  view, viewport, current objects, layer/purpose/filter visibility;
+  `write_db -no_session` skips it). `db_info` describes a file without
+  loading it, including the migrations it needs (`kMigrations`);
+  `migrate_db` rewrites one with the current schema. Design in
+  `plans/NATIVE_FILE_FORMAT_RESEARCH.md`.
+
+## LEF/DEF notes
+
+- `LEFReader` supports a subset of LEF >= 5.4, tested against
+  `src/lefdef/lef/TEST/complete.5.8.lef` plus small fixtures in
+  `src/io/tests/fixtures/`. The vendored parser reuses one scratch struct
+  per callback and never resets fields - always check the matching
+  `has*()` guard before trusting a getter.
+- `DEFReader`/`DEFWriter` cover DESIGN/VERSION/UNITS/DIEAREA/ROW/TRACKS/
+  GCELLGRID/COMPONENTS/PINS/BLOCKAGES/VIAS/REGIONS/NETS/SPECIALNETS/
+  NONDEFAULTRULES. NETS/SPECIALNETS carry routing geometry (with each
+  path's routing status, SHAPE and shielded net, and SPECIALNETS RECT/
+  POLYGON/VIA statements) only; connectivity comes from `link` against a
+  netlist. `read_def -placements_only` (`DEFReader::read_component_placements`
+  -> `le::edit::read_def_placements`) instead reads only UNITS/COMPONENTS,
+  stopping the parse at END COMPONENTS, and updates an existing Layout's
+  same-named Placements as ordinary recorded edits (a component placing
+  another cell is an error and skipped). `defrInit` keeps an
+  earlier read's callbacks; each read calls `defrUnsetCallbacks` first.
+- Routed geometry is a compact `Wire` per (Route, layer, routing status,
+  SHAPE, shielded net): 16-byte int32
+  Manhattan segments (a `continues` flag keeps multi-point paths, a
+  width index the non-default widths) and vias referencing a `Via`/
+  `LayoutVia`. What a Wire can't hold (diagonal or out-of-range
+  segments, via arrays, unknown via names, RECTs, POLYGONs) stays in a
+  route Shape on that layer with the same status/SHAPE fields.
+  Everything that edits or hit-tests geometry reads a Wire as
+  `wire_to_shape`'s Shape (path i, via i, and its status/SHAPE) and
+  stores edits back with `shape_to_wire`; selection pieces, chunk sources and shape-op inputs
+  carry a Shape or a Wire.
+- DEF values are already in database units; `DEFReader` rescales them
+  (`unit_scale_`) when the file's UNITS disagree with the Technology's.
+  NONDEFAULTRULES LAYER WIDTH/SPACING/... are real microns (the vendored
+  int accessors truncate them).
+- PINS geometry is stored in design coordinates: `DEFReader` applies
+  `Geometry::pin_transform`, `DEFWriter` inverts it.
+- `Shape.layer` and `Placement.reference_design` are resolved references:
+  the tech LEF must be read before a DEF using its layers, and cells
+  before the DEF placing them. A Shape with no physical layer
+  (boundary, diearea, placement blockage) sets `Shape.purpose` instead.

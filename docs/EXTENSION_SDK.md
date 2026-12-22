@@ -126,8 +126,8 @@ Reference for every command and file: `tools/le/README.md`.
 
    It starts at schema `0.1.0` with no history. The directory name doesn't
    matter; the manifest's `name` does. Whatever the template, it also gets
-   `AGENTS.md`: instructions for AI coding agents covering this whole SDK,
-   so an agent can add any feature, with `CLAUDE.md` pointing Claude Code at
+   `AGENTS.md`: instructions for AI coding agents with a short
+   guide to this SDK that points into this reference, and `CLAUDE.md` pointing Claude Code at
    it. `le install` keeps its SDK section current with the project's Layout
    Engine; put your own notes after it. `le agents` adds both files to an
    older extension.
