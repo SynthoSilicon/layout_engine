@@ -41,6 +41,11 @@ if {![regexp {hello_added_order:\s+1\n} $printed]} {
     error "report_properties doesn't show hello_added_order: $printed"
 }
 
+# The state changes without the database changing: every read sees it.
+hello_forget_added
+expect "gone from the property" [get_properties library:hello_world .hello_added_order] {}
+expect "gone from every property" [dict exists [get_properties library:hello_world] hello_added_order] 0
+
 # Adding the library was one undo step.
 undo
 expect "after undo" [hello_library_count] 0

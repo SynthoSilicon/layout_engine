@@ -1,5 +1,6 @@
 #include "le_tcl_shim.hpp"
 #include "le/extension_tcl.hpp"
+#include "computed_properties.hpp"
 
 #include "object_tokens.hpp"
 #include "views.hpp"
@@ -193,8 +194,11 @@ namespace
     // `id`'s property table, kept while Tcl reads it row by row (count,
     // then each name and value) and neither the database, the current
     // objects its reference tokens are named from, nor the user units its
-    // physical quantities are shown in change.
-    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence)
+    // physical quantities are shown in change. A read starts with the count
+    // (`start`), which builds the table again for a class with computed
+    // properties: they can read an extension's state, which changes without
+    // the database changing.
+    const std::vector<le::PropertyValue> &properties_of(const le::ReadView &view, const le::ObjectId &id, const le::Occurrence &occurrence, bool start)
     {
         struct Cache
         {
@@ -209,7 +213,7 @@ namespace
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if (cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
+        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
             cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic() ||
             cache.units != view.user_units())
             cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
@@ -220,11 +224,11 @@ namespace
     // The property table of the object `token` names, in the occurrence
     // the token names it in.
     template <typename Resolve>
-    const std::vector<le::PropertyValue> &properties_of_token(const le::ReadView &view, const char *token, Resolve &&resolve)
+    const std::vector<le::PropertyValue> &properties_of_token(const le::ReadView &view, const char *token, Resolve &&resolve, bool start = false)
     {
         const Lookup lk = lookup(view);
         const le::ObjectId id(resolve(lk, token));
-        return properties_of(view, id, lk.occurrence);
+        return properties_of(view, id, lk.occurrence, start);
     }
 
     const char *property_name_at(const std::vector<le::PropertyValue> &rows, int index)

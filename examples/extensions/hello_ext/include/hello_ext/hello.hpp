@@ -34,6 +34,10 @@ namespace hello
     /// library couldn't be created.
     bool add_library(le::ext::ExtensionContext &ctx, const std::string &name);
 
+    /// @brief Empties State::added: a change to this extension's state that
+    /// isn't one to the database.
+    void forget_added(le::ext::ExtensionContext &ctx);
+
     /// @brief Adds a marker (HelloMarker) named `name` to the current layout,
     /// as one undo step. False, changing nothing, if `name` is empty or no
     /// layout is current.

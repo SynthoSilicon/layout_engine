@@ -38,6 +38,11 @@ namespace hello
         return true;
     }
 
+    void forget_added(le::ext::ExtensionContext &ctx)
+    {
+        ctx.with_data<State>([](State &state) { state.added.clear(); });
+    }
+
     bool add_marker(le::ext::ExtensionContext &ctx, const std::string &name)
     {
         le::ext::WriteView view = ctx.write("hello_add_marker " + name);

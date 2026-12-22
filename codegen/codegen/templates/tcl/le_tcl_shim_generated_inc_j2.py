@@ -22,7 +22,7 @@ int {{snake}}_token_resolves(const char *id)
 int {{snake}}_property_count(const char *id)
 {
     const le::ReadView view = read_view();
-    return static_cast<int>(properties_of_token(view, id, resolve_{{snake}}_id).size());
+    return static_cast<int>(properties_of_token(view, id, resolve_{{snake}}_id, /*start=*/true).size());
 }
 
 const char *{{snake}}_property_name(const char *id, int index)

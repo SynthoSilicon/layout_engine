@@ -11,3 +11,5 @@ int hello_add_library_cmd(const char *name);
 int hello_add_marker_cmd(const char *name);
 /// @brief How many libraries this session has added.
 int hello_libraries_added_cmd();
+/// @brief Forgets the libraries this session has added (`.hello_added_order`).
+void hello_forget_added_cmd();

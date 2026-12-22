@@ -59,3 +59,17 @@ register_command_help hello_libraries_added \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
+
+proc hello_forget_added {args} {
+    if {[lsearch -exact $args "-help"] >= 0} {
+        return "hello_forget_added \[-help\] - Forgets which libraries this session added"
+    }
+    hello_forget_added_cmd
+    return ""
+}
+register_command_help hello_forget_added \
+    "hello_forget_added \[-help\]" \
+    "Forgets which libraries hello_add_library has added, so none has a .hello_added_order. From the hello_ext example extension." \
+    {
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
