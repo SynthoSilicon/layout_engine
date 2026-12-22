@@ -2201,11 +2201,14 @@ register_command_help dump_png \
 # instead of silently ignoring it. `-of`'s own value is one token or a Tcl
 # list of them (_token_list) -
 # `-of design:A` and `-of {design:A design:B}` both work, the latter OR'd.
+# An empty list is an error (except with -help): `-of [get_instances nope]`
+# names nothing to search within, and isn't the default scope either.
 # `flags` lists a command's own extra boolean flags (`-leaf`), each a key
 # of the result without its dash, 1 when given.
 proc parse_get_args {cmd_name args_list has_name_expr {flags {}}} {
     set name_exprs {}
     set of_tokens {}
+    set of_empty 0
     set filter {}
     set help 0
     set given {}
@@ -2224,9 +2227,11 @@ proc parse_get_args {cmd_name args_list has_name_expr {flags {}}} {
             if {$i + 1 >= $n} {
                 error "$cmd_name: -of requires a value"
             }
-            foreach t [_token_list [lindex $args_list [expr {$i + 1}]]] {
-                lappend of_tokens $t
+            set given_tokens [_token_list [lindex $args_list [expr {$i + 1}]]]
+            if {[llength $given_tokens] == 0} {
+                set of_empty 1
             }
+            lappend of_tokens {*}$given_tokens
             incr i 2
         } elseif {$token eq "-filter"} {
             if {$i + 1 >= $n} {
@@ -2248,6 +2253,9 @@ proc parse_get_args {cmd_name args_list has_name_expr {flags {}}} {
         }
     }
 
+    if {$of_empty && !$help} {
+        error "$cmd_name: the -of list is empty - give it at least one object, or leave -of out to search the default scope"
+    }
     return [dict merge [dict create name_exprs $name_exprs of_tokens $of_tokens filter $filter help $help] $given]
 }
 

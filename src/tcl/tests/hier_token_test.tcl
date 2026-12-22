@@ -109,6 +109,14 @@ foreach command {get_instances get_nets get_ports} {
     }
 }
 
+# So is an empty -of list, for the path searches too.
+foreach command {get_instances get_nets get_ports} {
+    foreach name {* ** u_mid/*} {
+        check_error "$command $name -of an empty list" {$command $name -of {}} "$command: the -of list is empty*"
+    }
+}
+check_error "pins of no instances" {get_pins -of [get_instances nope]} "get_pins: the -of list is empty*"
+
 # A token with an escaped name works bare and as a list element.
 set escaped {instance:u_mid/u\/slash}
 set escaped_pins [list {pin:u_mid/u\/slash/a} {pin:u_mid/u\/slash/y}]

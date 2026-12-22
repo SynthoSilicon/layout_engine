@@ -1694,3 +1694,7 @@ The first version.
   every `get_<type>s -of` fails when a token names no object instead of
   searching its default scope, as the generated `get_<type>s_cmd` does for
   a nonempty `of_` token.
+- `-of` with an empty list (changed after 0.3.1, without a version bump):
+  `get_<type>s -of {}` is an error instead of a search of the default
+  scope, so `get_pins -of [get_instances nope]` fails. Check a list that
+  may be empty before passing it, or leave `-of` out for the default scope.
