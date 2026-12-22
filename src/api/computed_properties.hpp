@@ -17,6 +17,13 @@
 #include <variant>
 #include <vector>
 
+struct LeHandle;
+
+namespace le::ext
+{
+    class ExtensionContext;
+}
+
 namespace le
 {
     class ReadView;
@@ -37,8 +44,8 @@ namespace le
         PropertyValue::Unit unit = PropertyValue::Unit::NONE;
         std::string description;
         /// @brief Computes it for one object of the class, under the
-        /// caller's lock.
-        std::function<ComputedValue(const ReadView &view, const ObjectId &id)> get;
+        /// caller's lock. `ctx` is `extension`'s, on the view's session.
+        std::function<ComputedValue(ext::ExtensionContext &ctx, const ReadView &view, const ObjectId &id)> get;
     };
 
     /// @brief The computed properties of ObjectId alternative `kind`, in
@@ -53,6 +60,7 @@ namespace le
     std::expected<void, std::string> add_computed_property(size_t kind, ComputedProperty property, std::string_view snake_prefix);
 
     /// @brief Evaluates `property` for `id` as a PropertyValue named after
-    /// it, raw (a DBU value in database units); nullopt for no value.
-    std::optional<PropertyValue> computed_value(const ReadView &view, const ComputedProperty &property, const ObjectId &id);
+    /// it, raw (a DBU value in database units); nullopt for no value. The
+    /// caller holds `handle`'s lock.
+    std::optional<PropertyValue> computed_value(const LeHandle &handle, const ComputedProperty &property, const ObjectId &id);
 }

@@ -114,6 +114,12 @@ TEST(DemoExt, TheListenerCountsMarkerChanges)
     EXPECT_EQ(changes(), 1);
     ASSERT_EQ(session.write().undo(), true);
     EXPECT_EQ(changes(), 2);
+    // The computed property reads the same state.
+    const le::ext::ReadView view = session.read();
+    const auto property = view.property(view.current_layout(), ".demo_marker_changes");
+    ASSERT_TRUE(property.has_value()) << property.error();
+    ASSERT_TRUE(property->has_value());
+    EXPECT_EQ((*property)->int_value, 2);
 }
 
 TEST(DemoExt, ItsSettingsRoundTrip)

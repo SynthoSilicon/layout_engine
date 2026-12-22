@@ -65,7 +65,7 @@ namespace le::ext
         modes_.emplace_back(extension, std::move(mode));
     }
 
-    bool Registry::add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(const ReadView &, const ObjectId &)> get)
+    bool Registry::add_property_(size_t kind, PropertyInfo info, std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &)> get)
     {
         if (extensions_.empty())
             return false;

@@ -315,7 +315,13 @@ function. `get_properties`, `report_properties`, the Properties panel and
 Return `std::monostate{}` for no value. The name starts with `xyz_` on a
 class you don't own (refused otherwise). The getter runs on every read,
 on the reading thread under its lock: only read, keep it cheap, and cache
-expensive results in `data<T>()` (updated by a mutation listener).
+expensive results in your state (updated by a mutation listener). To read
+that state, take a context first: `[](le::ext::ExtensionContext &ctx, const
+le::ext::ReadView &view, le::InstanceId id)`, and use
+`ctx.with_data<T>()`; `ctx.read()`, `ctx.write()`, `ctx.transaction()` and
+`ctx.current_*()` deadlock there. Never open a view inside a
+`with_data<T>()` callback on that state: a reader waiting for the state
+holds the lock the view waits for.
 
 **Modes.** An interactive tool (drag a region, click to place) is a mode:
 `Registry::add_mode({.name = "xyz_...", .description})` in the core sources
