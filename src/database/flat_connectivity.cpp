@@ -531,10 +531,23 @@ namespace le
                 record(FlatConnectivity::kNetChange, net);
                 return true;
             }
+            // One of a merged net's other segments.
+            if (it != out_.segment_nets_.end() &&
+                std::ranges::find(out_.segments(it->second), FlatConnectivity::Segment{.hier = hier, .net = id}) != out_.segments(it->second).end())
+                return false;
             if (!alive)
                 return true;
-            if (implicit_port(schematic, data->name))
+            // Deleting a Net leaves the Ports and Pins on it naming it, so
+            // one restored by undo is joined to them again.
+            if (implicit_port(schematic, data->name) || !root_.get_net_ports(id).empty())
                 return false;
+            for (const PinId pin : root_.get_net_pins(id))
+            {
+                const PinData *pin_data = root_.get_pin(pin);
+                const InstanceData *instance = pin_data ? root_.get_instance(pin_data->instance) : nullptr;
+                if (instance && instance->schematic == schematic)
+                    instances_.try_emplace(pin_data->instance, hier);
+            }
             const Index net = Index(out_.nets_.size());
             const FlatConnectivity::Segment segment{.hier = hier, .net = id};
             out_.nets_.push_back({.canonical = segment, .supply = data->use && is_supply(*data->use)});
