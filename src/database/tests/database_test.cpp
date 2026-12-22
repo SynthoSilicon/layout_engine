@@ -950,3 +950,23 @@ TEST_F(DesignLookupFixture, GetOrCreateReusesAnotherLibrarysDesignOnlyIfItLacksT
     const DesignId inv_c = get_or_create_design(root, lib_c, "INV", DesignView::Schematic, "");
     EXPECT_EQ(root.get_design(inv_c)->library, lib_c);
 }
+
+TEST(Database, SerialNamesOneDatabase)
+{
+    Root a;
+    Root b;
+    EXPECT_NE(a.serial(), 0u);
+    EXPECT_NE(a.serial(), b.serial());
+    const uint64_t before = a.serial();
+    a.bump_mutation_version();
+    EXPECT_EQ(a.serial(), before) << "an edit keeps it";
+
+    const Root copy(a);
+    EXPECT_NE(copy.serial(), a.serial());
+    EXPECT_EQ(a.serial(), before);
+    b = a;
+    EXPECT_NE(b.serial(), a.serial());
+    const Root moved(std::move(a));
+    EXPECT_NE(moved.serial(), before);
+    EXPECT_NE(a.serial(), before) << "moved from, its content is gone";
+}

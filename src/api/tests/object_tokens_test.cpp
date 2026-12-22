@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -199,4 +200,24 @@ TEST_F(TokenFixture, ATokensOccurrenceNamesWhatItsObjectReferences)
     EXPECT_EQ(view.get_pins(query).value(), std::vector<le::PinId>{pin});
     query.occurrence = {};
     EXPECT_TRUE(view.get_pins(query).value().empty()) << "without the occurrence its full_name is u_mid/u_leaf/A";
+}
+
+// A new database at a closed one's address, with as many edits, isn't
+// mistaken for it.
+TEST(ObjectTokens, InstancePathsAreNotKeptForAnotherDatabaseAtTheSameAddress)
+{
+    std::optional<le::Root> root;
+    const auto net_token = [&](const std::string &instance)
+    {
+        root.emplace();
+        const le::LibraryId lib = root->create_library({.name = "lib"});
+        const le::DesignId mid = root->create_design({.library = lib, .name = "MID"});
+        const le::SchematicId top = root->create_schematic({.design = root->create_design({.library = lib, .name = "TOP"})});
+        const le::SchematicId inside = root->create_schematic({.design = mid});
+        root->create_instance({.schematic = top, .name = instance, .reference_design = mid});
+        const le::NetId net = root->create_net({.schematic = inside, .name = "n"});
+        return le::tokens::format_token(le::tokens::Lookup{*root, {}, {}, top}, net);
+    };
+    EXPECT_EQ(net_token("u0"), "net:u0/n");
+    EXPECT_EQ(net_token("u1"), "net:u1/n");
 }

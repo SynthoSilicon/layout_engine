@@ -1260,7 +1260,7 @@ if(SWIG_FOUND AND TCL_FOUND)
     # rather than loading le_tcl.so, to register an extension of its own.
     add_executable(random_edits_tests src/tcl/tests/random_edits_test.cpp)
     target_include_directories(random_edits_tests PRIVATE src/api src/tcl)
-    target_link_libraries(random_edits_tests PRIVATE le_sdk_tcl_shim api le::extension_sdk fmt::fmt spdlog::spdlog GTest::gtest_main)
+    target_link_libraries(random_edits_tests PRIVATE le_sdk_tcl_shim api pipelines editing le::extension_sdk fmt::fmt spdlog::spdlog GTest::gtest_main)
     gtest_discover_tests(random_edits_tests)
 
     # `le`, the package manager, frozen by PyInstaller into one executable

@@ -676,7 +676,9 @@ TEMPLATE = (
 {%- endfor %}
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -687,6 +689,33 @@ TEMPLATE = (
 #include <vector>
 
 namespace {{schema.namespace}} {
+    /// @brief A number no other Root in the process has or had. A Root that
+    /// is copied or moved, to or from, takes a new one: its content is no
+    /// longer what its number stood for.
+    class RootSerial {
+    public:
+        RootSerial() = default;
+        RootSerial(const RootSerial &) {}
+        RootSerial(RootSerial &&other) noexcept { other.value_ = next(); }
+        RootSerial &operator=(const RootSerial &) {
+            value_ = next();
+            return *this;
+        }
+        RootSerial &operator=(RootSerial &&other) noexcept {
+            value_ = next();
+            other.value_ = next();
+            return *this;
+        }
+        uint64_t value() const { return value_; }
+
+    private:
+        static uint64_t next() {
+            static std::atomic<uint64_t> last{0};
+            return ++last;
+        }
+        uint64_t value_ = next();
+    };
+
     /// @brief Which pool-backed class a ChangeLogEntry names.
     enum class ChangeKlass : uint16_t {
     {%- for klass in schema.get_pool_classes() %}
@@ -804,6 +833,11 @@ namespace {{schema.namespace}} {
 
     class Root {
     public:
+        /// @brief Which database this is, never 0: what a value saved
+        /// outside the Root's owner is kept by, with mutation_version(). An
+        /// address can't tell, since a new Root may take a deleted one's.
+        uint64_t serial() const { return serial_.value(); }
+
         /// @brief Monotonic counter bumped by every bump_mutation_version()
         /// call - a cheap way for a caller (e.g. a render pipeline's own
         /// cache key) to tell whether *any* database content has changed
@@ -1047,6 +1081,7 @@ namespace {{schema.namespace}} {
         bool change_log_paused_ = false;
         std::vector<CreatedObject> *creation_journal_ = nullptr;
         uint64_t mutation_version_ = 0;
+        RootSerial serial_;
     {%- for klass in schema.get_pool_classes() %}
         Pool<{{klass.name}}Data, {{klass.name}}Id> {{klass.to_snake_case()}}_;
     {%- endfor %}

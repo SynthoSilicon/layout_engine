@@ -228,7 +228,7 @@ namespace
     {
         struct Cache
         {
-            const le::Root *root = nullptr;
+            uint64_t root = 0; // its serial()
             uint64_t version = 0;
             std::optional<le::ObjectId> id;
             le::Occurrence occurrence;
@@ -239,10 +239,10 @@ namespace
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
+        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != view.root().serial() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
             cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic() ||
             cache.units != view.user_units())
-            cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
+            cache = Cache{view.root().serial(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
                           view.current_schematic(), view.user_units(), view.properties(id, occurrence)};
         // Past its start a read keeps the table it began with, even if an
         // extension's state has changed since.

@@ -628,7 +628,8 @@ the Schematics' Instance paths, connectivity) call `le::saved_values::check`
 flightlines' and GUI lists' don't yet. In Debug builds with
 `LE_CHECK_SAVED_VALUES` set, as ctest sets it, that recomputes the value and
 aborts if the saved one is stale; Release builds compile it out. Add the call
-with any new cache.
+with any new cache. Keep a value saved outside its LeHandle (a static, say)
+by `Root::serial()` and `mutation_version()`, never by the Root's address.
 `src/tcl/tests/random_edits_test.cpp` (`random_edits_tests`) runs seeded
 random edits, undo, extension state changes and reloads with it on.
 

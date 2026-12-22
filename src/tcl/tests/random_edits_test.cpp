@@ -17,6 +17,7 @@
 // It calls the shim's functions, not Tcl: the shim is linked in, so the test
 // can register an extension of its own.
 
+#include "le_handle.hpp"
 #include "le_tcl_shim.hpp"
 #include "views.hpp"
 #include "../../core/saved_value_check.hpp"
@@ -499,9 +500,9 @@ namespace
                 const auto loaded = next->write().read_db(path, /*with_session=*/true);
                 EXPECT_TRUE(loaded) << (loaded ? "" : loaded.error());
             }
-            previous_.push_back(std::move(session_));
-            session_ = std::move(next);
+            std::swap(session_, next);
             attach();
+            next.reset(); // a later Session may take its address
             extension().with_data<Loads>([&](Loads &state) { state = loads; });
             session_->write().set_user_units(units);
             const std::map<std::string, Rows> after = everything();
@@ -602,7 +603,6 @@ namespace
 
         std::mt19937_64 rng_;
         std::unique_ptr<Session> session_;
-        std::vector<std::unique_ptr<Session>> previous_;
         Object focus_;
         int shown_slacks_ = 0;
     };
@@ -658,6 +658,37 @@ TEST(RandomEdits, EveryReadIsCurrent)
     }
     if (seeds >= 10 && steps >= 200)
         EXPECT_GT(shown_slacks, 0) << "no read showed a value of one placement";
+}
+
+// A new database at a closed one's address, with as many edits, isn't
+// mistaken for it.
+TEST(PropertyTable, IsNotKeptForAnotherDatabaseAtTheSameAddress)
+{
+    std::optional<LeHandle> handle;
+    const auto direction = [&](SignalDirection of)
+    {
+        handle.emplace();
+        set_session_handle(static_cast<long long>(reinterpret_cast<std::uintptr_t>(&*handle)));
+        {
+            WriteView view(&*handle);
+            const DesignId top = view.create_design({.library = view.create_library({.name = "lib"}).value(), .name = "TOP"}).value();
+            const SchematicId schematic = view.create_schematic({.design = top}).value();
+            EXPECT_TRUE(view.create_port({.schematic = schematic, .name = "p", .direction = of}));
+            EXPECT_TRUE(view.set_current_schematic(schematic));
+        }
+        const int count = port_property_count("port:p");
+        std::string shown;
+        for (int row = 0; row < count; ++row)
+            if (std::string_view(port_property_name("port:p", row)) == "direction")
+                shown = port_property_value("port:p", row);
+        return std::pair(shown, handle->root.mutation_version());
+    };
+    const auto first = direction(SignalDirection::INPUT);
+    const auto second = direction(SignalDirection::OUTPUT);
+    set_session_handle(0);
+    ASSERT_EQ(first.second, second.second) << "the edit count tells them apart";
+    EXPECT_EQ(first.first, "INPUT");
+    EXPECT_EQ(second.first, "OUTPUT");
 }
 
 #ifndef NDEBUG
