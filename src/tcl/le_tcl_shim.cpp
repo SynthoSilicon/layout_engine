@@ -190,6 +190,17 @@ namespace
         return results[static_cast<size_t>(index)].c_str();
     }
 
+    // Whether a search's -of `token` was given but names nothing (`object`,
+    // what it resolved to, is null), keeping the reason for last_error_cmd.
+    // Without this check the search would run over its default scope.
+    bool unknown_of_token(const char *command, const char *token, const void *object)
+    {
+        if (!token || !*token || object)
+            return false;
+        last_error() = std::format("{}: \"{}\" names no object (a name resolves within the current schematic or layout)", command, token);
+        return true;
+    }
+
     // `id`'s property table, kept while Tcl reads it row by row (count,
     // then each name and value) and neither the database, the current
     // objects its reference tokens are named from, nor the user units its
@@ -447,7 +458,7 @@ int link_unresolved_instances_cmd()
     return resolved ? static_cast<int>(*resolved) : fail(resolved.error(), -1);
 }
 
-// Hierarchical path searches: the count found (-1 for a bad -filter),
+// Hierarchical path searches: the count found (-1 for a bad -filter or `of` token),
 // each read back by get_<type>_at like a flat search. From the current
 // Schematic, one token per occurrence (`u2/u1` and `u3/u1` for one
 // Instance placed twice); under another `of`, one per object.
@@ -457,6 +468,8 @@ int get_instances_by_path_cmd(const char *of_schematic, const char *path, const 
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_instances", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_instances_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
@@ -478,6 +491,8 @@ int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char 
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_nets", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_nets_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
@@ -499,6 +514,8 @@ int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char
     const le::ReadView view = read_view();
     const Lookup lk = lookup(view);
     const le::SchematicId of = resolve_schematic_id(lk, of_schematic);
+    if (unknown_of_token("get_ports", of_schematic, view.root().get_schematic(of)))
+        return -1;
     if (of.valid() && of != view.current_schematic())
     {
         const auto found = view.get_ports_by_path(of, path ? path : "", filter_expression ? filter_expression : "");
