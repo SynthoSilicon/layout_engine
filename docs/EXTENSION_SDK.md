@@ -1608,6 +1608,8 @@ The first version.
 - SPEF (added in 0.3, without a version bump: it can't break an
   extension): `WriteView::read_spef` and `write_spef`, with
   `SpefReadOptions` and `SpefReport`; Tcl `read_spef` and `write_spef`.
+  `NetParasitics` has new fields, `part_*`, for a net whose RC comes from
+  several blocks' files.
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for

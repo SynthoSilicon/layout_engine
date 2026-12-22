@@ -148,9 +148,12 @@ namespace le
         /// @brief Coupling capacitances to nets or nodes not in the file,
         /// made ground capacitances.
         size_t grounded_couplings = 0;
-        /// @brief The same for those of nets not in the file to one that
-        /// is, whose nodes were replaced.
-        size_t stale_couplings = 0;
+        /// @brief Nets that had RC only from an earlier read of the same
+        /// scope and aren't in this file: they have none now.
+        size_t cleared = 0;
+        /// @brief Nets of the file that end at a block pin where the RC on
+        /// the pin's other side, another file's, isn't read yet.
+        size_t open_nets = 0;
         /// @brief `*INDUC` entries, and physical-net and `*DEFINE` sections.
         size_t ignored_inductors = 0;
         size_t ignored_sections = 0;

@@ -16,7 +16,9 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <map>
+#include <iterator>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -128,23 +130,73 @@ namespace le::edit
             Occurrence base_;
         };
 
-        // A coupling capacitance, before the other net's object exists.
-        struct Coupling
+        constexpr uint32_t kNone = ~uint32_t{0};
+        constexpr size_t kNoNet = ~size_t{0};
+
+        // What one file gives of one net. A file describes a scope: the
+        // design itself, or one Instance, from its pins inward.
+        struct Part
         {
-            unsigned int node = 0;
-            size_t other = 0; // the other net's index in the file
-            unsigned int other_node = 0;
-            double farads = 0;
+            struct Coupling
+            {
+                uint32_t node = 0;
+                double farads = 0;
+                // The other end, in the file being read (a net's index in
+                // the file) or in an object already here.
+                size_t file_net = kNoNet;
+                NetParasiticsId object;
+                uint32_t other_node = 0;
+            };
+
+            Occurrence scope;
+            std::string path; // scope's path_name
+            std::string source;
+            // The file's sections in it: a net that leaves the scope and
+            // comes back is several nets there.
+            size_t sections = 1;
+            std::vector<std::string> names;
+            std::vector<int64_t> x, y; // both empty if not known
+            std::vector<std::pair<uint32_t, OccurrenceOf<PinId>>> pins;
+            std::vector<std::pair<uint32_t, OccurrenceOf<PortId>>> ports;
+            std::vector<SpefNet::Resistor> resistors;
+            std::vector<SpefNet::Capacitor> capacitors;
+            std::vector<Coupling> couplings;
+            std::optional<SpefNet::Reduced> reduced;
+            // Nodes that are block pins, where another file's part joins.
+            std::vector<uint32_t> block_pins;
+            // Each node's number in the object it was split from; none in a
+            // part being read.
+            std::vector<uint32_t> old_nodes;
+            // Each node's number in the joined network (number_nodes).
+            std::vector<uint32_t> joined;
         };
 
         // One net of the file, matched to the design.
         struct Plan
         {
             Index net = FlatConnectivity::none; // none: skipped
-            NetParasiticsData data{};
-            std::vector<Coupling> couplings;
+            OccurrenceOf<NetId> segment;        // what the file calls it
+            size_t target = 0;                  // its Target
+            uint32_t first_node = 0;            // where its nodes start in the Target's part
+            Part part;
             std::vector<std::string> unknown_pins;
+        };
+
+        // One net's object as it will be: the parts other files gave, and
+        // the one being read.
+        struct Target
+        {
+            NetParasiticsId id; // invalid: to be made
+            Index net = FlatConnectivity::none;
+            std::vector<Part> parts;       // by path, so outer scopes come first
+            size_t file_part = kNoNet;     // the one being read, if any
+            std::vector<uint32_t> renumbered; // the old object's nodes; kNone: gone
+            NetParasiticsData data{};
+            // data.cc_other, where the other object isn't made yet: a
+            // Target's index, else kNoNet.
+            std::vector<size_t> cc_targets;
             size_t grounded = 0;
+            bool open = false; // a block pin of the read part joins nothing
         };
 
         // A few of the names a warning counts.
@@ -165,19 +217,40 @@ namespace le::edit
             std::string text_;
         };
 
-        // Finds the net, its pins and its ports. `block`: the file
-        // describes an Instance, so its ports are that Instance's pins.
-        void match(const Root &root, const FlatConnectivity &flat, const NameResolver &names, SchematicId schematic, bool block, const SpefNet &net,
-                   Plan &plan)
+        std::string pin_name(const Root &root, const OccurrenceOf<PinId> &pin)
         {
-            const OccurrenceOf<NetId> found = names.net(net.name);
-            plan.net = found.id.valid() ? flat.net(found) : FlatConnectivity::none;
+            const PinData &data = *root.get_pin(pin.id);
+            return spef::below(spef::path_name(root, pin.occurrence), root.get_instance(data.instance)->name) + ":" + spef::escape(data.name);
+        }
+
+        std::string net_name(const Root &root, const FlatConnectivity &flat, Index net)
+        {
+            const OccurrenceOf<NetId> at = flat.net_occurrence(net);
+            return spef::below(spef::path_name(root, at.occurrence), root.get_net(at.id)->name);
+        }
+
+        // Finds the net, its pins and its ports, and names the nodes from
+        // the current Schematic: two placements of a block don't share
+        // names, and a block's port is named as its Instance's pin, which
+        // is the name the file above gives it.
+        void match(const Root &root, const FlatConnectivity &flat, const NameResolver &names, SchematicId schematic, const std::string &block,
+                   const SpefNet &net, Plan &plan)
+        {
+            plan.segment = names.net(net.name);
+            plan.net = plan.segment.id.valid() ? flat.net(plan.segment) : FlatConnectivity::none;
             if (plan.net == FlatConnectivity::none)
                 return;
-            std::vector<unsigned int> pin_nodes, port_nodes;
+            Part &part = plan.part;
+            part.names = net.nodes;
+            if (!block.empty())
+                for (std::string &name : part.names)
+                    name = block + (spef::split_node(name) ? '/' : ':') + name;
+
             std::unordered_set<Index> pins, ports;
-            // Whether the node is a port or leaf pin on the net. TAKEN: it
-            // is one that another node, spelled differently, already is.
+            std::unordered_set<std::string> block_pins;
+            // Whether the node is a port, leaf pin or block pin on the net.
+            // TAKEN: it is one that another node, spelled differently,
+            // already is.
             enum class Match
             {
                 YES,
@@ -186,6 +259,11 @@ namespace le::edit
             };
             const auto attach = [&](uint32_t node, bool is_port) {
                 const std::string &name = net.nodes[node];
+                if (is_port && !block.empty())
+                {
+                    part.block_pins.push_back(node);
+                    return Match::YES;
+                }
                 if (is_port)
                 {
                     const PortId port = root.get_port_by_name(schematic, spef::unescape(name));
@@ -194,119 +272,416 @@ namespace le::edit
                         return Match::NO;
                     if (!ports.insert(index).second)
                         return Match::TAKEN;
-                    plan.data.node_ports.push_back({port, {}});
-                    port_nodes.push_back(node);
+                    part.ports.emplace_back(node, OccurrenceOf<PortId>{port, {}});
                     return Match::YES;
                 }
                 OccurrenceOf<PinId> pin = names.pin(name);
-                const Index index = pin.id.valid() ? flat.pin(pin) : FlatConnectivity::none;
-                if (index == FlatConnectivity::none || flat.pins()[index].net != plan.net)
+                if (!pin.id.valid())
                     return Match::NO;
-                if (!pins.insert(index).second)
-                    return Match::TAKEN;
-                plan.data.node_pins.push_back(std::move(pin));
-                pin_nodes.push_back(node);
+                std::string spelled = pin_name(root, pin);
+                if (const Index index = flat.pin(pin); index != FlatConnectivity::none)
+                {
+                    if (flat.pins()[index].net != plan.net)
+                        return Match::NO;
+                    if (!pins.insert(index).second)
+                        return Match::TAKEN;
+                    part.pins.emplace_back(node, std::move(pin));
+                }
+                else
+                {
+                    // An Instance with a Schematic below it.
+                    const NetId on = root.get_pin(pin.id)->net;
+                    if (!on.valid() || flat.net({on, pin.occurrence}) != plan.net)
+                        return Match::NO;
+                    if (!block_pins.insert(spelled).second)
+                        return Match::TAKEN;
+                    part.block_pins.push_back(node);
+                }
+                part.names[node] = std::move(spelled);
                 return Match::YES;
             };
             for (const SpefNet::Conn &conn : net.conns)
-                if (!(conn.port && block) && attach(conn.node, conn.port) != Match::YES)
+                if (attach(conn.node, conn.port) != Match::YES)
                     plan.unknown_pins.push_back(net.nodes[conn.node]);
             // *CONN is optional: the other nodes that aren't the net's own
             // (`net:3`) may be pins and ports too. *CONN's come first.
             const std::string own = net.name + ":";
             for (auto node = static_cast<uint32_t>(net.conns.size()); node < net.nodes.size(); ++node)
-                if (!net.nodes[node].starts_with(own))
-                    if (const bool is_port = !spef::split_node(net.nodes[node]); !(is_port && block) && attach(node, is_port) == Match::TAKEN)
-                        plan.unknown_pins.push_back(net.nodes[node]);
-            plan.data.net = flat.net_occurrence(plan.net);
-            plan.data.node_count = static_cast<int>(net.nodes.size());
-            plan.data.node_pin_index = pin_nodes;
-            plan.data.node_port_index = port_nodes;
+                if (!net.nodes[node].starts_with(own) && attach(node, !spef::split_node(net.nodes[node])) == Match::TAKEN)
+                    plan.unknown_pins.push_back(net.nodes[node]);
         }
 
         using NodeOwners = std::unordered_map<std::string_view, std::pair<size_t, uint32_t>>;
 
         // The nodes couplings name (SpefNet::Coupling::other, which the keys
         // refer to): which of the file's nets has each, and its number;
-        // nets.size() if none.
+        // kNoNet if none.
         NodeOwners coupled_nodes(const std::vector<SpefNet> &nets, const std::vector<Plan> &plans)
         {
             NodeOwners owners;
             for (const SpefNet &net : nets)
                 for (const SpefNet::Coupling &c : net.couplings)
-                    owners.try_emplace(c.other, nets.size(), 0);
+                    owners.try_emplace(c.other, kNoNet, 0);
             if (owners.empty())
                 return owners;
             for (size_t i = 0; i < nets.size(); ++i)
                 if (plans[i].net != FlatConnectivity::none)
                     for (uint32_t node = 0; node < nets[i].nodes.size(); ++node)
-                        if (const auto at = owners.find(nets[i].nodes[node]); at != owners.end() && at->second.first == nets.size())
+                        if (const auto at = owners.find(nets[i].nodes[node]); at != owners.end() && at->second.first == kNoNet)
                             at->second = {i, node};
             return owners;
         }
 
-        // Everything of `net` but its couplings, which wait for the other
-        // nets' objects. `block` is the file's Instance's path name.
-        void build(SpefNet &net, size_t self, const NodeOwners &owners, size_t net_count, const SpefReadOptions &options, const std::string &block,
-                   std::optional<double> dbu, Plan &plan)
+        // The rest of the read part: its elements, scaled, and locations.
+        void fill(SpefNet &net, const NodeOwners &owners, const SpefReadOptions &options, std::optional<double> dbu, Part &part)
         {
-            std::vector<unsigned int> res_a, res_b, cap_node;
-            std::vector<double> ohms, farads;
-            for (const SpefNet::Resistor &r : net.resistors)
-            {
-                res_a.push_back(r.a);
-                res_b.push_back(r.b);
-                ohms.push_back(r.ohms * options.scale_res);
-            }
-            for (const SpefNet::Capacitor &c : net.capacitors)
-            {
-                cap_node.push_back(c.node);
-                farads.push_back(c.farads * options.scale_cap);
-            }
+            part.resistors = std::move(net.resistors);
+            for (SpefNet::Resistor &r : part.resistors)
+                r.ohms *= options.scale_res;
+            part.capacitors = std::move(net.capacitors);
+            for (SpefNet::Capacitor &c : part.capacitors)
+                c.farads *= options.scale_cap;
             for (const SpefNet::Coupling &c : net.couplings)
             {
                 const auto [other, other_node] = owners.at(c.other);
-                const double value = c.farads * options.scale_coupling;
-                if (other != net_count && other != self)
-                {
-                    plan.couplings.push_back({c.node, other, other_node, value});
-                    continue;
-                }
-                ++plan.grounded;
-                cap_node.push_back(c.node);
-                farads.push_back(value);
+                part.couplings.push_back({.node = c.node, .farads = c.farads * options.scale_coupling, .file_net = other, .object = {}, .other_node = other_node});
             }
-            NetParasiticsData &data = plan.data;
+            if (net.reduced)
+                part.reduced = SpefNet::Reduced{net.reduced->near * options.scale_cap, net.reduced->r * options.scale_res, net.reduced->far * options.scale_cap};
+            // A block's file has its own origin, so its locations aren't kept.
+            if (dbu && part.path.empty())
+                for (const SpefNet::Location &location : net.locations)
+                {
+                    part.x.push_back(std::llround(location.x * *dbu));
+                    part.y.push_back(std::llround(location.y * *dbu));
+                }
+        }
+
+        // Adds another section of the same file to its part.
+        void append(Part &part, Part section)
+        {
+            const auto offset = static_cast<uint32_t>(part.names.size());
+            const bool located = part.x.size() == part.names.size() && section.x.size() == section.names.size();
+            const auto move_to = [](auto &to, auto &from) { to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end())); };
+            for (auto &[node, pin] : section.pins)
+                node += offset;
+            for (auto &[node, port] : section.ports)
+                node += offset;
+            for (SpefNet::Resistor &r : section.resistors)
+                r = {r.a + offset, r.b + offset, r.ohms};
+            for (SpefNet::Capacitor &c : section.capacitors)
+                c.node += offset;
+            for (Part::Coupling &c : section.couplings)
+                c.node += offset;
+            for (uint32_t &node : section.block_pins)
+                node += offset;
+            move_to(part.names, section.names);
+            move_to(part.pins, section.pins);
+            move_to(part.ports, section.ports);
+            move_to(part.resistors, section.resistors);
+            move_to(part.capacitors, section.capacitors);
+            move_to(part.couplings, section.couplings);
+            move_to(part.block_pins, section.block_pins);
+            move_to(part.x, section.x);
+            move_to(part.y, section.y);
+            if (!located)
+            {
+                part.x.clear();
+                part.y.clear();
+            }
+            if (section.reduced)
+                part.reduced = section.reduced;
+            ++part.sections;
+        }
+
+        // Whether `part_*` say how the object divides. Another tool's edit
+        // may have left them behind.
+        bool has_parts(const NetParasiticsData &data)
+        {
+            const size_t n = data.part_instances.size();
+            const auto starts = [&](const SharedArray<unsigned int> &at, size_t size) {
+                if (at.size() != n)
+                    return false;
+                for (size_t i = 0; i < n; ++i)
+                    if (at[i] > size || (i > 0 && at[i] < at[i - 1]))
+                        return false;
+                return true;
+            };
+            return n > 0 && data.source.starts_with("spef:") && data.part_sources.size() == n &&
+                   starts(data.part_node_start, static_cast<size_t>(data.node_count)) && starts(data.part_res_start, data.res_a.size()) &&
+                   starts(data.part_cap_start, data.cap_node.size()) && starts(data.part_cc_start, data.cc_node.size());
+        }
+
+        // The object's parts, except `dropped`'s and those of Instances that
+        // are gone. An object without part_* is all the design's own.
+        std::vector<Part> split(const Root &root, const FlatConnectivity &flat, const NetParasiticsData &data, const Occurrence &dropped)
+        {
+            const size_t blocks = has_parts(data) ? data.part_instances.size() : 0;
+            const auto range = [&](const SharedArray<unsigned int> &starts, size_t k, size_t size) {
+                return std::pair<size_t, size_t>{k == 0 ? 0 : starts[k - 1], k < blocks ? starts[k] : size};
+            };
+            std::vector<Part> parts;
+            for (size_t k = 0; k <= blocks; ++k) // 0: the design's own
+            {
+                const auto [node, node_end] = range(data.part_node_start, k, static_cast<size_t>(data.node_count));
+                if (k == 0 && blocks > 0 && node == node_end)
+                    continue;
+                Part part;
+                if (k > 0)
+                {
+                    part.scope = data.part_instances[k - 1].occurrence;
+                    part.scope.path.push_back(data.part_instances[k - 1].id);
+                    part.path = spef::path_name(root, part.scope);
+                }
+                if (part.scope == dropped || flat.hier(part.scope) == FlatConnectivity::none)
+                    continue;
+                part.source = k == 0 ? data.source : data.part_sources[k - 1];
+
+                // Its own nodes, then those of outer parts it is joined to.
+                std::vector<uint32_t> number(static_cast<size_t>(data.node_count), kNone);
+                const auto use = [&](uint32_t old) {
+                    if (number[old] == kNone)
+                    {
+                        number[old] = static_cast<uint32_t>(part.old_nodes.size());
+                        part.old_nodes.push_back(old);
+                        part.names.push_back(data.node_names.empty() ? std::string() : data.node_names[old]);
+                        if (!data.node_x.empty())
+                        {
+                            part.x.push_back(data.node_x[old]);
+                            part.y.push_back(data.node_y[old]);
+                        }
+                    }
+                    return number[old];
+                };
+                for (size_t i = node; i < node_end; ++i)
+                    use(static_cast<uint32_t>(i));
+                const auto [res, res_end] = range(data.part_res_start, k, data.res_a.size());
+                for (size_t i = res; i < res_end; ++i)
+                {
+                    const uint32_t from = use(data.res_a[i]);
+                    part.resistors.push_back({from, use(data.res_b[i]), data.res_ohms[i]});
+                }
+                const auto [cap, cap_end] = range(data.part_cap_start, k, data.cap_node.size());
+                for (size_t i = cap; i < cap_end; ++i)
+                    part.capacitors.push_back({use(data.cap_node[i]), data.cap_farads[i]});
+                const auto [cc, cc_end] = range(data.part_cc_start, k, data.cc_node.size());
+                for (size_t i = cc; i < cc_end; ++i)
+                    part.couplings.push_back({.node = use(data.cc_node[i]),
+                                              .farads = data.cc_farads[i],
+                                              .file_net = kNoNet,
+                                              .object = data.cc_other[i],
+                                              .other_node = data.cc_other_node[i]});
+                for (size_t i = 0; i < data.node_pins.size(); ++i)
+                    if (data.node_pin_index[i] >= node && data.node_pin_index[i] < node_end)
+                        part.pins.emplace_back(number[data.node_pin_index[i]], data.node_pins[i]);
+                for (size_t i = 0; i < data.node_ports.size(); ++i)
+                    if (data.node_port_index[i] >= node && data.node_port_index[i] < node_end)
+                        part.ports.emplace_back(number[data.node_port_index[i]], data.node_ports[i]);
+                if (data.c1 && data.r && data.c2)
+                    part.reduced = SpefNet::Reduced{*data.c1, *data.r, *data.c2};
+                parts.push_back(std::move(part));
+            }
+            return parts;
+        }
+
+        // Why the net's parts can't be joined, if they can't. `scopes`:
+        // every block with RC of its own at the corner. RC that goes inside
+        // such a block, from a file extracted flat, would count twice.
+        std::optional<std::string> check_joinable(const Root &root, const FlatConnectivity &flat, const std::set<std::vector<InstanceId>> &scopes,
+                                                  const Target &target)
+        {
+            const auto what = [](const Part &part) { return part.path.empty() ? std::string("the design") : part.path; };
+            const auto refuse = [&](const Part &outer, const Occurrence &inside) -> std::optional<std::string> {
+                for (size_t n = outer.scope.path.size() + 1; n <= inside.path.size(); ++n)
+                    if (const std::vector<InstanceId> prefix(inside.path.begin(), inside.path.begin() + static_cast<std::ptrdiff_t>(n)); scopes.contains(prefix))
+                        return fmt::format("net {}: the RC of {} ({}) already goes inside {}, which has RC of its own; read a file for {} that stops at {}'s pins, or "
+                                           "leave {}'s out",
+                                           net_name(root, flat, target.net), what(outer), outer.source, spef::path_name(root, {prefix}), what(outer),
+                                           spef::path_name(root, {prefix}), spef::path_name(root, {prefix}));
+                return std::nullopt;
+            };
+            for (const Part &part : target.parts)
+            {
+                if (part.reduced && (target.parts.size() > 1 || part.sections > 1))
+                    return fmt::format("net {}: {}'s RC is a reduced model (*R_NET), which can't be joined to other RC at a block pin",
+                                       net_name(root, flat, target.net), what(part));
+                if (scopes.empty())
+                    continue;
+                if (auto error = refuse(part, flat.net_occurrence(target.net).occurrence))
+                    return error;
+                for (const auto &[node, pin] : part.pins)
+                    if (auto error = refuse(part, pin.occurrence))
+                        return error;
+            }
+            return std::nullopt;
+        }
+
+        // Numbers the joined network's nodes: part by part, a name an outer
+        // part has too being that node.
+        void number_nodes(const Root &root, Target &target)
+        {
+            std::ranges::sort(target.parts, {}, &Part::path);
+            uint32_t count = 0;
+            std::unordered_map<std::string_view, uint32_t> named;
+            const bool several = target.parts.size() > 1;
+            for (Part &part : target.parts)
+            {
+                part.joined.reserve(part.names.size());
+                for (const std::string &name : part.names)
+                {
+                    if (several && !name.empty())
+                    {
+                        const auto [at, added] = named.try_emplace(name, count);
+                        count += added ? 1 : 0;
+                        part.joined.push_back(at->second);
+                    }
+                    else
+                        part.joined.push_back(count++);
+                }
+            }
+            target.data.node_count = static_cast<int>(count);
+            if (const NetParasiticsData *old = root.get_net_parasitics(target.id))
+                target.renumbered.assign(static_cast<size_t>(std::max(old->node_count, 0)), kNone);
+            for (const Part &part : target.parts)
+                for (size_t i = 0; i < part.old_nodes.size(); ++i)
+                    target.renumbered[part.old_nodes[i]] = part.joined[i];
+        }
+
+        // The object's data, but for data.cc_other's ids of objects not made
+        // yet. Every Target's nodes are numbered.
+        void join(const std::vector<Plan> &plans, const std::vector<Target> &targets, const std::unordered_map<NetParasiticsId, size_t> &target_of,
+                  size_t self, Target &target)
+        {
+            NetParasiticsData &data = target.data;
+            const auto count = static_cast<size_t>(data.node_count);
+            data.node_names.assign(count, {});
+            std::vector<unsigned int> pin_nodes, port_nodes, res_a, res_b, cap_node, cc_node, cc_other_node;
+            std::vector<double> ohms, cap_farads, cc_farads;
+            std::vector<unsigned int> node_start, res_start, cap_start, cc_start;
+            std::vector<int64_t> x(count), y(count);
+            bool located = true;
+            uint32_t next_node = 0;
+            for (Part &part : target.parts)
+            {
+                if (part.path.empty())
+                    data.source = part.source;
+                else
+                {
+                    if (data.source.empty())
+                        data.source = part.source;
+                    Occurrence above = part.scope;
+                    above.path.pop_back();
+                    data.part_instances.push_back({part.scope.path.back(), std::move(above)});
+                    data.part_sources.push_back(part.source);
+                    node_start.push_back(next_node);
+                    res_start.push_back(static_cast<unsigned int>(res_a.size()));
+                    cap_start.push_back(static_cast<unsigned int>(cap_node.size()));
+                    cc_start.push_back(static_cast<unsigned int>(cc_node.size()));
+                }
+                located = located && part.x.size() == part.names.size();
+                for (size_t i = 0; i < part.names.size(); ++i)
+                {
+                    const uint32_t node = part.joined[i];
+                    if (node < next_node)
+                        continue; // an outer part's
+                    next_node = node + 1;
+                    data.node_names[node] = part.names[i];
+                    if (located)
+                    {
+                        x[node] = part.x[i];
+                        y[node] = part.y[i];
+                    }
+                }
+                for (auto &[node, pin] : part.pins)
+                {
+                    data.node_pins.push_back(std::move(pin));
+                    pin_nodes.push_back(part.joined[node]);
+                }
+                for (auto &[node, port] : part.ports)
+                {
+                    data.node_ports.push_back(std::move(port));
+                    port_nodes.push_back(part.joined[node]);
+                }
+                for (const SpefNet::Resistor &r : part.resistors)
+                {
+                    res_a.push_back(part.joined[r.a]);
+                    res_b.push_back(part.joined[r.b]);
+                    ohms.push_back(r.ohms);
+                }
+                for (const SpefNet::Capacitor &c : part.capacitors)
+                {
+                    cap_node.push_back(part.joined[c.node]);
+                    cap_farads.push_back(c.farads);
+                }
+                for (const Part::Coupling &c : part.couplings)
+                {
+                    size_t other = kNoNet;
+                    uint32_t other_node = kNone;
+                    if (c.file_net != kNoNet)
+                    {
+                        other = plans[c.file_net].target;
+                        const Target &t = targets[other];
+                        other_node = t.parts[t.file_part].joined[plans[c.file_net].first_node + c.other_node];
+                    }
+                    else if (const auto at = target_of.find(c.object); at != target_of.end())
+                    {
+                        other = at->second;
+                        if (c.other_node < targets[other].renumbered.size())
+                            other_node = targets[other].renumbered[c.other_node];
+                    }
+                    else if (c.object.valid())
+                        other_node = c.other_node; // an object that stays as it is
+                    if (other_node == kNone || other == self)
+                    {
+                        ++target.grounded;
+                        cap_node.push_back(part.joined[c.node]);
+                        cap_farads.push_back(c.farads);
+                        continue;
+                    }
+                    cc_node.push_back(part.joined[c.node]);
+                    data.cc_other.push_back(c.object);
+                    target.cc_targets.push_back(other);
+                    cc_other_node.push_back(other_node);
+                    cc_farads.push_back(c.farads);
+                }
+                if (part.reduced)
+                {
+                    data.c1 = part.reduced->near;
+                    data.r = part.reduced->r;
+                    data.c2 = part.reduced->far;
+                }
+            }
+            if (std::ranges::all_of(data.node_names, &std::string::empty))
+                data.node_names.clear();
+            if (located)
+            {
+                data.node_x = x;
+                data.node_y = y;
+            }
+            data.node_pin_index = pin_nodes;
+            data.node_port_index = port_nodes;
             data.res_a = res_a;
             data.res_b = res_b;
             data.res_ohms = ohms;
             data.cap_node = cap_node;
-            data.cap_farads = farads;
-            if (net.reduced)
-            {
-                data.c1 = net.reduced->near * options.scale_cap;
-                data.r = net.reduced->r * options.scale_res;
-                data.c2 = net.reduced->far * options.scale_cap;
-            }
-            if (dbu && !net.locations.empty())
-            {
-                std::vector<int64_t> xs, ys;
-                for (const SpefNet::Location &location : net.locations)
-                {
-                    xs.push_back(std::llround(location.x * *dbu));
-                    ys.push_back(std::llround(location.y * *dbu));
-                }
-                data.node_x = xs;
-                data.node_y = ys;
-            }
-            // Named from the top, so two placements of a block don't share
-            // node names; the block's port is the Instance's pin.
-            if (!block.empty())
-            {
-                for (std::string &name : net.nodes)
-                    name = block + (spef::split_node(name) ? '/' : ':') + name;
-            }
-            data.node_names = std::move(net.nodes);
+            data.cap_farads = cap_farads;
+            data.cc_node = cc_node;
+            data.cc_other_node = cc_other_node;
+            data.cc_farads = cc_farads;
+            data.part_node_start = node_start;
+            data.part_res_start = res_start;
+            data.part_cap_start = cap_start;
+            data.part_cc_start = cc_start;
+
+            // Whether the read part's block pins are all another part's too.
+            if (target.file_part == kNoNet)
+                return;
+            const Part &read = target.parts[target.file_part];
+            std::unordered_set<uint32_t> others;
+            for (const Part &part : target.parts)
+                if (&part != &read)
+                    others.insert(part.joined.begin(), part.joined.end());
+            target.open = std::ranges::any_of(read.block_pins, [&](uint32_t node) { return !others.contains(read.joined[node]); });
         }
 
         NetParasiticsChanges replacing(const NetParasiticsData &old, NetParasiticsData data)
@@ -331,6 +706,12 @@ namespace le::edit
             c.cc_other = std::move(data.cc_other);
             c.cc_other_node = std::move(data.cc_other_node);
             c.cc_farads = std::move(data.cc_farads);
+            c.part_instances = std::move(data.part_instances);
+            c.part_sources = std::move(data.part_sources);
+            c.part_node_start = std::move(data.part_node_start);
+            c.part_res_start = std::move(data.part_res_start);
+            c.part_cap_start = std::move(data.part_cap_start);
+            c.part_cc_start = std::move(data.part_cc_start);
             c.c1 = data.c1;
             c.r = data.r;
             c.c2 = data.c2;
@@ -340,73 +721,92 @@ namespace le::edit
             return c;
         }
 
-        void set_couplings(NetParasiticsData &data, const std::vector<Coupling> &couplings, const std::vector<NetParasiticsId> &ids)
+        // The objects as they will be after the read: every one with RC in
+        // `scope` without it, and the file's nets with theirs. Changes
+        // nothing; an error if the parts can't be joined.
+        std::expected<std::vector<Target>, std::string> plan_targets(const Root &root, const FlatConnectivity &flat, RcCornerId corner,
+                                                                      const Occurrence &scope, std::vector<Plan> &plans)
         {
-            std::vector<unsigned int> node, other_node;
-            std::vector<double> farads;
-            data.cc_other.clear();
-            for (const Coupling &c : couplings)
+            std::vector<Target> targets;
+            std::unordered_map<Index, size_t> of_net; // each net's newest object, which readers take
+            if (corner.valid())
+                for (const NetParasiticsId id : root.get_rc_corner_net_parasitics(corner))
+                {
+                    const NetParasiticsData &data = *root.get_net_parasitics(id);
+                    // One of another design keeps what it has. A malformed
+                    // one, which readers ignore, counts as the design's own.
+                    const Index net = flat.net(data.net);
+                    const bool malformed = check_net_parasitics(root, data).has_value();
+                    if (net == FlatConnectivity::none || (malformed && !scope.empty()))
+                        continue;
+                    of_net[net] = targets.size();
+                    targets.push_back({.id = id, .net = net, .parts = malformed ? std::vector<Part>{} : split(root, flat, data, scope)});
+                }
+            for (Plan &plan : plans)
             {
-                node.push_back(c.node);
-                data.cc_other.push_back(ids[c.other]);
-                other_node.push_back(c.other_node);
-                farads.push_back(c.farads);
-            }
-            data.cc_node = node;
-            data.cc_other_node = other_node;
-            data.cc_farads = farads;
-        }
-
-        // The couplings of the corner's other nets to `replaced` ones name
-        // nodes that are gone: the capacitance goes to ground, as the file
-        // grounds its own to those nets. How many, or an error.
-        std::expected<size_t, std::string> ground_stale_couplings(LeHandle &handle, RcCornerId corner, const std::unordered_set<NetParasiticsId> &replaced)
-        {
-            size_t grounded = 0;
-            const std::vector<NetParasiticsId> all = handle.root.get_rc_corner_net_parasitics(corner);
-            for (const NetParasiticsId id : all)
-            {
-                const NetParasiticsData &data = *handle.root.get_net_parasitics(id);
-                if (replaced.contains(id) || std::ranges::none_of(data.cc_other, [&](NetParasiticsId other) { return replaced.contains(other); }) ||
-                    check_net_parasitics(handle.root, data))
+                if (plan.net == FlatConnectivity::none)
                     continue;
-                std::vector<unsigned int> cap_node = data.cap_node.to_vector(), node, other_node;
-                std::vector<double> cap_farads = data.cap_farads.to_vector(), farads;
-                std::vector<NetParasiticsId> others;
-                for (size_t i = 0; i < data.cc_other.size(); ++i)
-                    if (replaced.contains(data.cc_other[i]))
-                    {
-                        cap_node.push_back(data.cc_node[i]);
-                        cap_farads.push_back(data.cc_farads[i]);
-                        ++grounded;
-                    }
-                    else
-                    {
-                        node.push_back(data.cc_node[i]);
-                        others.push_back(data.cc_other[i]);
-                        other_node.push_back(data.cc_other_node[i]);
-                        farads.push_back(data.cc_farads[i]);
-                    }
-                NetParasiticsChanges c;
-                c.cap_node = cap_node;
-                c.cap_farads = cap_farads;
-                c.cc_node = node;
-                c.cc_other = std::move(others);
-                c.cc_other_node = other_node;
-                c.cc_farads = farads;
-                if (const auto updated = update_net_parasitics(handle, id, std::move(c)); !updated)
-                    return std::unexpected(updated.error());
+                const auto [at, added] = of_net.try_emplace(plan.net, targets.size());
+                if (added)
+                    targets.push_back({.id = {}, .net = plan.net});
+                plan.target = at->second;
+                std::vector<Part> &parts = targets[plan.target].parts;
+                if (const auto same = std::ranges::find(parts, scope, &Part::scope); same != parts.end())
+                {
+                    plan.first_node = static_cast<uint32_t>(same->names.size());
+                    append(*same, std::move(plan.part));
+                }
+                else
+                    parts.push_back(std::move(plan.part));
             }
-            return grounded;
+
+            std::set<std::vector<InstanceId>> scopes;
+            for (const Target &target : targets)
+                for (const Part &part : target.parts)
+                    if (!part.scope.empty())
+                        scopes.insert(part.scope.path);
+            for (const Target &target : targets)
+                if (const auto error = check_joinable(root, flat, scopes, target))
+                    return std::unexpected(*error);
+
+            tbb::parallel_for(tbb::blocked_range<size_t>(0, targets.size(), 64), [&](const tbb::blocked_range<size_t> &range) {
+                for (size_t i = range.begin(); i != range.end(); ++i)
+                    number_nodes(root, targets[i]);
+            });
+            for (const Plan &plan : plans)
+                if (plan.net != FlatConnectivity::none)
+                {
+                    Target &target = targets[plan.target];
+                    target.file_part =
+                        static_cast<size_t>(std::ranges::find_if(target.parts, [&](const Part &part) { return part.scope == scope; }) - target.parts.begin());
+                }
+            std::unordered_map<NetParasiticsId, size_t> target_of;
+            for (size_t i = 0; i < targets.size(); ++i)
+                if (targets[i].id.valid())
+                    target_of.emplace(targets[i].id, i);
+            tbb::parallel_for(tbb::blocked_range<size_t>(0, targets.size(), 64), [&](const tbb::blocked_range<size_t> &range) {
+                for (size_t i = range.begin(); i != range.end(); ++i)
+                    if (!targets[i].parts.empty())
+                        join(plans, targets, target_of, i, targets[i]);
+            });
+            return targets;
         }
 
-        // Writes the plans' objects: `report`'s corner and counts, or an
-        // error, with the step then to be rolled back.
+        // Whether an object the file has no part in is as it was: parts are
+        // kept or dropped whole, and only couplings to other objects are
+        // renumbered.
+        bool unchanged(const NetParasiticsData &old, const NetParasiticsData &data)
+        {
+            return old.node_count == data.node_count && old.part_instances == data.part_instances && old.cap_node == data.cap_node &&
+                   old.cc_node == data.cc_node && old.cc_other == data.cc_other && old.cc_other_node == data.cc_other_node;
+        }
+
+        // Writes the targets: `report`'s counts, or an error, with the step
+        // then to be rolled back.
         std::expected<void, std::string> write_objects(LeHandle &handle, const FlatConnectivity &flat, const std::string &corner_name,
-                                                       const std::vector<SpefNet> &nets, std::vector<Plan> &plans, SpefReport &report)
+                                                       std::vector<Target> &targets, SpefReport &report)
         {
             Root &root = handle.root;
-            report.corner = root.get_rc_corner_by_name(corner_name);
             if (!report.corner.valid())
             {
                 const auto made = create_rc_corner(handle, {.name = corner_name});
@@ -415,71 +815,77 @@ namespace le::edit
                 report.corner = *made;
             }
 
-            // The newest object of a net is the one readers take.
-            std::unordered_map<Index, NetParasiticsId> existing;
-            for (const NetParasiticsId id : root.get_rc_corner_net_parasitics(report.corner))
-                if (const Index net = flat.net(root.get_net_parasitics(id)->net); net != FlatConnectivity::none)
-                    existing[net] = id;
-
-            std::vector<NetParasiticsId> ids(plans.size());
-            std::unordered_set<NetParasiticsId> replaced;
             std::vector<NetParasiticsData> fresh;
-            std::vector<size_t> fresh_plans;
-            for (size_t i = 0; i < plans.size(); ++i)
+            std::vector<size_t> fresh_targets;
+            for (size_t i = 0; i < targets.size(); ++i)
             {
-                if (plans[i].net == FlatConnectivity::none)
-                    continue;
-                plans[i].data.rc_corner = report.corner;
-                if (const auto at = existing.find(plans[i].net); at != existing.end())
+                Target &target = targets[i];
+                if (target.parts.empty())
                 {
-                    ids[i] = at->second;
-                    replaced.insert(at->second);
+                    if (const auto deleted = delete_net_parasitics(handle, target.id); !deleted)
+                        return std::unexpected(deleted.error());
+                    ++report.cleared;
                     continue;
                 }
-                fresh.push_back(std::move(plans[i].data));
-                fresh_plans.push_back(i);
+                target.data.rc_corner = report.corner;
+                target.data.net = flat.net_occurrence(target.net);
+                if (target.id.valid())
+                    continue;
+                // Couplings wait for the ids of the objects they name.
+                NetParasiticsData data = target.data;
+                data.cc_node = {};
+                data.cc_other.clear();
+                data.cc_other_node = {};
+                data.cc_farads = {};
+                data.part_cc_start = {};
+                fresh.push_back(std::move(data));
+                fresh_targets.push_back(i);
             }
-
-            if (!replaced.empty())
-            {
-                const auto grounded = ground_stale_couplings(handle, report.corner, replaced);
-                if (!grounded)
-                    return std::unexpected(grounded.error());
-                report.stale_couplings = *grounded;
-            }
-
             const auto created = create_net_parasitics_batch(handle, std::move(fresh));
             if (!created)
                 return std::unexpected(created.error());
-            for (size_t k = 0; k < fresh_plans.size(); ++k)
-                ids[fresh_plans[k]] = (*created)[k];
+            for (size_t k = 0; k < fresh_targets.size(); ++k)
+                targets[fresh_targets[k]].id = (*created)[k];
+            for (Target &target : targets)
+                for (size_t i = 0; i < target.cc_targets.size(); ++i)
+                    if (target.cc_targets[i] != kNoNet)
+                        target.data.cc_other[i] = targets[target.cc_targets[i]].id;
+
             // The batch's undo record retires these objects whole and redo
             // restores them as they were then, so their couplings need no
             // record of their own.
-            for (const size_t i : fresh_plans)
+            for (const size_t i : fresh_targets)
             {
-                if (plans[i].couplings.empty())
-                    continue;
-                set_couplings(*root.get_net_parasitics(ids[i]), plans[i].couplings, ids);
-                root.note_net_parasitics_changed(ids[i]);
+                NetParasiticsData &data = *root.get_net_parasitics(targets[i].id);
+                data.cc_node = targets[i].data.cc_node;
+                data.cc_other = targets[i].data.cc_other;
+                data.cc_other_node = targets[i].data.cc_other_node;
+                data.cc_farads = targets[i].data.cc_farads;
+                data.part_cc_start = targets[i].data.part_cc_start;
+                root.note_net_parasitics_changed(targets[i].id);
             }
-            for (size_t i = 0; i < plans.size(); ++i)
+            std::vector<bool> is_fresh(targets.size(), false);
+            for (const size_t i : fresh_targets)
+                is_fresh[i] = true;
+            for (size_t i = 0; i < targets.size(); ++i)
             {
-                if (!replaced.contains(ids[i]))
+                Target &target = targets[i];
+                if (is_fresh[i] || target.parts.empty())
                     continue;
-                set_couplings(plans[i].data, plans[i].couplings, ids);
-                const NetParasiticsData &old = *root.get_net_parasitics(ids[i]);
-                if (const auto updated = update_net_parasitics(handle, ids[i], replacing(old, std::move(plans[i].data))); !updated)
-                    return std::unexpected(fmt::format("net {}: {}", nets[i].name, updated.error()));
+                const NetParasiticsData &old = *root.get_net_parasitics(target.id);
+                if (target.file_part == kNoNet && unchanged(old, target.data))
+                    continue;
+                report.updated += target.file_part != kNoNet ? 1 : 0;
+                if (const auto updated = update_net_parasitics(handle, target.id, replacing(old, target.data)); !updated)
+                    return std::unexpected(fmt::format("net {}: {}", net_name(root, flat, target.net), updated.error()));
             }
             root.bump_mutation_version();
 
-            for (size_t i = 0; i < plans.size(); ++i)
-                if (ids[i].valid())
-                    if (const auto error = check_net_parasitics(root, *root.get_net_parasitics(ids[i])))
-                        return std::unexpected(fmt::format("net {}: {}", nets[i].name, *error));
-            report.created = fresh_plans.size();
-            report.updated = replaced.size();
+            for (const Target &target : targets)
+                if (!target.parts.empty())
+                    if (const auto error = check_net_parasitics(root, *root.get_net_parasitics(target.id)))
+                        return std::unexpected(fmt::format("net {}: {}", net_name(root, flat, target.net), *error));
+            report.created = fresh_targets.size();
             return {};
         }
     }
@@ -528,16 +934,31 @@ namespace le::edit
                     body(i);
             });
         };
-        each_net([&](size_t i) { match(root, flat, names, schematic, !block.empty(), nets[i], plans[i]); });
+        each_net([&](size_t i) {
+            plans[i].part.scope = base;
+            plans[i].part.path = block;
+            plans[i].part.source = "spef:" + path;
+            match(root, flat, names, schematic, block, nets[i], plans[i]);
+        });
 
         SpefReport report;
         Names unknown_nets, repeated_nets, unknown_pins;
-        std::unordered_set<Index> seen;
+        // Several segments of one net, each at the file's own level, are
+        // sections to join. A flat file has one section for all of them, so
+        // another name for it, or the same again, is a repeat.
+        std::unordered_map<Index, size_t> first;
+        std::set<OccurrenceOf<NetId>> segments;
         for (size_t i = 0; i < nets.size(); ++i)
         {
             if (plans[i].net == FlatConnectivity::none)
+            {
                 unknown_nets.add(nets[i].name);
-            else if (!seen.insert(plans[i].net).second)
+                continue;
+            }
+            const auto [at, added] = first.try_emplace(plans[i].net, i);
+            if (!added)
+                segments.insert(plans[at->second].segment);
+            if (!added && (plans[at->second].segment.occurrence != base || plans[i].segment.occurrence != base || !segments.insert(plans[i].segment).second))
             {
                 repeated_nets.add(nets[i].name);
                 plans[i].net = FlatConnectivity::none;
@@ -549,19 +970,23 @@ namespace le::edit
 
         const NodeOwners owners = coupled_nodes(nets, plans);
         const std::optional<double> dbu = dbu_per_um(root);
-        const std::string source = "spef:" + path;
         each_net([&](size_t i) {
-            if (plans[i].net == FlatConnectivity::none)
-                return;
-            build(nets[i], i, owners, nets.size(), options, block, dbu, plans[i]);
-            plans[i].data.source = source;
+            if (plans[i].net != FlatConnectivity::none)
+                fill(nets[i], owners, options, dbu, plans[i].part);
         });
-        for (const Plan &plan : plans)
-            report.grounded_couplings += plan.grounded;
+        report.corner = root.get_rc_corner_by_name(options.corner);
+        std::expected<std::vector<Target>, std::string> targets = plan_targets(root, flat, report.corner, base, plans);
+        if (!targets)
+            return logged("read_spef", targets.error());
+        for (const Target &target : *targets)
+        {
+            report.grounded_couplings += target.grounded;
+            report.open_nets += target.open ? 1 : 0;
+        }
 
         {
             api_detail::OwnStep step(handle, "read_spef");
-            if (const auto written = write_objects(handle, flat, options.corner, nets, plans, report); !written)
+            if (const auto written = write_objects(handle, flat, options.corner, *targets, report); !written)
             {
                 step.fail();
                 return logged("read_spef", written.error());
@@ -582,11 +1007,12 @@ namespace le::edit
                          unknown_pins.text());
         if (report.grounded_couplings)
             spdlog::warn("read_spef: {} coupling capacitance(s) reach nets or nodes not in the file, grounded", report.grounded_couplings);
-        if (report.stale_couplings)
-            spdlog::warn("read_spef: {} coupling capacitance(s) of nets not in the file reached replaced nets, grounded", report.stale_couplings);
         if (report.ignored_inductors || report.ignored_sections)
             spdlog::warn("read_spef: ignored {} inductor(s) and {} physical-net or *DEFINE section(s)", report.ignored_inductors, report.ignored_sections);
-        spdlog::info("read_spef: {} net(s) created and {} updated at RC corner {} from '{}'", report.created, report.updated, options.corner, path);
+        if (report.open_nets)
+            spdlog::info("read_spef: {} net(s) end at a block pin with no RC on its other side yet", report.open_nets);
+        spdlog::info("read_spef: {} net(s) created, {} updated and {} cleared at RC corner {} from '{}'", report.created, report.updated, report.cleared,
+                     options.corner, path);
         return report;
     }
 
