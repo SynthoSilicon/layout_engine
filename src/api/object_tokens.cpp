@@ -76,7 +76,7 @@ namespace le::tokens
     SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked)
     {
         const std::vector<std::string> segments = hierarchy::split_path(name);
-        if (segments.size() < 2)
+        if (segments.empty())
             return SchematicId{};
         leaf = segments.back();
         return hierarchy::descend_exact(lk.root, lk.schematic, std::span(segments).first(segments.size() - 1), walked);

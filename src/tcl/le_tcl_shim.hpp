@@ -43,8 +43,8 @@
 // class has a name, and a -filter expression (src/database/filter.hpp). At
 // the Tcl layer -of and name expressions take lists, OR'd: the proc loops
 // over them and unions the results. A search returns its count (-1 for a
-// bad -filter); get_<type>_at reads each result back. All of it is
-// generated (CLAUDE.md's TCL codegen section), as are every class's
+// bad -filter or an `of_` token naming no object); get_<type>_at reads
+// each result back. All of it is generated (CLAUDE.md's TCL codegen section), as are every class's
 // create_/update_/delete_<type>; the only hand-written CRUD is Shape's
 // remove_shape_rect/_polygon/_path.
 //

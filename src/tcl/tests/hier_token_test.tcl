@@ -72,6 +72,14 @@ check "-of a schematic below the current one" \
 
 # Tokens are relative to the current schematic.
 current_schematic $mid
+check "a name with a slash is its own token" instance:u/slash [get_instances *slash]
+foreach token {{instance:u/slash} {instance:u\/slash}} {
+    check "$token .name" u/slash [get_properties $token .name]
+    check "-of $token" [list pin:u/slash/a pin:u/slash/y] [get_pins -of $token]
+    check "-of a list holding $token" [list pin:u/slash/a pin:u/slash/y] [get_pins -of [list $token]]
+}
+check "an escaped pin path" a [get_properties {pin:u\/slash/a} .name]
+check_error "an escaped name of nothing" {get_pins -of {instance:u\/nope}} {*names no object*}
 check "token within the current schematic" instance:u_leaf [get_instances u_leaf]
 check "nested token after current_schematic" leaf \
     [get_properties instance:u_leaf .reference_name]
@@ -85,6 +93,28 @@ check_error "unknown net, all properties" {get_properties net:nope} \
     {get_properties: "net:nope" names no object*}
 check_error "report_properties" {report_properties instance:nope} \
     {report_properties: "instance:nope" names no object*}
+
+# An -of token that names nothing is an error, not a search of the default
+# scope, whether the name search, the path search or a list reaches it.
+check_error "-of an unknown instance" {get_pins -of instance:nope} \
+    {get_pins: "instance:nope" names no object*}
+check_error "-of an unknown nested instance" {get_pins -of instance:u_mid/nope} \
+    {get_pins: "instance:u_mid/nope" names no object*}
+check_error "-of a list with an unknown instance" {get_pins -of {instance:u_leaf instance:nope}} \
+    {get_pins: "instance:nope" names no object*}
+foreach command {get_instances get_nets get_ports} {
+    foreach name {* ** u_mid/*} {
+        check_error "$command $name -of an unknown schematic" {$command $name -of schematic:999} \
+            "$command: \"schematic:999\" names no object*"
+    }
+}
+
+# A token with an escaped name works bare and as a list element.
+set escaped {instance:u_mid/u\/slash}
+set escaped_pins [list {pin:u_mid/u\/slash/a} {pin:u_mid/u\/slash/y}]
+check "-of an escaped name" $escaped_pins [get_pins -of $escaped]
+check "-of a list holding one" $escaped_pins [get_pins -of [list $escaped]]
+check "-of a token with whitespace after it" 2 [llength [get_pins -of "instance:u_leaf \n"]]
 
 # A reference reads back as its object's own token, the one get_<type>s
 # returns, named from the current schematic, so it resolves.

@@ -98,13 +98,15 @@ namespace le::tokens
 
     /// @brief The Schematic an Instance-path token name (`u1/u2/n3`) reaches
     /// from the current one, with `leaf` set to its last segment and
-    /// `walked` to the Instances on the way; invalid for a plain name or a
-    /// path that leads nowhere.
+    /// `walked` to the Instances on the way (none for a single segment,
+    /// which is in the current one); invalid for a path that leads nowhere.
     SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked);
 
     /// @brief An exact name in the current Schematic first, so a name that
     /// itself contains "/" still resolves, else an exact Instance path
-    /// from there. Sets `lk.occurrence` to the path walked to a found object.
+    /// from there, its segments escaped as in a path (`u\/slash` is the
+    /// current Schematic's `u/slash`). Sets `lk.occurrence` to the path
+    /// walked to a found object.
     template <typename IdT, typename ByNameFn>
     IdT schematic_object_by_token_name(const Lookup &lk, const std::string &name, ByNameFn &&by_name)
     {

@@ -1635,3 +1635,7 @@ The first version.
   `has_current_access=True` (Technology, or an extension's class with no
   parent) lists every object instead of only the current one (or none);
   the current object still scopes its children's gets and short tokens.
+- `-of` with an unknown token (changed after 0.3.1, without a version bump):
+  every `get_<type>s -of` fails when a token names no object instead of
+  searching its default scope, as the generated `get_<type>s_cmd` does for
+  a nonempty `of_` token.
