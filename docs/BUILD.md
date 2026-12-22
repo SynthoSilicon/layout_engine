@@ -59,6 +59,25 @@ same with `-B build_release -DCMAKE_BUILD_TYPE=Release`. A Profile tree
 (`-DCMAKE_BUILD_TYPE=Profile`: Release plus debug info) turns on Tracy
 instrumentation; any tree can set `-DLE_ENABLE_TRACY=ON` or `OFF`.
 
+## Stale saved values
+
+Some values are saved between reads: an object's property table in Tcl, the
+Instance path to each Schematic, a Design's connectivity. In a Debug build
+with `LE_CHECK_SAVED_VALUES=1`, every read of one also computes it afresh and
+aborts, naming it, if the two differ. `ctest` sets it for every test, an
+extension's included (`LE_CHECK_SAVED_VALUES=0 ctest ...` leaves it off);
+anything else, such as a script run by `le_shell`, needs it set. Expect large
+designs to be slow with it on. A Release build has none of it.
+
+`random_edits_tests` makes random sequences of edits, undo, extension state
+changes, and save and reload with the checks on. A failure prints its seed
+and steps; to run a seed again, or many new ones:
+
+```
+LE_RANDOM_SEED=7 build/random_edits_tests
+LE_RANDOM_SEED=1000 LE_RANDOM_SEEDS=500 LE_RANDOM_STEPS=400 build/random_edits_tests
+```
+
 ## Sanitizer trees
 
 `-DLE_SANITIZER=thread`, `address` or `undefined` builds a tree with that

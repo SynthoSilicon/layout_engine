@@ -1,5 +1,6 @@
 #include "object_tokens.hpp"
 
+#include "../core/saved_value_check.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
 
@@ -36,19 +37,22 @@ namespace le::tokens
         constexpr std::string_view kDesignPrefix = "design:";
 
         // Each Schematic the current one reaches, with its Instance path;
-        // kept until the database or the current Schematic changes.
+        // kept until an edit, or another database or current Schematic.
         const std::unordered_map<SchematicId, std::string> &schematic_paths(const Lookup &lk)
         {
             struct Cache
             {
-                const Root *root = nullptr;
+                uint64_t root = 0; // its serial()
                 uint64_t version = 0;
                 SchematicId from;
                 std::unordered_map<SchematicId, std::string> paths;
             };
             static thread_local Cache cache;
-            if (cache.root != &lk.root || cache.version != lk.root.mutation_version() || cache.from != lk.schematic)
-                cache = Cache{&lk.root, lk.root.mutation_version(), lk.schematic, hierarchy::schematic_paths(lk.root, lk.schematic)};
+            if (cache.root != lk.root.serial() || cache.version != lk.root.mutation_version() || cache.from != lk.schematic)
+                cache = Cache{lk.root.serial(), lk.root.mutation_version(), lk.schematic, hierarchy::schematic_paths(lk.root, lk.schematic)};
+            else
+                saved_values::check("the Instance path to each Schematic", [&]
+                                    { return cache.paths == hierarchy::schematic_paths(lk.root, lk.schematic) ? std::string() : std::string("the hierarchy has changed"); });
             return cache.paths;
         }
     }

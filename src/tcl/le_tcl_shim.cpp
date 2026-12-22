@@ -4,6 +4,7 @@
 
 #include "object_tokens.hpp"
 #include "views.hpp"
+#include "../core/saved_value_check.hpp"
 #include "../core/themes.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
@@ -191,6 +192,20 @@ namespace
         return results[static_cast<size_t>(index)].c_str();
     }
 
+    // The first property `saved` and `fresh` differ in; "" when none does.
+    std::string difference(const std::vector<le::PropertyValue> &saved, const std::vector<le::PropertyValue> &fresh)
+    {
+        const auto same = [](const le::PropertyValue &a, const le::PropertyValue &b)
+        {
+            return a.name == b.name && a.type == b.type && a.string_value == b.string_value && a.int_value == b.int_value && a.unit == b.unit &&
+                   (a.double_value == b.double_value || (std::isnan(a.double_value) && std::isnan(b.double_value)));
+        };
+        const auto text = [](const std::vector<le::PropertyValue> &rows, auto at)
+        { return at == rows.end() ? std::string("nothing") : at->name + " '" + format_property_value(*at) + "'"; };
+        const auto [a, b] = std::ranges::mismatch(saved, fresh, same);
+        return a == saved.end() && b == fresh.end() ? std::string() : text(saved, a) + " is now " + text(fresh, b);
+    }
+
     // Whether a search's -of `token` was given but names nothing (`object`,
     // what it resolved to, is null), keeping the reason for last_error_cmd.
     // Without this check the search would run over its default scope.
@@ -213,7 +228,7 @@ namespace
     {
         struct Cache
         {
-            const le::Root *root = nullptr;
+            uint64_t root = 0; // its serial()
             uint64_t version = 0;
             std::optional<le::ObjectId> id;
             le::Occurrence occurrence;
@@ -224,11 +239,16 @@ namespace
             std::vector<le::PropertyValue> rows;
         };
         static thread_local Cache cache;
-        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != &view.root() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
+        if ((start && !le::computed_properties(id.index()).empty()) || cache.root != view.root().serial() || cache.version != view.root().mutation_version() || cache.id != id || cache.occurrence != occurrence ||
             cache.abstract != view.current_abstract() || cache.layout != view.current_layout() || cache.schematic != view.current_schematic() ||
             cache.units != view.user_units())
-            cache = Cache{&view.root(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
+            cache = Cache{view.root().serial(), view.root().mutation_version(), id, occurrence, view.current_abstract(), view.current_layout(),
                           view.current_schematic(), view.user_units(), view.properties(id, occurrence)};
+        // Past its start a read keeps the table it began with, even if an
+        // extension's state has changed since.
+        else if (start || le::computed_properties(id.index()).empty())
+            le::saved_values::check("an object's property table", [&]
+                                    { return difference(cache.rows, view.properties(id, occurrence)); });
         return cache.rows;
     }
 

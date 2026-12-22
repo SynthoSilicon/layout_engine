@@ -7,6 +7,8 @@
 #include "lock_check.hpp"
 #include "object_tokens.hpp"
 #include "shape_ops.hpp"
+#include "../core/saved_value_check.hpp"
+#include "../database/flat_connectivity_difference.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -790,7 +792,13 @@ std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> LeHandle
         std::rotate(connectivity_.begin(), cached, cached + 1);
         ConnectivityEntry &entry = connectivity_.front();
         if (patch_connectivity(entry, /*copy=*/true))
+        {
+            le::saved_values::check("a Design's connectivity", [&]
+                                    {
+                const auto fresh = le::FlatConnectivity::build(root, top, {.leaf_designs = leaf_designs});
+                return fresh ? le::difference(*entry.snapshot, **fresh) : "it can't be built: " + fresh.error(); });
             return entry.snapshot;
+        }
         auto built = le::FlatConnectivity::build(root, top, {.leaf_designs = leaf_designs});
         if (!built)
         {

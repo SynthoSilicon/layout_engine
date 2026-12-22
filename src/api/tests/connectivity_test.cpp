@@ -1,4 +1,5 @@
 #include "views.hpp"
+#include "../../core/saved_value_check.hpp"
 
 #include <gtest/gtest.h>
 
@@ -49,15 +50,12 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     ASSERT_NE(first, nullptr);
     EXPECT_EQ(design.connectivity(), first);
 
-    // Classes it doesn't watch: the physical views, and a cell's Abstract,
-    // which is fixed.
+    // Classes it doesn't watch: the physical views.
     {
         le::WriteView view = design.session.write();
         view.create_library({.name = "other"}).value();
         const le::LayoutId layout = view.create_layout({.design = design.top}).value();
         view.create_placement({.layout = layout, .name = "u", .reference_design = design.mid}).value();
-        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
-        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INPUT}).value();
     }
     EXPECT_EQ(design.connectivity(), first);
 
@@ -71,6 +69,30 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     const auto undone = design.connectivity();
     EXPECT_NE(undone, second);
     EXPECT_EQ(std::ranges::count_if(undone->nets(), [](const le::FlatConnectivity::Net &net) { return !net.removed; }), first->nets().size());
+}
+
+// A cell's Abstract is taken as fixed once read, so editing one by hand
+// leaves the saved connectivity as it was: the one stale value that is meant
+// to be, so read with the saved-value checks off.
+TEST(Connectivity, ACellsAbstractIsNotWatched)
+{
+#ifndef NDEBUG
+    struct ChecksOff
+    {
+        bool before = le::saved_values::enabled();
+        ChecksOff() { le::saved_values::set_enabled(false); }
+        ~ChecksOff() { le::saved_values::set_enabled(before); }
+    } checks_off;
+#endif
+    Design design;
+    const auto first = design.connectivity();
+    ASSERT_NE(first, nullptr);
+    {
+        le::WriteView view = design.session.write();
+        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
+        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+    }
+    EXPECT_EQ(design.connectivity(), first);
 }
 
 TEST(Connectivity, AResizeReadsTheNewCellsTerminals)
