@@ -12,6 +12,8 @@ name: CI
 #   `le toolchain`) and the Release build: nightly, on demand
 #   (workflow_dispatch), on a PR labelled `full-ci`, and from release.yml
 #   before a tag is released.
+# `coverage` is in neither: it reports what the tests run, nightly or on
+# demand, and gates nothing.
 #
 # Every job keeps a ccache directory between runs (actions/cache, mounted
 # by scripts/ci_docker_run.sh, which also logs the runner's peak memory).
@@ -34,6 +36,10 @@ on:
         description: Run the full suite
         type: boolean
         default: true
+      coverage:
+        description: Report test coverage
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       full:
@@ -152,6 +158,49 @@ jobs:
         with:
           path: ${{ runner.temp }}/ccache
           key: ccache-clang-build-${{ github.run_id }}
+
+  # Line and branch coverage of the whole test suite, as a table on the run's
+  # summary page and the full reports as an artifact. No threshold: failing
+  # tests are named in the summary and fail the other jobs, not this one. No
+  # ccache: the repository's cache is already full, and another 2 GB would
+  # evict the PR jobs'.
+  coverage:
+    if: github.event_name == 'schedule' || inputs.coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      # LLVM's tools and Clang's profiling runtime are installed here, not in
+      # the image every other job builds.
+      - name: Build and test with coverage
+        env:
+          CI_COMPILER_LAUNCHER: "0"
+        run: >-
+          scripts/ci_docker_run.sh "${RUNNER_TEMP}/ccache"
+          docker compose run --rm ci bash -c '
+          set -e;
+          apt-get update -qq;
+          apt-get install -y -qq --no-install-recommends llvm-19 libclang-rt-19-dev > /dev/null;
+          python3 -m pip install --no-cache-dir --break-system-packages ./codegen coverage;
+          cmake -S . -B /build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+          -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
+          -DLLVM_PROFDATA_EXE=/usr/bin/llvm-profdata-19 -DLLVM_COV_EXE=/usr/bin/llvm-cov-19
+          -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/parallel_ext;$PWD/examples/extensions/parallel_client_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl";
+          cmake --build /build/coverage --target coverage -j "$BUILD_JOBS";
+          mkdir -p build_cov;
+          python3 scripts/coverage_summary.py . /build/coverage > build_cov/summary.md;
+          cp /build/coverage/coverage/report.txt /build/coverage/coverage/lcov.info build_cov/;
+          cmake --build /build/coverage --target coverage-python;
+          cp -r /build/coverage/coverage/python/html build_cov/python-html'
+      - name: Show the summary
+        if: always()
+        run: if [[ -f build_cov/summary.md ]]; then cat build_cov/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: build_cov
+          retention-days: 30
 
   # Whether this change touches anything the `le` end-to-end test depends on.
   changes:
