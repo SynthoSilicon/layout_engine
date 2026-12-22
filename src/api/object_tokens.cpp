@@ -1,5 +1,6 @@
 #include "object_tokens.hpp"
 
+#include "../core/saved_value_check.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
 
@@ -49,6 +50,9 @@ namespace le::tokens
             static thread_local Cache cache;
             if (cache.root != &lk.root || cache.version != lk.root.mutation_version() || cache.from != lk.schematic)
                 cache = Cache{&lk.root, lk.root.mutation_version(), lk.schematic, hierarchy::schematic_paths(lk.root, lk.schematic)};
+            else
+                saved_values::check("the Instance path to each Schematic", [&]
+                                    { return cache.paths == hierarchy::schematic_paths(lk.root, lk.schematic) ? std::string() : std::string("the hierarchy has changed"); });
             return cache.paths;
         }
     }

@@ -125,7 +125,9 @@ jobs:
           key: ccache-release-build-${{ github.run_id }}
 
   # The same Debug build and tests with Clang, so the tree keeps building
-  # with it (the coverage target needs Clang).
+  # with it (the coverage target needs Clang). Then more random edit
+  # sequences than ctest runs, nightly from seeds not tried before; a
+  # failure prints its seed.
   clang-build:
     needs: scope
     if: needs.scope.outputs.full == 'true'
@@ -146,7 +148,9 @@ jobs:
           -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
           -DLE_EXTENSION_DIRS="$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/parallel_ext;$PWD/examples/extensions/parallel_client_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl" &&
           cmake --build /build/clang -j "$BUILD_JOBS" &&
-          ctest --test-dir /build/clang --output-on-failure'
+          ctest --test-dir /build/clang --output-on-failure &&
+          LE_RANDOM_SEED=${{ github.event_name == 'schedule' && github.run_id || 1 }} LE_RANDOM_SEEDS=200
+          /build/clang/random_edits_tests'
       - if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:

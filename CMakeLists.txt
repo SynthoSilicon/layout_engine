@@ -1255,6 +1255,14 @@ if(SWIG_FOUND AND TCL_FOUND)
     # compiling Layout Engine (`le_sdk` target, `sdk` install component).
     include(cmake/le_sdk.cmake)
 
+    # Random edits, undo, extension state changes and reloads, read through
+    # the shim (src/tcl/tests/random_edits_test.cpp). It links the shim
+    # rather than loading le_tcl.so, to register an extension of its own.
+    add_executable(random_edits_tests src/tcl/tests/random_edits_test.cpp)
+    target_include_directories(random_edits_tests PRIVATE src/api src/tcl)
+    target_link_libraries(random_edits_tests PRIVATE le_sdk_tcl_shim api le::extension_sdk fmt::fmt spdlog::spdlog GTest::gtest_main)
+    gtest_discover_tests(random_edits_tests)
+
     # `le`, the package manager, frozen by PyInstaller into one executable
     # with Layout Engine's release key and version, so a release user needs
     # no Python of their own.
@@ -1408,6 +1416,10 @@ else()
 endif()
 
 # --- tests ---
+# Every test runs with the saved-value checks on
+# (src/core/saved_value_check.hpp): ctest reads this file before it starts.
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_saved_values.cmake)
+
 add_executable(backend_tests
     src/database/tests/database_test.cpp
     src/database/tests/inverse_test.cpp
@@ -1461,6 +1473,7 @@ add_executable(backend_tests
     src/core/tests/flightlines_test.cpp
     src/api/tests/shape_resize_test.cpp
     src/core/tests/object_filters_test.cpp
+    src/core/tests/saved_value_check_test.cpp
     src/core/tests/resource_path_test.cpp
     src/api/tests/row_hit_test_test.cpp
     src/gui/gui_provider.cpp

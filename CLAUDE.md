@@ -59,8 +59,8 @@ fails on a temp path that isn't unique to its process.
   footprint) serve both `api` and `pipelines`. Nothing here writes to a
   Root.
 - `src/core/` — header-only code needed by more than one other module
-  that isn't geometry: `flightlines.hpp` (net connections of the selected
-  placements), `object_filters.hpp` (the Layers panel's value filters:
+  that isn't geometry: `saved_value_check.hpp` (stale-cache checks, see
+  Build), `flightlines.hpp` (net connections of the selected placements), `object_filters.hpp` (the Layers panel's value filters:
   Placement type/status, Route use, and a route Wire's or Shape's routing
   status/SHAPE), `session_types.hpp` (session state the SDK also names:
   `SelectedObject`/`ShapePiece`, `PlacementSnap`, `Ruler`, `ViewState`/`ViewFlip`,
@@ -620,6 +620,16 @@ Gotchas:
 - `ENABLE_COVERAGE` is a cached option and forces `-O0`; pass
   `-DENABLE_COVERAGE=OFF` explicitly (or use a fresh tree) for real
   numbers.
+
+Saved (cached) values: the ones object properties read (Tcl's property table,
+the Schematics' Instance paths, connectivity) call `le::saved_values::check`
+(`src/core/saved_value_check.hpp`) where they're returned; the render stages',
+flightlines' and GUI lists' don't yet. In Debug builds with
+`LE_CHECK_SAVED_VALUES` set, as ctest sets it, that recomputes the value and
+aborts if the saved one is stale; Release builds compile it out. Add the call
+with any new cache.
+`src/tcl/tests/random_edits_test.cpp` (`random_edits_tests`) runs seeded
+random edits, undo, extension state changes and reloads with it on.
 
 Sanitizers: `-DLE_SANITIZER=thread|address|undefined` (e.g. a `build_tsan`
 tree); a thread tree builds oneTBB from source with TSan, since an

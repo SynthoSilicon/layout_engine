@@ -1,5 +1,6 @@
 #include "../database.hpp"
 #include "../flat_connectivity.hpp"
+#include "../flat_connectivity_difference.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,7 +13,6 @@ using namespace le;
 namespace
 {
     using FlatIndex = FlatConnectivity::Index;
-    constexpr FlatIndex none = FlatConnectivity::none;
 
     // A flat netlist: cells INV (A in, Z out, VDD power) in two sizes,
     // INV_B whose A is INOUT, and ND2 (A, B in, Z out); TOP with a port
@@ -177,55 +177,6 @@ namespace
         }
     };
 
-    OccurrenceOf<NetId> net_occurrence(const FlatConnectivity &flat, FlatIndex net)
-    {
-        return net == none ? OccurrenceOf<NetId>{} : flat.net_occurrence(net);
-    }
-
-    // `patched` describes the same netlist as `fresh`, and is consistent
-    // with itself.
-    void expect_same(const FlatConnectivity &patched, const FlatConnectivity &fresh)
-    {
-        std::size_t leaves = 0, pins = 0, nets = 0;
-        for (const FlatConnectivity::Leaf &leaf : patched.leaves())
-            leaves += !leaf.removed;
-        for (const FlatConnectivity::Pin &pin : patched.pins())
-            pins += !pin.removed;
-        for (const FlatConnectivity::Net &net : patched.nets())
-            nets += !net.removed;
-        ASSERT_EQ(leaves, fresh.leaves().size());
-        ASSERT_EQ(pins, fresh.pins().size());
-        ASSERT_EQ(nets, fresh.nets().size());
-
-        for (FlatIndex leaf = 0; leaf < fresh.leaves().size(); ++leaf)
-        {
-            const FlatIndex mine = patched.leaf(fresh.leaf_occurrence(leaf));
-            ASSERT_NE(mine, none);
-            EXPECT_EQ(patched.leaves()[mine].design, fresh.leaves()[leaf].design);
-        }
-        for (FlatIndex pin = 0; pin < fresh.pins().size(); ++pin)
-        {
-            const FlatIndex mine = patched.pin(fresh.pin_occurrence(pin));
-            ASSERT_NE(mine, none);
-            const FlatConnectivity::Pin &a = patched.pins()[mine], &b = fresh.pins()[pin];
-            EXPECT_EQ(a.direction, b.direction);
-            EXPECT_EQ(a.use, b.use);
-            EXPECT_EQ(net_occurrence(patched, a.net), net_occurrence(fresh, b.net));
-        }
-        for (FlatIndex net = 0; net < fresh.nets().size(); ++net)
-        {
-            const FlatIndex mine = patched.net(fresh.net_occurrence(net));
-            ASSERT_NE(mine, none);
-            EXPECT_EQ(patched.nets()[mine].supply, fresh.nets()[net].supply);
-            EXPECT_EQ(patched.net_pins(mine).size(), fresh.net_pins(net).size());
-            for (FlatIndex pin : patched.net_pins(mine))
-            {
-                EXPECT_EQ(patched.pins()[pin].net, mine);
-                EXPECT_FALSE(patched.pins()[pin].removed);
-            }
-        }
-    }
-
     // What each index looked like, to compare against changes_since.
     struct State
     {
@@ -278,9 +229,7 @@ TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
         EXPECT_EQ(patched->version() == version, changes.leaves.empty() && changes.pins.empty() && changes.nets.empty());
 
         const auto fresh = FlatConnectivity::build(n.root, n.top).value();
-        expect_same(*patched, *fresh);
-        if (HasFatalFailure())
-            FAIL() << "step " << step;
+        ASSERT_EQ(difference(*patched, *fresh), "") << "step " << step;
         ++patched_steps;
     }
     EXPECT_EQ(patched_steps, 300);
