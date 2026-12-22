@@ -72,7 +72,7 @@ namespace le
             {
                 if (!token_)
                 {
-                    fail(line_, fmt::format("expected {} before the end of the file", what));
+                    fail(line_, fmt::format("expected {} before the next section or the end of the file", what));
                     return {};
                 }
                 const Token token = *token_;
@@ -214,6 +214,25 @@ namespace le
                     else
                         spef::append_escaped(out, c);
                 }
+                return out;
+            }
+
+            // A pin's or node's name. In a file whose divider and delimiter
+            // are one character, the last one is the delimiter; a port has
+            // none.
+            std::string node_name(Scanner &scan, const Token &token) const
+            {
+                std::string out = name(scan, token);
+                if (divider != delimiter)
+                    return out;
+                size_t last = std::string::npos;
+                for (size_t i = 0; i < out.size(); ++i)
+                    if (out[i] == '\\')
+                        ++i;
+                    else if (out[i] == '/')
+                        last = i;
+                if (last != std::string::npos)
+                    out[last] = ':';
                 return out;
             }
 
@@ -378,8 +397,8 @@ namespace le
                 }
                 if (const Token end = scan_.take("*END"); !scan_.error() && scan_.peek())
                     scan_.fail(scan_.peek()->line, fmt::format("'{}' after the net's *END", scan_.peek()->text));
-                if (reduced && net_.conns.empty() && !driver_.empty())
-                    add_conn(driver_, false);
+                if (reduced && net_.conns.empty() && !driver_.empty() && !driver_.starts_with(net_.name + ":"))
+                    add_conn(driver_, !spef::split_node(driver_));
                 resolve_couplings();
                 if (scan_.error())
                     return std::unexpected(*scan_.error());
@@ -392,6 +411,12 @@ namespace le
             {
                 const Token token = scan_.take(what);
                 return scan_.error() ? std::string() : header_.name(scan_, token);
+            }
+
+            std::string take_node(std::string_view what)
+            {
+                const Token token = scan_.take(what);
+                return scan_.error() ? std::string() : header_.node_name(scan_, token);
             }
 
             uint32_t node(std::string name)
@@ -415,8 +440,13 @@ namespace le
 
             SpefNet::Location take_location()
             {
-                const double x = scan_.take_number("an x coordinate");
-                return {x, scan_.take_number("a y coordinate")};
+                // Far past any layout, and still an int64_t in dbu.
+                constexpr double kLimit = 1e12;
+                const size_t line = scan_.peek() ? scan_.peek()->line : 0;
+                const double x = scan_.take_number("an x coordinate"), y = scan_.take_number("a y coordinate");
+                if (std::abs(x) > kLimit || std::abs(y) > kLimit)
+                    scan_.fail(line, "a coordinate is out of range");
+                return {x, y};
             }
 
             void conn_section()
@@ -427,7 +457,7 @@ namespace le
                     if (port || scan_.peek()->is("*I"))
                     {
                         scan_.take("");
-                        const uint32_t id = add_conn(take_name("a connection name"), port);
+                        const uint32_t id = add_conn(port ? take_name("a connection name") : take_node("a connection name"), port);
                         const Token direction = scan_.take("a direction (I, O or B)");
                         if (!scan_.error() && direction.text != "I" && direction.text != "O" && direction.text != "B")
                             scan_.fail(direction.line, fmt::format("'{}' isn't a direction (I, O or B)", direction.text));
@@ -435,7 +465,7 @@ namespace le
                     }
                     else if (scan_.take_if("*N"))
                     {
-                        const uint32_t id = node(take_name("an internal node name"));
+                        const uint32_t id = node(take_node("an internal node name"));
                         if (const Token c = scan_.take("*C"); !scan_.error() && !c.is("*C"))
                             scan_.fail(c.line, fmt::format("expected *C after *N, found '{}'", c.text));
                         locations_[id] = take_location();
@@ -498,13 +528,13 @@ namespace le
                     const Token id = scan_.take("");
                     if (!number(id.text))
                         return scan_.fail(id.line, fmt::format("expected an element number, found '{}'", id.text));
-                    std::string a = take_name("a node name"), b;
+                    std::string a = take_node("a node name"), b;
                     double value = 0;
                     if (const Token *next = scan_.peek(); ground && next && par_value(next->text))
                         value = scan_.take_value("a value");
                     else
                     {
-                        b = take_name("a node name");
+                        b = take_node("a node name");
                         value = scan_.take_value("a value");
                     }
                     if (value < 0)
@@ -520,7 +550,7 @@ namespace le
                 // Each driver has its own pi model; the first is kept.
                 if (keyword.is("*DRIVER"))
                 {
-                    std::string name = take_name("a driver pin");
+                    std::string name = take_node("a driver pin");
                     if (driver_.empty())
                         driver_ = std::move(name);
                 }
@@ -534,7 +564,7 @@ namespace le
                     if (c1 < 0 || r < 0 || c2 < 0)
                         scan_.fail(keyword.line, "negative *C2_R1_C1 value");
                     if (!net_.reduced)
-                        net_.reduced = SpefNet::Reduced{c1 * header_.farads, r * header_.ohms, c2 * header_.farads};
+                        net_.reduced = SpefNet::Reduced{.near = c2 * header_.farads, .r = r * header_.ohms, .far = c1 * header_.farads};
                 }
                 else if (keyword.is("*LOADS"))
                     skip_section(scan_, {"*RC", "*Q", "*K"});
@@ -640,7 +670,8 @@ namespace le
             return std::nullopt;
         }
 
-        // Every net section, found by the first word of each line.
+        // Every net section, found by the first word of each line, or the
+        // one after an *END.
         std::vector<Section> sections_by_line(std::string_view text)
         {
             std::vector<Section> sections;
@@ -648,15 +679,21 @@ namespace le
             for (size_t at = 0; at < text.size(); ++line)
             {
                 const size_t end = std::min(text.find('\n', at), text.size());
-                while (at < end && is_space(text[at]))
-                    ++at;
-                if (at < end && text[at] == '*')
+                for (bool more = true; more;)
                 {
+                    more = false;
+                    while (at < end && is_space(text[at]))
+                        ++at;
+                    if (at == end || text[at] != '*')
+                        break;
                     size_t stop = at;
                     while (stop < end && !is_space(text[stop]))
                         ++stop;
-                    if (const auto section = section_at(text.substr(at, stop - at), at, line))
+                    const std::string_view word = text.substr(at, stop - at);
+                    if (const auto section = section_at(word, at, line))
                         sections.push_back(*section);
+                    more = word == "*END";
+                    at = stop;
                 }
                 at = end + 1;
             }

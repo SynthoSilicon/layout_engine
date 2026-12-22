@@ -118,14 +118,16 @@ const auto report = view.read_spef("top.spef", {.corner = "cworst"});  // std::e
 ### Reading
 
 - **Sections.** The header, `*NAME_MAP`, `*D_NET` (`*CONN`, `*CAP`, `*RES`)
-  and `*R_NET`'s `*C2_R1_C1`, as `c1`, `r`, `c2` (the first driver's, if
-  there are several). A `min:typ:max` value is its typical one. `*PORTS`
-  and `*LOADS` are read past; `*INDUC`, `*D_PNET`, `*R_PNET`, `*DEFINE` and
-  `*PDEFINE` are ignored, with one warning.
+  and `*R_NET`'s `*C2_R1_C1`, whose C2 is the near capacitance, so `c1`,
+  `r`, `c2` in that order (the first driver's, if there are several). A
+  `min:typ:max` value is its typical one. `*PORTS` and `*LOADS` are read
+  past; `*INDUC`, `*D_PNET`, `*R_PNET`, `*DEFINE` and `*PDEFINE` are
+  ignored, with one warning.
 - **Names** are found from the current Schematic. A net may be named by any
   of its segments; its object names the canonical one. A `*I` is a leaf
-  pin, a `*P` a top port. A `/` that is part of an Instance or Net name may
-  be escaped or not.
+  pin, a `*P` a top port; a pin or port that only `*CAP` or `*RES` names is
+  found too. A `/` that is part of an Instance or Net name may be escaped
+  or not, as long as the file always spells it the same way.
 - **`-path u_core`** reads a block's own file: every name is below that
   instance, and its `*P` entries are the instance's pins, which are nodes
   without a pin. A net that crosses the block's boundary gets only what the
@@ -150,7 +152,7 @@ These are warnings, each with a count (and in `le::SpefReport`):
 |---|---|
 | `N net(s) aren't in the design, skipped` | No Net of that name below the current Schematic (or `-path`) |
 | `N section(s) name a net an earlier one gave, skipped` | Two segments of one net, or the same name twice |
-| `N connection(s) aren't a leaf pin or port on their net, read as plain nodes` | The node is kept, without a pin |
+| `N connection(s) aren't a leaf pin or port on their net, read as plain nodes` | The node is kept, without a pin. Also a pin the net already has under another spelling |
 | `N coupling capacitance(s) reach nets or nodes not in the file, grounded` | |
 | `N coupling capacitance(s) of nets not in the file reached replaced nets, grounded` | |
 | `ignored N inductor(s) and N physical-net or *DEFINE section(s)` | |

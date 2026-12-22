@@ -123,13 +123,58 @@ TEST(SpefReader, ReducedNets)
     EXPECT_EQ(file.nets[0].nodes, Names{"u1:Z"});
     ASSERT_EQ(file.nets[0].conns.size(), 1u);
     ASSERT_TRUE(file.nets[0].reduced);
-    EXPECT_DOUBLE_EQ(file.nets[0].reduced->c1, 1e-15);
+    // SPEF's C2 is the capacitance at the driver.
+    EXPECT_DOUBLE_EQ(file.nets[0].reduced->near, 2e-15);
     EXPECT_DOUBLE_EQ(file.nets[0].reduced->r, 50);
-    EXPECT_DOUBLE_EQ(file.nets[0].reduced->c2, 2e-15);
+    EXPECT_DOUBLE_EQ(file.nets[0].reduced->far, 1e-15);
     // *CONN wins over *DRIVER, and the first driver's model is kept.
     EXPECT_EQ(file.nets[1].nodes, (Names{"b", "u1:Y"}));
     EXPECT_TRUE(file.nets[1].conns[0].port);
     EXPECT_DOUBLE_EQ(file.nets[1].reduced->r, 5);
+}
+
+TEST(SpefReader, AReducedNetsDriverMayBeAPortOrANodeOfItsOwn)
+{
+    const le::SpefFile file = parsed(header + "*R_NET in 1\n*DRIVER in\n*C2_R1_C1 1 2 3\n*END\n"
+                                              "*R_NET a 1\n*DRIVER a:1\n*C2_R1_C1 1 2 3\n*END\n");
+    ASSERT_EQ(file.nets.size(), 2u);
+    ASSERT_EQ(file.nets[0].conns.size(), 1u);
+    EXPECT_TRUE(file.nets[0].conns[0].port);
+    EXPECT_TRUE(file.nets[1].conns.empty());
+    EXPECT_TRUE(file.nets[1].nodes.empty());
+}
+
+TEST(SpefReader, OneCharacterMayBeBothDividerAndDelimiter)
+{
+    const le::SpefFile file = parsed(R"(*SPEF "x"
+*DIVIDER /
+*DELIMITER /
+*NAME_MAP
+*1 u1/u2
+*D_NET u1/n 1
+*CONN
+*P in I
+*I *1/A I
+*I u3\/x/A I
+*CAP
+1 u1/n/1 1
+2 u1/n/1 m/2 1
+*RES
+1 in u1/n/1 1
+*END
+)");
+    ASSERT_EQ(file.nets.size(), 1u);
+    EXPECT_EQ(file.nets[0].name, "u1/n");
+    EXPECT_EQ(file.nets[0].nodes, (Names{"in", "u1/u2:A", "u3\\/x:A", "u1/n:1"}));
+    EXPECT_EQ(file.nets[0].couplings.at(0).other, "m:2");
+}
+
+TEST(SpefReader, ANetMayStartOnTheLastOnesEndLine)
+{
+    const le::SpefFile file = parsed(header + "*D_NET a 1\n*END *D_NET b 1\n*END\n");
+    ASSERT_EQ(file.nets.size(), 2u);
+    EXPECT_EQ(file.nets[1].name, "b");
+    EXPECT_EQ(file.nets[1].line, 6u);
 }
 
 TEST(SpefReader, NamesAreWrittenOneWay)
@@ -188,7 +233,8 @@ TEST(SpefReader, ErrorsNameTheirLine)
              {header + "*D_NET a 1\n*RES\n1 a:1 a:2 y\n*END\n", 7, "expected a value, found 'y'"},
              {header + "*D_NET a 1\n*RES\n1 a:1 a:2 -3\n*END\n", 7, "negative value"},
              {header + "*D_NET a 1\n*CAP\n1 b:1 c:1 1\n*END\n", 7, "neither on net a"},
-             {header + "*D_NET a 1\n*CAP\n1 a:1 1\n", 8, "expected *END before the end of the file"},
+             {header + "*D_NET a 1\n*CAP\n1 a:1 1\n", 8, "expected *END before the next section or the end of the file"},
+             {header + "*D_NET a 1\n*CONN\n*I u1:A I *C 1e300 0\n*END\n", 7, "coordinate is out of range"},
              {header + "*D_NET a 1\n*WIRES\n*END\n", 6, "'*WIRES' isn't allowed in *D_NET"},
              {header + "*D_NET a 1\n*CONN\n*I u1:A X\n*END\n", 7, "isn't a direction"},
              {header + "*D_NET a 1\n*END\nextra\n", 7, "'extra' after the net's *END"},

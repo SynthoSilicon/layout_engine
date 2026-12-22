@@ -251,9 +251,9 @@ namespace
         EXPECT_EQ(in.node_pins.size(), 1u);
         const le::NetParasiticsData out = data("out", report->corner);
         ASSERT_TRUE(out.c1 && out.r && out.c2);
-        expect_near(*out.c1, 1 * fF);
+        expect_near(*out.c1, 2 * fF); // near the driver, SPEF's C2
         expect_near(*out.r, 50);
-        expect_near(*out.c2, 2 * fF);
+        expect_near(*out.c2, 1 * fF);
         EXPECT_EQ(out.node_pins.size(), 1u);
     }
 
@@ -313,6 +313,31 @@ namespace
         expect_same(data("n1", again->corner), n1);
     }
 
+    // *CONN is optional: elements name pins and ports by themselves.
+    TEST_F(Spef, PinsAndPortsNeedNoConnSection)
+    {
+        const auto report = read_text(header + "*D_NET in 1\n*CAP\n1 in:1 1\n*RES\n1 in in:1 1\n2 in:1 u1:A 2\n3 in:1 u1:Z 3\n*END\n");
+        ASSERT_TRUE(report) << report.error();
+        const le::NetParasiticsData in = data("in", report->corner);
+        EXPECT_EQ(in.node_names, (Names{"in", "in:1", "u1:A", "u1:Z"}));
+        EXPECT_EQ(in.node_ports.size(), 1u);
+        EXPECT_EQ(in.node_port_index, (std::vector<unsigned int>{0}));
+        EXPECT_EQ(pin_tokens(in), Names{"pin:u1/A"}); // u1:Z is on another net
+        EXPECT_EQ(in.node_pin_index, (std::vector<unsigned int>{2}));
+    }
+
+    // One pin spelled two ways is two nodes: the pin is on the first only,
+    // and the other is reported.
+    TEST_F(Spef, APinSpelledTwoWaysIsReported)
+    {
+        const auto report = read_text(header + "*D_NET m1/w 1\n*CONN\n*I m1/b/2:A I\n*RES\n1 m1/b\\/2:A m1/w:1 1\n*END\n");
+        ASSERT_TRUE(report) << report.error();
+        EXPECT_EQ(report->unknown_pins, 1u);
+        const le::NetParasiticsData w = data("m1/w", report->corner);
+        EXPECT_EQ(w.node_count, 3);
+        EXPECT_EQ(w.node_pin_index, (std::vector<unsigned int>{0}));
+    }
+
     TEST_F(Spef, ReadingAgainUpdatesInPlaceWithScales)
     {
         const auto first = read_text(design);
@@ -329,7 +354,7 @@ namespace
         expect_near(n1.cap_farads[0], 3 * fF);
         expect_near(n1.cc_farads[0], 2 * fF);
         const le::NetParasiticsData out = data("out", first->corner);
-        expect_near(*out.c1, 3 * fF);
+        expect_near(*out.c1, 6 * fF);
         expect_near(*out.r, 100);
 
         // A pi model gives way to a network.
@@ -462,6 +487,70 @@ namespace
         expect_near(back.cap_farads[0], 2 * fF);
     }
 
+    // A node named by a lower segment of its net, with nothing on it but a
+    // coupling, and a port whose name looks like a number.
+    TEST_F(Spef, WrittenCouplingsReadBack)
+    {
+        {
+            le::WriteView view = write();
+            const le::NetId five = view.create_net({.schematic = top, .name = "5"}).value();
+            view.create_port({.schematic = top, .name = "5", .direction = le::SignalDirection::INPUT, .net = five}).value();
+        }
+        const auto first = read_text(header + "*D_NET m1/i 1\n*CONN\n*I u1:Z O\n*CAP\n1 m1/i:3 \\5 2\n*END\n*D_NET \\5 1\n*CONN\n*P 5 I\n*END\n",
+                                     {.corner = "a"});
+        ASSERT_TRUE(first) << first.error();
+        ASSERT_EQ(data("n1", first->corner).cc_farads.size(), 1u);
+        const std::string text = written(first->corner);
+        const auto second = read_text(text, {.corner = "b"});
+        ASSERT_TRUE(second) << second.error() << "\n" << text;
+        const le::NetParasiticsData n1 = data("n1", second->corner);
+        ASSERT_EQ(n1.cc_farads.size(), 1u) << text;
+        expect_near(n1.cc_farads[0], 2 * fF);
+        EXPECT_EQ(n1.cc_other[0], id("5", second->corner));
+        EXPECT_TRUE(n1.cap_farads.empty());
+    }
+
+    // A pi model alone has no nodes, and still has none read back.
+    TEST_F(Spef, APiModelAloneReadsBackTheSame)
+    {
+        const auto file = read_text(design);
+        ASSERT_TRUE(file) << file.error();
+        le::RcCornerId corner;
+        le::NetParasiticsData made{.net = data("n1", file->corner).net, .source = "tool", .c1 = 1 * fF, .r = 20.0, .c2 = 3 * fF};
+        {
+            le::WriteView view = write();
+            corner = view.create_rc_corner({.name = "tool"}).value();
+            made.rc_corner = corner;
+            view.create_net_parasitics(made).value();
+            // A name the header can't hold as it is.
+            ASSERT_TRUE(view.update_design(view.root().get_schematic(top)->design, {.name = "TO\"P"}));
+        }
+        const std::string text = written(corner);
+        const auto back = read_text(text, {.corner = "back"});
+        ASSERT_TRUE(back) << back.error() << "\n" << text;
+        EXPECT_EQ(back->unknown_pins, 0u);
+        expect_same(data("n1", back->corner), made);
+    }
+
+    // Parasitics aren't saved; a reloaded design takes them from the file.
+    TEST_F(Spef, ReadsIntoAReloadedDesign)
+    {
+        ASSERT_TRUE(read_text(design));
+        const std::string path = le::test::scratch_path("reload.led");
+        ASSERT_TRUE(write().write_db(path));
+        le::Session other;
+        le::WriteView view = other.write();
+        ASSERT_TRUE(view.read_db(path));
+        EXPECT_TRUE(view.root().get_rc_corner_ids().empty());
+        for (const le::SchematicId id : view.root().get_schematic_ids())
+            if (view.root().get_design(view.root().get_schematic(id)->design)->name == "TOP")
+                view.set_current_schematic(id);
+        const auto report = view.read_spef(le::test::scratch_path("in.spef"));
+        ASSERT_TRUE(report) << report.error();
+        EXPECT_EQ(report->created, 5u);
+        EXPECT_EQ(report->unknown_pins + report->grounded_couplings, 0u);
+    }
+
     TEST_F(Spef, OneUndoStep)
     {
         ASSERT_TRUE(read_text(design));
@@ -490,6 +579,7 @@ namespace
         EXPECT_NE(bad.error().find("in.spef:"), std::string::npos) << bad.error();
         EXPECT_TRUE(read().root().get_rc_corner_ids().empty());
         EXPECT_FALSE(write().read_spef(le::test::scratch_path("missing.spef")));
+        EXPECT_FALSE(write().read_spef("/")); // a directory
         EXPECT_FALSE(read_text(design, {.scale_res = -1}));
         EXPECT_FALSE(read_text(design, {.corner = ""}));
         EXPECT_FALSE(read().can_undo());

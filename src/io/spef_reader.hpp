@@ -51,11 +51,12 @@ namespace le
             double x = 0;
             double y = 0;
         };
+        /// @brief `*C2_R1_C1`: C2 is at the driver, C1 beyond R1.
         struct Reduced
         {
-            double c1 = 0;
+            double near = 0;
             double r = 0;
-            double c2 = 0;
+            double far = 0;
         };
 
         std::string name;
@@ -65,7 +66,8 @@ namespace le
         std::vector<std::string> nodes;
         /// @brief One per node, or empty if the file leaves any out.
         std::vector<Location> locations;
-        /// @brief An `*R_NET` without `*CONN` has its driver.
+        /// @brief An `*R_NET` without `*CONN` has its driver, unless
+        /// that is a node of the net itself.
         std::vector<Conn> conns;
         std::vector<Resistor> resistors;
         std::vector<Capacitor> capacitors;

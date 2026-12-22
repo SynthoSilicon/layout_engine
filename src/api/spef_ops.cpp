@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
@@ -37,6 +38,10 @@ namespace le::edit
 
         std::expected<std::string, std::string> read_file(const std::string &path)
         {
+            // A directory opens, with a nonsense size.
+            std::error_code error;
+            if (std::filesystem::is_directory(path, error))
+                return std::unexpected(fmt::format("'{}' is a directory", path));
             std::ifstream in(path, std::ios::binary | std::ios::ate);
             const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
             if (size < 0)
@@ -170,35 +175,49 @@ namespace le::edit
             if (plan.net == FlatConnectivity::none)
                 return;
             std::vector<unsigned int> pin_nodes, port_nodes;
-            for (const SpefNet::Conn &conn : net.conns)
+            std::unordered_set<Index> pins, ports;
+            // Whether the node is a port or leaf pin on the net. TAKEN: it
+            // is one that another node, spelled differently, already is.
+            enum class Match
             {
-                const std::string &name = net.nodes[conn.node];
-                if (conn.port && block)
-                    continue;
-                if (conn.port)
+                YES,
+                NO,
+                TAKEN
+            };
+            const auto attach = [&](uint32_t node, bool is_port) {
+                const std::string &name = net.nodes[node];
+                if (is_port)
                 {
                     const PortId port = root.get_port_by_name(schematic, spef::unescape(name));
                     const Index index = port.valid() ? flat.port(port) : FlatConnectivity::none;
-                    if (index != FlatConnectivity::none && flat.ports()[index].net == plan.net)
-                    {
-                        plan.data.node_ports.push_back({port, {}});
-                        port_nodes.push_back(conn.node);
-                        continue;
-                    }
+                    if (index == FlatConnectivity::none || flat.ports()[index].net != plan.net)
+                        return Match::NO;
+                    if (!ports.insert(index).second)
+                        return Match::TAKEN;
+                    plan.data.node_ports.push_back({port, {}});
+                    port_nodes.push_back(node);
+                    return Match::YES;
                 }
-                else
-                {
-                    OccurrenceOf<PinId> pin = names.pin(name);
-                    const Index index = pin.id.valid() ? flat.pin(pin) : FlatConnectivity::none;
-                    if (index != FlatConnectivity::none && flat.pins()[index].net == plan.net)
-                    {
-                        plan.data.node_pins.push_back(std::move(pin));
-                        pin_nodes.push_back(conn.node);
-                        continue;
-                    }
-                }
-                plan.unknown_pins.push_back(name);
-            }
+                OccurrenceOf<PinId> pin = names.pin(name);
+                const Index index = pin.id.valid() ? flat.pin(pin) : FlatConnectivity::none;
+                if (index == FlatConnectivity::none || flat.pins()[index].net != plan.net)
+                    return Match::NO;
+                if (!pins.insert(index).second)
+                    return Match::TAKEN;
+                plan.data.node_pins.push_back(std::move(pin));
+                pin_nodes.push_back(node);
+                return Match::YES;
+            };
+            for (const SpefNet::Conn &conn : net.conns)
+                if (!(conn.port && block) && attach(conn.node, conn.port) != Match::YES)
+                    plan.unknown_pins.push_back(net.nodes[conn.node]);
+            // *CONN is optional: the other nodes that aren't the net's own
+            // (`net:3`) may be pins and ports too. *CONN's come first.
+            const std::string own = net.name + ":";
+            for (auto node = static_cast<uint32_t>(net.conns.size()); node < net.nodes.size(); ++node)
+                if (!net.nodes[node].starts_with(own))
+                    if (const bool is_port = !spef::split_node(net.nodes[node]); !(is_port && block) && attach(node, is_port) == Match::TAKEN)
+                        plan.unknown_pins.push_back(net.nodes[node]);
             plan.data.net = flat.net_occurrence(plan.net);
             plan.data.node_count = static_cast<int>(net.nodes.size());
             plan.data.node_pin_index = pin_nodes;
@@ -265,9 +284,9 @@ namespace le::edit
             data.cap_farads = farads;
             if (net.reduced)
             {
-                data.c1 = net.reduced->c1 * options.scale_cap;
+                data.c1 = net.reduced->near * options.scale_cap;
                 data.r = net.reduced->r * options.scale_res;
-                data.c2 = net.reduced->c2 * options.scale_cap;
+                data.c2 = net.reduced->far * options.scale_cap;
             }
             if (dbu && !net.locations.empty())
             {
@@ -284,11 +303,8 @@ namespace le::edit
             // node names; the block's port is the Instance's pin.
             if (!block.empty())
             {
-                std::vector<bool> port(net.nodes.size(), false);
-                for (const SpefNet::Conn &conn : net.conns)
-                    port[conn.node] = conn.port;
-                for (size_t i = 0; i < net.nodes.size(); ++i)
-                    net.nodes[i] = block + (port[i] ? ':' : '/') + net.nodes[i];
+                for (std::string &name : net.nodes)
+                    name = block + (spef::split_node(name) ? '/' : ':') + name;
             }
             data.node_names = std::move(net.nodes);
         }

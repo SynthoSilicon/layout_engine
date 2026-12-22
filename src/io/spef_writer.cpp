@@ -102,9 +102,19 @@ namespace le
             return conns;
         }
 
+        // The second name of a coupling, which a reader tells from a ground
+        // capacitance's value by its look: a net named `5` is written `\5`.
+        std::string not_a_number(std::string_view name)
+        {
+            const bool digit = !name.empty() && name.front() >= '0' && name.front() <= '9';
+            return std::string(digit ? "\\" : "") + std::string(name);
+        }
+
         // One object's node names. A node with a pin or port has its name;
         // another keeps the one stored if it is a proper SPEF name for a
-        // node of this net, else gets `net:N`.
+        // node of this net, else gets `net:N`. A node that only couplings
+        // name must start with the net's own name, not another segment's:
+        // that is all that tells a reader which end is this net's.
         struct NodeNames
         {
             std::string net;
@@ -114,7 +124,8 @@ namespace le
             std::vector<uint32_t> unmatched;
         };
 
-        NodeNames name_nodes(const Root &root, const FlatConnectivity &flat, FlatIndex net, const NetParasiticsData &data, const std::vector<Conn> &conns)
+        NodeNames name_nodes(const Root &root, const FlatConnectivity &flat, FlatIndex net, const NetParasiticsData &data, const std::vector<Conn> &conns,
+                             bool located)
         {
             NodeNames out{.net = segment_name(root, flat, flat.nets()[net].canonical), .names = {}, .unmatched = {}};
             const auto count = static_cast<uint32_t>(data.node_count);
@@ -135,6 +146,10 @@ namespace le
                         segments.push_back(segment_name(root, flat, segment));
                 return std::ranges::find(segments, name) != segments.end();
             };
+            std::vector<bool> listed(count, located);
+            for (const auto *nodes : {&data.res_a, &data.res_b, &data.cap_node})
+                for (size_t i = 0; i < nodes->size(); ++i)
+                    listed[(*nodes)[i]] = true;
             const bool from_spef = data.source.starts_with("spef:");
             for (uint32_t node = 0; node < count && !data.node_names.empty(); ++node)
             {
@@ -143,7 +158,9 @@ namespace le
                     continue;
                 const auto parts = spef::split_node(name);
                 const bool internal = parts && on_net(parts->first);
-                if ((!internal && !from_spef) || !used.insert(name).second)
+                if (internal ? !listed[node] && parts->first != out.net : !from_spef)
+                    continue;
+                if (!used.insert(name).second)
                     continue;
                 out.names[node] = name;
                 if (!internal)
@@ -161,11 +178,13 @@ namespace le
     {
         SpefWriteCounts counts;
         const DesignData *design = root.get_design(flat.top());
+        std::string title = design ? design->name : "";
+        std::erase_if(title, [](char c) { return c == '"' || c == '\n'; }); // a SPEF string can't hold them
         fmt::print(out,
                    "*SPEF \"IEEE 1481-1998\"\n*DESIGN \"{}\"\n*DATE \"\"\n*VENDOR \"\"\n*PROGRAM \"Layout Engine\"\n*VERSION \"\"\n"
                    "*DESIGN_FLOW \"PIN_CAP NONE\"\n*DIVIDER /\n*DELIMITER :\n*BUS_DELIMITER [ ]\n"
                    "*T_UNIT 1 NS\n*C_UNIT 1 FF\n*R_UNIT 1 OHM\n*L_UNIT 1 HENRY\n",
-                   design ? design->name : "");
+                   title);
 
         // The newest object of each net, as readers take.
         std::map<FlatIndex, NetParasiticsId> objects;
@@ -182,7 +201,7 @@ namespace le
         for (const auto &[net, id] : objects)
         {
             const NetParasiticsData &data = *root.get_net_parasitics(id);
-            named.emplace(id, name_nodes(root, flat, net, data, conns_of(root, flat, data)));
+            named.emplace(id, name_nodes(root, flat, net, data, conns_of(root, flat, data), dbu_per_um && !data.node_x.empty()));
         }
 
         const auto ff = [](double farads) { return farads * 1e15; };
@@ -229,7 +248,7 @@ namespace le
                                                  ? root.get_design(flat.leaves()[flat.pins()[from->pin].leaf].design)
                                                  : nullptr)
                     fmt::print(out, "*CELL {}\n", spef::escape(cell->name));
-                fmt::print(out, "*C2_R1_C1 {} {} {}\n*END\n", ff(*data.c2), *data.r, ff(*data.c1));
+                fmt::print(out, "*C2_R1_C1 {} {} {}\n*END\n", ff(*data.c1), *data.r, ff(*data.c2));
                 ++counts.nets;
                 continue;
             }
@@ -248,7 +267,8 @@ namespace le
                     fmt::print(out, "{} {} {}\n", ++element, names[data.cc_node[i]], ff(data.cc_farads[i]));
                 }
                 else
-                    fmt::print(out, "{} {} {} {}\n", ++element, names[data.cc_node[i]], other->second.names[data.cc_other_node[i]], ff(data.cc_farads[i]));
+                    fmt::print(out, "{} {} {} {}\n", ++element, names[data.cc_node[i]], not_a_number(other->second.names[data.cc_other_node[i]]),
+                               ff(data.cc_farads[i]));
             }
 
             // Another pin on a node is a node of its own in SPEF: shorted.
