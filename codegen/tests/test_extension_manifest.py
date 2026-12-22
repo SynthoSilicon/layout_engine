@@ -71,6 +71,13 @@ class TestManifests(unittest.TestCase):
         d = write_extension(self.root, "tools", manifest_text("tools", "Tools", contents='tcl_procs = ["t.tcl"]'), files=("t.tcl",))
         self.assertFalse(em.load(d).compiled)
 
+    def test_license_files_are_found_without_being_listed(self):
+        directory = write_extension(self.root, "ext", manifest_text("ext", "Ext"),
+                                    files=("le_extension.cmake", "LICENSE", "NOTICE.txt", "LICENSES_USED"))
+        manifest = em.load(directory)
+        self.assertEqual([p.name for p in manifest.license_files], ["LICENSE", "NOTICE.txt"])
+        self.assertIn(f'set(LE_EXTENSION_ext_LICENSE_FILES "{manifest.directory}/LICENSE;{manifest.directory}/NOTICE.txt")', em.to_cmake([manifest]))
+
     def test_bad_manifests_are_rejected(self):
         cases = {
             "BadName": manifest_text("BadName", "Bad"),

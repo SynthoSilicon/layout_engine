@@ -354,7 +354,8 @@ fails on a temp path that isn't unique to its process.
   that `openssh.py` makes the same way. Authoring (`authoring.py`):
   `new-extension --template empty|full|command|tcl` copies one of
   `examples/templates/`, renaming every identifier derived from the
-  template's name and prefix, `test`, `makemigration`, and `check`
+  template's name and prefix, with a `LICENSE` only if `--license` names one
+  (`licenses.py`, texts in `examples/templates/licenses/`), `test`, `makemigration`, and `check`
   (parses `db_info` from the project's `le_shell`). Every new extension
   also gets `AGENTS.md`/`CLAUDE.md` (`agents.py`) from
   `examples/templates/AGENTS.md.in`/`CLAUDE.md.in` (`.in`, so they aren't

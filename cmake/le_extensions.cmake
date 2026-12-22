@@ -165,7 +165,8 @@ foreach(name IN LISTS LE_EXTENSIONS)
         set(tier script)
     endif()
 
-    # This extension's index entry, and its procs and resources in the bundle.
+    # This extension's index entry, and its procs, resources and license files
+    # in the bundle.
     set(entry "{\"procs\": []}")
     string(JSON entry SET "${entry}" name "\"${name}\"")
     string(JSON entry SET "${entry}" version "\"${LE_EXTENSION_${name}_VERSION}\"")
@@ -187,6 +188,9 @@ foreach(name IN LISTS LE_EXTENSIONS)
             install(FILES "${resource}" DESTINATION "ext/${name}/${relative_dir}" COMPONENT bundle)
         endif()
     endforeach()
+    if(LE_EXTENSION_${name}_LICENSE_FILES)
+        install(FILES ${LE_EXTENSION_${name}_LICENSE_FILES} DESTINATION "ext/${name}" COMPONENT bundle)
+    endif()
     string(JSON build_entry SET "${entry}" dir "\"${dir}\"")
     string(JSON bundle_entry SET "${entry}" dir "\"ext/${name}\"")
     string(JSON build_index SET "${build_index}" extensions ${index_position} "${build_entry}")

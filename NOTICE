@@ -2,7 +2,8 @@ Layout Engine
 Copyright 2026 Syntho Silicon LTD
 
 This product is licensed under the Apache License, Version 2.0 (see
-LICENSE).
+LICENSE). Extensions made from the templates in examples/templates/ may be
+under any license: see the README.md there.
 
 It includes the Si2 LEF/DEF parser (src/lefdef/),
 Copyright 2012 - 2017, Cadence Design Systems, licensed under the Apache

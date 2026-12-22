@@ -91,6 +91,11 @@ class Manifest:
         """Whether the extension builds C++ (the compiled tier, not script-only)."""
         return self.cmake is not None or self.schema is not None
 
+    @property
+    def license_files(self) -> List[Path]:
+        """The LICENSE and NOTICE files (any suffix) at the top of the extension: a bundle always carries them."""
+        return sorted(p for p in self.directory.iterdir() if p.is_file() and p.name.split(".")[0] in ("LICENSE", "NOTICE"))
+
 
 def _table(data: dict, key: str, where: str) -> dict:
     value = data.get(key, {})
@@ -259,6 +264,7 @@ def to_cmake(ordered: List[Manifest]) -> str:
             f"set({p}_TCL_PROCS {_cmake_list(m.tcl_procs)})",
             f"set({p}_TCL_TESTS {_cmake_list(m.tcl_tests)})",
             f"set({p}_RESOURCES {_cmake_list(m.resources)})",
+            f"set({p}_LICENSE_FILES {_cmake_list(m.license_files)})",
             f"set({p}_DEPENDENCIES {_cmake_string(';'.join(sorted(m.dependencies)))})",
         ]
     return "\n".join(lines) + "\n"

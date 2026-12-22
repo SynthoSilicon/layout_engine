@@ -131,6 +131,11 @@ Reference for every command and file: `tools/le/README.md`.
    it. `le install` keeps its SDK section current with the project's Layout
    Engine; put your own notes after it. `le agents` adds both files to an
    older extension.
+
+   It has no license unless you name one: `--license apache-2.0`, `mit`,
+   `bsd-3-clause` or `proprietary` writes `LICENSE`, with `--copyright
+   "NAME"` as its holder. Without a license nobody else may use a published
+   extension. The template code itself puts no condition on your choice.
 2. Add it to the project, run its tests and try it: `le add my_ext --path
    ext/my_ext`, `le test my_ext`, `le shell`. Edit, then `le test` or
    `le shell` again: they rebuild what changed.
@@ -1318,7 +1323,8 @@ wins, but it isn't supported.
 
 `le_shell` loads extensions from an index, `extensions.json`, which the
 build writes. A bundle (`le bundle`) has its own beside `le_shell`, with
-your procs and resources under `ext/<name>/`.
+your procs, resources and license files (`LICENSE` and `NOTICE`, any suffix, at the top
+of the extension, no manifest entry needed) under `ext/<name>/`.
 `le_shell` uses the first of:
 1. `-extensions <file>`
 2. the `LE_EXTENSIONS_PATH` environment variable

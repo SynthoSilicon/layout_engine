@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from le import agents, authoring, build, doctor, install as installer, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
+from le import agents, authoring, build, doctor, install as installer, licenses, lock as lockfile, project as projectfile, releases, sources, toolchain as toolchains
 
 
 class CliError(Exception):
@@ -36,6 +36,8 @@ def _edit(root: Path, edit) -> None:
 
 def cmd_init(args) -> int:
     root = Path(args.directory).resolve()
+    license_files = licenses.files(args.license, args.copyright, args.name or root.name)
+    licenses.check_absent(root, license_files)
     root.mkdir(parents=True, exist_ok=True)
     path = root / projectfile.PROJECT_FILE
     if path.exists():
@@ -58,6 +60,7 @@ def cmd_init(args) -> int:
     existing = gitignore.read_text() if gitignore.exists() else ""
     if ".le/" not in existing.splitlines():
         gitignore.write_text(existing + ("" if existing.endswith("\n") or not existing else "\n") + ".le/\n")
+    licenses.write(root, license_files)
     print(f"le: created {path}")
     return 0
 
@@ -202,8 +205,12 @@ def cmd_bundle(args) -> int:
 
 
 def cmd_new_extension(args) -> int:
+    license_files = licenses.files(args.license, args.copyright, args.name)
     directory = authoring.new_extension(args.name, Path(args.directory or args.name).resolve(), args.template, args.prefix, args.description)
+    licenses.write(directory, license_files)
     print(f"le: created {directory}")
+    if not license_files:
+        print("le: it has no license, so nobody else may use it - add a LICENSE file before sharing it (`--license` writes one)")
     try:
         root = find_root(Path.cwd())
     except CliError:
@@ -264,6 +271,11 @@ class _VersionAction(argparse.Action):
         parser.exit()
 
 
+def _add_license_options(s: argparse.ArgumentParser) -> None:
+    s.add_argument("--license", choices=licenses.LICENSES, help="write this LICENSE (default: none is written)")
+    s.add_argument("--copyright", metavar="NAME", help="the license's copyright holder (default: git's user.name)")
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="le", description="The Layout Engine package manager.")
     p.add_argument("--version", action=_VersionAction, help="print le's version and exit")
@@ -277,6 +289,7 @@ def parser() -> argparse.ArgumentParser:
                    help="build Layout Engine at this commit or branch, unsigned (to test before a release)")
     s.add_argument("--layout-engine-github", metavar="OWNER/REPO",
                    help="the repo --layout-engine-rev is in (default SynthoSilicon/layout_engine)")
+    _add_license_options(s)
     s.set_defaults(func=cmd_init)
 
     s = sub.add_parser("add", help="add an extension to le_project.toml (the next shell/test/install builds it)")
@@ -340,6 +353,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--prefix", help="PascalCase prefix for its classes and purposes (default: from the name, e.g. AcmeRouter)")
     s.add_argument("--description", help="the manifest's description")
     s.add_argument("--directory", help="where to create it (default: ./<name>)")
+    _add_license_options(s)
     s.set_defaults(func=cmd_new_extension)
 
     s = sub.add_parser("agents", help="write or update an extension's AGENTS.md and CLAUDE.md, instructions for AI coding agents")
@@ -376,6 +390,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         toolchains.ToolchainError,
         releases.ReleaseError,
         authoring.AuthoringError,
+        licenses.LicenseError,
         authoring.extension_manifest.ManifestError,
     ) as e:
         print(f"le: error: {e}", file=sys.stderr)
