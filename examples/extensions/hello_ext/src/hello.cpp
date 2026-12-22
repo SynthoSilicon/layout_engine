@@ -156,8 +156,22 @@ namespace
     }
 }
 
+namespace
+{
+    // Pin's `hello_via`: the name of the outermost instance its token walks
+    // through (`u1` for `pin:u1/a/Y`), no value in the current schematic. One
+    // Pin has a value for each place its Schematic is instantiated.
+    le::ext::ComputedValue via(le::ext::ExtensionContext &, const le::ext::ReadView &view, le::PinId, const le::Occurrence &occurrence)
+    {
+        if (occurrence.empty())
+            return std::monostate{};
+        return view.root().get_instance(occurrence.path.front())->name;
+    }
+}
+
 void le_ext_hello_ext_register(le::ext::Registry &registry)
 {
+    registry.add_property<le::PinId>({.name = "hello_via", .description = "The outermost instance it is reached through"}, via);
     registry.add_property<le::LibraryId>({.name = "hello_added_order", .description = "Its place among the libraries hello_add_library added"},
                                          added_order);
     registry.add_create_check<le::HelloResultData>(check_result_create);
