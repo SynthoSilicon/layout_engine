@@ -81,6 +81,9 @@ without a version bump, or a version without its migration.
   through `update_<type>` (`InverseFieldsRule`).
 - `shared_array=True` stores a `SharedArray<T>` (one pointer, immutable,
   reference-counted), saved in files as a list (`SharedArrayFieldsRule`).
+- `unset_elements=True` on a list of references lets an element be unset, for
+  a list that runs beside others (`NetParasitics.cc_other`); properties then
+  show an unset or deleted one as `{}`.
 - `persistent=False` keeps a class, and the structs/enums only it uses, out of
   the native format and the schema fingerprint: no version bump or migration.
   A persistent class can't store one (`PersistentFieldsRule`).

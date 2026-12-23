@@ -12,6 +12,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -614,6 +615,31 @@ namespace
         }
     }
 
+    // One to neighbours that aren't known stays so when a block's file is
+    // joined, while one that the file gives to a net it doesn't have is
+    // grounded.
+    TEST_F(Spef, AJoinKeepsUnknownNeighbours)
+    {
+        const auto above = read_text(top_level);
+        ASSERT_TRUE(above) << above.error();
+        const le::NetParasiticsId above_n1 = id("n1", above->corner);
+        write().update_net_parasitics(above_n1, {.cc_other = std::vector<le::NetParasiticsId>{{}, {}},
+                                                 .cc_node = std::vector<unsigned int>{2, 1},
+                                                 .cc_other_node = std::vector<unsigned int>{0, 0},
+                                                 .cc_farads = std::vector<double>{3 * fF, 4 * fF}})
+            .value();
+        const std::string block = header + "*D_NET i 1\n*CONN\n*P I I\n*I b1:A I\n*CAP\n1 I w:1 5\n*RES\n1 I b1:A 1\n*END\n";
+        const auto joined = read_text(block, {.instance = "m1"});
+        ASSERT_TRUE(joined) << joined.error();
+        EXPECT_EQ(joined->grounded_couplings, 1u);
+        const le::NetParasiticsData n1 = data("n1", above->corner);
+        EXPECT_EQ(n1.part_instances.size(), 1u);
+        EXPECT_EQ(n1.cc_other, (std::vector<le::NetParasiticsId>{{}, {}}));
+        EXPECT_EQ(n1.cc_node, (std::vector<unsigned int>{2, 1}));
+        EXPECT_EQ(n1.cc_farads, (std::vector<double>{3 * fF, 4 * fF}));
+        expect_near(n1.cap_farads.back(), 5 * fF);
+    }
+
     TEST_F(Spef, AReadClearsOnlyItsOwnLevel)
     {
         const auto top_read = read_text(top_level);
@@ -862,6 +888,25 @@ namespace
         EXPECT_EQ(back.res_ohms, (std::vector<double>{7, 0}));
         ASSERT_EQ(back.cap_farads.size(), 1u);
         expect_near(back.cap_farads[0], 2 * fF);
+    }
+
+    // Coupling to neighbours that aren't known, as an estimate gives: SPEF
+    // can't say it, so it's written as capacitance to ground.
+    TEST_F(Spef, WritesUnknownNeighboursAsGround)
+    {
+        const auto file = read_text(design);
+        ASSERT_TRUE(file) << file.error();
+        const le::NetParasiticsId n1 = id("n1", file->corner);
+        write().update_net_parasitics(n1, {.cc_other = std::vector<le::NetParasiticsId>{{}, {}},
+                                           .cc_node = std::vector<unsigned int>{0, 1}, .cc_other_node = std::vector<unsigned int>{0, 0}, .cc_farads = std::vector<double>{3 * fF, 4 * fF}})
+            .value();
+        const le::NetParasiticsData before = data("n1", file->corner);
+        const auto back = read_text(written(file->corner), {.corner = "back"});
+        ASSERT_TRUE(back) << back.error();
+        const le::NetParasiticsData after = data("n1", back->corner);
+        const auto sum = [](const le::SharedArray<double> &farads) { return std::accumulate(farads.begin(), farads.end(), 0.0); };
+        // n2 names n1 too, on its own side.
+        expect_near(sum(after.cap_farads), sum(before.cap_farads) + 7 * fF);
     }
 
     // A node named by a lower segment of its net, with nothing on it but a

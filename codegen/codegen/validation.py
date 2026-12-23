@@ -462,7 +462,8 @@ OCCURRENCE_CLASSES = ("Instance", "Net", "Port", "Pin", "NetBus", "PortBus")
 class ReferenceFieldsRule(BaseRule):
     """
     Rule that checks occurrence=True is on a plain reference (or list of
-    them) to a netlist class.
+    them) to a netlist class, and unset_elements=True on a list of plain
+    references.
 
     Attributes:
         name: The name of the rule
@@ -486,6 +487,8 @@ class ReferenceFieldsRule(BaseRule):
                 )
                 if field.occurrence and (not plain_reference or field.type not in OCCURRENCE_CLASSES):
                     errors.append(RuleError(f"{where}: occurrence=True needs a reference to one of {', '.join(OCCURRENCE_CLASSES)}"))
+                if field.unset_elements and not (plain_reference and field.is_list):
+                    errors.append(RuleError(f"{where}: unset_elements=True needs a list of references"))
         return errors
 
 

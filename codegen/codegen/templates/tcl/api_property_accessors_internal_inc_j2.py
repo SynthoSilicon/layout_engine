@@ -20,14 +20,14 @@ std::vector<le::PropertyValue> build_{{klass.to_snake_case()}}_properties(const 
     {%- set target = rf._type_klass.to_snake_case() %}
     // to_properties() has no Root to resolve {{rf.name}} against, so it
     // shows a debug string; replace it with the {{rf.type}}'s token{{ "s (a Tcl list)" if rf.is_list else "" }}, as
-    // get_{{target}}s returns it{{ ", in the occurrence it was set in" if rf.occurrence else "" }}, or empty when unset or gone.
+    // get_{{target}}s returns it{{ ", in the occurrence it was set in" if rf.occurrence else "" }}, or empty when unset or gone.{{ " An element of a list that is reads as {}." if rf.unset_elements else "" }}
     for (le::PropertyValue &property : properties)
     {
         if (property.name != "{{rf.name}}")
             continue;
         property = le::PropertyValue::make_string(
             "{{rf.name}}", reference_tokens(lk, data->{{rf.name}}, [&](le::{{rf.type}}Id ref) { return root.get_{{target}}(ref) != nullptr; },
-                                          [](const le::tokens::Lookup &at, le::{{rf.type}}Id ref) { return le::tokens::format_{{target}}_id(at, ref); }));
+                                          [](const le::tokens::Lookup &at, le::{{rf.type}}Id ref) { return le::tokens::format_{{target}}_id(at, ref); }{{ ", true" if rf.unset_elements else "" }}));
         break;
     }
     {%- endfor %}

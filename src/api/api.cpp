@@ -384,12 +384,14 @@ namespace
         return in_occurrence(lk, &ref.occurrence, [&](const le::tokens::Lookup &named) { return format(named, ref.id); });
     }
 
+    // `keep_unset`: an element that is unset or gone is an empty one, not left
+    // out.
     template <typename T, typename Exists, typename Format>
-    std::string reference_tokens(const le::tokens::Lookup &lk, const std::vector<T> &list, Exists &&exists, Format &&format)
+    std::string reference_tokens(const le::tokens::Lookup &lk, const std::vector<T> &list, Exists &&exists, Format &&format, bool keep_unset = false)
     {
         std::vector<std::string> tokens;
         for (const T &item : list)
-            if (std::string token = reference_tokens(lk, item, exists, format); !token.empty())
+            if (std::string token = reference_tokens(lk, item, exists, format); keep_unset || !token.empty())
                 tokens.push_back(std::move(token));
         return le::to_tcl_list(tokens, [](const std::string &token) { return token; });
     }

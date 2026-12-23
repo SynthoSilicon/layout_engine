@@ -1600,6 +1600,12 @@ class Field:
             `pin:u_mid2/u_leaf/A` reads back as that token, not the shared
             definition's shortest path. Stored as le::OccurrenceOf<XId>.
 
+        unset_elements (bool): On a list of plain references: an element
+            may be unset, for an entry whose object isn't known, where the
+            list runs beside others (NetParasitics.cc_other). Edits still
+            refuse one that is set and names nothing. Properties show each
+            unset or deleted one as {}, so that the lists stay in step.
+
         owner (bool): Requires parent=. The field isn't stored on its own:
             every owner=True parent field of a Klass shares one generated
             `owner` member (<Klass>Owner: which of these fields is set, plus
@@ -1631,6 +1637,7 @@ class Field:
     tcl_create_aliases: Optional[Dict[str, Dict[str, str]]] = None
     owner: bool = False
     occurrence: bool = False
+    unset_elements: bool = False
     # No update_<type> flag in Tcl: set at create time (or by C++, whose
     # <Type>Changes still has it) and read-only to a user.
     read_only: bool = False

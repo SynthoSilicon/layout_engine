@@ -32,7 +32,7 @@ placement's network at that corner.
 | `node_names` | Each node's name, spelled as [SPEF](#spef) spells it (`n42:3`), or empty |
 | `res_a`, `res_b`, `res_ohms` | One resistor per index: its two nodes and its resistance |
 | `cap_node`, `cap_farads` | One ground capacitance per index: its node and value |
-| `cc_node`, `cc_other`, `cc_other_node`, `cc_farads` | One coupling capacitance per index: its node, the other net's `NetParasitics` at the same corner, that net's node, and the value |
+| `cc_node`, `cc_other`, `cc_other_node`, `cc_farads` | One coupling capacitance per index: its node, the other net's `NetParasitics` at the same corner, that net's node, and the value. `cc_other` is unset, and `cc_other_node` 0, for one to neighbours that aren't known |
 | `part_instances`, `part_sources`, `part_node_start`, `part_res_start`, `part_cap_start`, `part_cc_start` | For a net [joined from several files](#hierarchical-designs): the blocks whose own files gave a part, each part's source, and where its nodes and elements start. The design's own come before the first. Empty otherwise |
 | `c1`, `r`, `c2` | A reduced pi model (SPEF `*R_NET`): near capacitance, resistance, far capacitance (optional) |
 
@@ -60,6 +60,12 @@ changing it.
 - Resistors join nodes of the same net.
 - A coupling capacitance may be given on one side or both. Readers mirror
   it and remove duplicates by (net, node, other net, other node).
+- One with `cc_other` unset is to other signals' wires that aren't known: an
+  estimate before routing knows how much of a wire's capacitance is coupling,
+  but not to which nets. Readers scale it as coupling (`coupling_scale`), and
+  can't do more with it than treat its far end as ground. It has no other side
+  to be a duplicate of. Tcl shows and takes it as `{}`, as it shows one whose
+  net's parasitics are gone.
 - A lumped net is one node per pin, with capacitances and no resistors.
 - A producer creates, replaces (`update_net_parasitics`) or deletes a
   net's object at a corner, preferably in batches
@@ -86,6 +92,7 @@ rc.add_resistor(driver, mid, 10.0);
 rc.add_resistor(mid, load, 15.0);
 rc.add_capacitor(mid, 1e-15);
 rc.add_coupling(load, aggressor, 0, 0.2e-15);      // another net's NetParasiticsId
+rc.add_coupling(mid, 0.1e-15);                     // neighbours that aren't known
 const auto id = rc.create(view, corner, net, "my_extractor");  // a WriteView
 ```
 
@@ -204,7 +211,10 @@ network. SPEF has one pin per node, so a second pin on a node is written as
 a node of its own, joined by a 0 ohm resistor. Reading a written file gives
 the same objects, with capacitances to within rounding. A net joined from
 several files is written whole, so the file is flat: the network reads back
-the same, but its nodes are numbered anew and it has no `part_*`.
+the same, but its nodes are numbered anew and it has no `part_*`. SPEF can't
+say that a coupling's neighbours aren't known: such a one is written as a
+capacitance to ground, as is one to a net that the file doesn't have, and a
+warning says how many there are.
 
 `*R_NET` sections list `*CONN`, which SPEF doesn't have there, so that the
 pins read back.
