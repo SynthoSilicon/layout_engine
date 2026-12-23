@@ -51,7 +51,9 @@ instantiation). A bus port gets one `Pin` per bit, connected through
 concatenations and part-selects; a connection it can't split into nets and
 constants fails the read. An `assign` of one net to another keeps both
 `Net`s and sets the driven one's `joined_to`; one of logic or a constant is
-left out with a warning. `-rtl` is syntax-only (no elaboration - a parameter-driven
+left out with a warning. An `Instance` or `Net` declared in a generate
+block is named with its block (`g[0].u`, `b.w`; an unnamed block is
+`genblk1`, ...). `-rtl` is syntax-only (no elaboration - a parameter-driven
 port width isn't evaluated) and tolerant: a module whose header isn't
 ANSI-style or has its own diagnostic becomes a single opaque `Instance`
 for the whole body; otherwise each top-level member is either a
