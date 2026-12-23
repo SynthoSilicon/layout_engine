@@ -639,7 +639,11 @@ namespace le
                     // connected: an inout port on a variable, say, or tied
                     // to a constant.
                     const auto *child = expression.as<slang::ast::InvalidExpression>().child;
-                    return child ? append(*child, out) : fail(expression);
+                    if (child)
+                        return append(*child, out);
+                    if (error_.empty())
+                        error_ = "its expression has the error reported above";
+                    return false;
                 }
                 default:
                     return append_constant(expression, out);
@@ -1390,7 +1394,10 @@ namespace le
         library_id_ = le::get_or_create_library(root, library_name);
         read_designs_.clear();
 
-        slang::ast::Compilation compilation;
+        // Netlists connect a net above its declaration, which other tools take.
+        slang::ast::CompilationOptions compilation_options;
+        compilation_options.flags |= slang::ast::CompilationFlags::AllowUseBeforeDeclare;
+        slang::ast::Compilation compilation(compilation_options);
         for (const auto &tree : trees)
             compilation.addSyntaxTree(tree);
 

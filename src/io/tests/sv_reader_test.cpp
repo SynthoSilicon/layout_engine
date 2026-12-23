@@ -939,6 +939,24 @@ TEST(SVReaderConnections, AConcatenationJoinsNetsAcrossTheHierarchy)
     EXPECT_EQ(net_of_leaf, (std::map<std::string, std::string>{{"l1", "a"}, {"l0", "b"}, {"lb", "c"}}));
 }
 
+// A net may be connected above its declaration, whatever its width.
+TEST(SVReaderConnections, ANetDeclaredAfterItsUseIsConnected)
+{
+    const SourceRead read(connection_source("one u (.A(late), .Y(x)); sub v (.A(late_bus), .Y({late, y})); one k (.A(a), .Y); wire late, Y; wire [1:0] late_bus;"));
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.pins("u"), "A=late Y=x");
+    EXPECT_EQ(read.pins("v"), "A[1]=late_bus[1] A[0]=late_bus[0] Y[1]=late Y[0]=y");
+    EXPECT_EQ(read.pins("k"), "A=a Y=Y");
+    EXPECT_EQ(read.messages().find("used before"), std::string::npos) << read.messages();
+}
+
+TEST(SVReaderConnections, AnUndeclaredNameIsAnError)
+{
+    const SourceRead read("`default_nettype none\nmodule one (input wire A); endmodule\nmodule top (input wire a); one u (.A(nope)); endmodule\n");
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("instance u: port A can't be connected: its expression has the error reported above"), std::string::npos) << read.messages();
+}
+
 TEST(SVReaderConnections, AnUnreadableConnectionToAJoinedPortNamesThePort)
 {
     const SourceRead read("module joined (.Q({q1, q0})); input q1, q0; endmodule\n"
