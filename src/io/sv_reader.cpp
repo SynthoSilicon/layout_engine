@@ -447,20 +447,77 @@ namespace le
             }
         }
 
+        // Calls `fn` with every member of `scope` and of the generate blocks
+        // in it that are part of the design.
+        template <typename Fn>
+        void for_each_member(const slang::ast::Scope &scope, Fn &&fn)
+        {
+            const auto block_members = [&](const slang::ast::GenerateBlockSymbol &block)
+            {
+                if (!block.isUninstantiated)
+                    for_each_member(block, fn);
+            };
+            for (const auto &member : scope.members())
+            {
+                fn(member);
+                if (const auto *block = member.as_if<slang::ast::GenerateBlockSymbol>())
+                    block_members(*block);
+                else if (const auto *array = member.as_if<slang::ast::GenerateBlockArraySymbol>())
+                    for (const auto *entry : array->entries)
+                        block_members(*entry);
+            }
+        }
+
+        // `symbol`'s name within its module, as Verilog's hierarchical names
+        // are: "w", or "g[0].w" in a generate loop g and "b.w" in a
+        // conditional block b. An unnamed block is genblk1, genblk2, ...
+        std::string name_in_module(const slang::ast::Symbol &symbol)
+        {
+            std::string name(symbol.name);
+            for (const slang::ast::Scope *scope = symbol.getParentScope(); scope; scope = scope->asSymbol().getParentScope())
+            {
+                const auto *block = scope->asSymbol().as_if<slang::ast::GenerateBlockSymbol>();
+                if (!block)
+                    break;
+                const slang::ast::Scope *parent = block->getParentScope();
+                const auto *array = parent ? parent->asSymbol().as_if<slang::ast::GenerateBlockArraySymbol>() : nullptr;
+                if (array)
+                {
+                    const auto *index = block->getArrayIndex();
+                    const auto value = index ? index->as<int64_t>() : std::nullopt;
+                    name = fmt::format("{}[{}].{}", array->getExternalName(), value ? std::to_string(*value) : index ? index->toString() : "", name);
+                    scope = parent;
+                }
+                else
+                {
+                    name = fmt::format("{}.{}", block->getExternalName(), name);
+                }
+            }
+            return name;
+        }
+
+        // The module body `symbol` is declared in, generate blocks aside.
+        const slang::ast::Scope *module_scope(const slang::ast::Scope *scope)
+        {
+            while (scope && (scope->asSymbol().kind == slang::ast::SymbolKind::GenerateBlock || scope->asSymbol().kind == slang::ast::SymbolKind::GenerateBlockArray))
+                scope = scope->asSymbol().getParentScope();
+            return scope;
+        }
+
         // The supply nets (supply0/supply1, ports included) declared in a
         // module's body, one Net per bit of a vector.
         void set_supply_net_uses(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body)
         {
-            for (const auto &net : body.membersOfType<slang::ast::NetSymbol>())
-            {
-                const std::optional<SignalUse> use = supply_net_use(net.netType.netKind);
+            for_each_member(body, [&](const slang::ast::Symbol &member)
+                            {
+                const auto *net = member.as_if<slang::ast::NetSymbol>();
+                const std::optional<SignalUse> use = net ? supply_net_use(net->netType.netKind) : std::nullopt;
                 if (!use)
-                    continue;
+                    return;
                 std::vector<std::string> names;
-                append_bit_names(std::string(net.name), net.getType(), names);
+                append_bit_names(name_in_module(*net), net->getType(), names);
                 for (const std::string &name : names)
-                    set_net_use(root, schematic_id, name, *use);
-            }
+                    set_net_use(root, schematic_id, name, *use); });
             ports_take_net_use(root, schematic_id);
         }
 
@@ -472,67 +529,6 @@ namespace le
             if (start > end || end > text.size())
                 return {};
             return std::string(text.substr(start, end - start));
-        }
-
-        // Recursively collects every direct InstanceSymbol child of `scope`,
-        // following through generate blocks/arrays (the only structural
-        // containers a gate-level netlist's own instances can be nested
-        // inside without behavioral constructs this reader doesn't model).
-        //
-        // Every instance generated inside a generate-for loop shares its
-        // bare name ("u_inv") with every other iteration - each
-        // GenerateBlockArraySymbol entry is qualified with the array's
-        // own name and loop index (e.g. "gen_inv[0].u_inv") as the walk
-        // descends through it, so sibling Instance records stay
-        // distinguishable, matching the linked plan's own naming example.
-        // An unarrayed (if/case) generate block's own name is not
-        // currently added to the prefix - a real, documented v1 gap,
-        // since only loop-generate is exercised by this reader's own
-        // fixtures so far.
-        void collect_instance_children(const slang::ast::Scope &scope, const std::string &prefix,
-                                        std::vector<std::pair<const slang::ast::InstanceSymbol *, std::string>> &out)
-        {
-            for (const auto &member : scope.members())
-            {
-                if (member.kind == slang::ast::SymbolKind::Instance)
-                    out.emplace_back(&member.as<slang::ast::InstanceSymbol>(), prefix + std::string(member.name));
-                else if (member.kind == slang::ast::SymbolKind::GenerateBlock)
-                    collect_instance_children(member.as<slang::ast::GenerateBlockSymbol>(), prefix, out);
-                else if (member.kind == slang::ast::SymbolKind::GenerateBlockArray)
-                {
-                    const auto &array = member.as<slang::ast::GenerateBlockArraySymbol>();
-                    for (const auto *entry : array.entries)
-                    {
-                        std::string entry_prefix = prefix + std::string(array.name);
-                        if (const auto *index = entry->getArrayIndex())
-                        {
-                            const auto index_value = index->as<int64_t>();
-                            entry_prefix += "[" + (index_value ? std::to_string(*index_value) : index->toString()) + "]";
-                        }
-                        entry_prefix += ".";
-                        collect_instance_children(*entry, entry_prefix, out);
-                    }
-                }
-            }
-        }
-
-        // Same walk as above, but for the undefined-leaf-cell case (see
-        // read_netlist's own comment) - slang represents an instantiation
-        // of a module it never found a definition for as an
-        // UninstantiatedDefSymbol, a different Symbol kind entirely, not
-        // an InstanceSymbol.
-        void collect_uninstantiated_children(const slang::ast::Scope &scope,
-                                              std::vector<const slang::ast::UninstantiatedDefSymbol *> &out)
-        {
-            for (const auto &member : scope.members())
-            {
-                if (member.kind == slang::ast::SymbolKind::UninstantiatedDef)
-                    out.push_back(&member.as<slang::ast::UninstantiatedDefSymbol>());
-                else if (member.kind == slang::ast::SymbolKind::GenerateBlock)
-                    collect_uninstantiated_children(member.as<slang::ast::GenerateBlockSymbol>(), out);
-                else if (member.kind == slang::ast::SymbolKind::GenerateBlockArray)
-                    collect_uninstantiated_children(member.as<slang::ast::GenerateBlockArraySymbol>(), out);
-            }
         }
     }
 
@@ -630,6 +626,7 @@ namespace le
                 case ExpressionKind::Assignment:
                     return append(expression.as<slang::ast::AssignmentExpression>().left(), out);
                 case ExpressionKind::NamedValue:
+                case ExpressionKind::HierarchicalValue:
                 case ExpressionKind::ElementSelect:
                 {
                     const std::optional<Reference> reference = resolve(expression);
@@ -713,12 +710,16 @@ namespace le
             // outside its signal's range.
             std::optional<Reference> resolve(const slang::ast::Expression &expression)
             {
-                if (expression.kind == slang::ast::ExpressionKind::NamedValue)
+                const auto *hierarchical = expression.as_if<slang::ast::HierarchicalValueExpression>();
+                if (hierarchical || expression.kind == slang::ast::ExpressionKind::NamedValue)
                 {
-                    const slang::ast::ValueSymbol &symbol = expression.as<slang::ast::NamedValueExpression>().symbol;
+                    const slang::ast::ValueSymbol &symbol = hierarchical ? hierarchical->symbol : expression.as<slang::ast::NamedValueExpression>().symbol;
                     if (symbol.kind != slang::ast::SymbolKind::Net && symbol.kind != slang::ast::SymbolKind::Variable)
                         return std::nullopt;
-                    return Reference{std::string(symbol.name), &symbol.getType()};
+                    // g[0].w is in this module; u.w, in another, isn't one of its nets.
+                    if (hierarchical && module_scope(symbol.getParentScope()) != module_scope(&scope_))
+                        return std::nullopt;
+                    return Reference{name_in_module(symbol), &symbol.getType()};
                 }
                 if (expression.kind != slang::ast::ExpressionKind::ElementSelect)
                     return std::nullopt;
@@ -1093,7 +1094,7 @@ namespace le
                     if (!reader.append(*expression, bits))
                     {
                         errors.add(expression->sourceRange.start() ? expression->sourceRange.start() : instance.location,
-                                   fmt::format("instance {}: port {} can't be connected: {}", instance.name, port_name, reader.error()));
+                                   fmt::format("instance {}: port {} can't be connected: {}", name_in_module(instance), port_name, reader.error()));
                         continue;
                     }
                 }
@@ -1314,7 +1315,7 @@ namespace le
                 const auto fail = [&](const std::string &why)
                 {
                     errors.add(connection->sourceRange().start(),
-                               fmt::format("instance {}: port {} can't be connected: {}", instance.name, pin_data.name, why));
+                               fmt::format("instance {}: port {} can't be connected: {}", name_in_module(instance), pin_data.name, why));
                 };
                 const slang::syntax::ExpressionSyntax *syntax = value_node ? connection_expression(*value_node) : nullptr;
                 if (syntax && syntax->kind == slang::syntax::SyntaxKind::IdentifierName)
@@ -1328,7 +1329,7 @@ namespace le
                     const slang::ast::Symbol *symbol = slang::ast::Lookup::unqualified(scope, identifier);
                     std::vector<std::string> names;
                     if (symbol && (symbol->kind == slang::ast::SymbolKind::Net || symbol->kind == slang::ast::SymbolKind::Variable) &&
-                        append_bit_names(std::string(symbol->name), symbol->as<slang::ast::ValueSymbol>().getType(), names))
+                        append_bit_names(name_in_module(*symbol), symbol->as<slang::ast::ValueSymbol>().getType(), names))
                     {
                         for (std::string &name : names)
                             bits.push_back({.net = std::move(name)});
@@ -1422,27 +1423,6 @@ namespace le
             }
         };
 
-        // Calls `fn` with every member of `scope` and of the generate blocks
-        // in it that are part of the design.
-        template <typename Fn>
-        void for_each_member(const slang::ast::Scope &scope, Fn &&fn)
-        {
-            for (const auto &member : scope.members())
-            {
-                fn(member);
-                if (member.kind == slang::ast::SymbolKind::GenerateBlock)
-                {
-                    if (const auto &block = member.as<slang::ast::GenerateBlockSymbol>(); !block.isUninstantiated)
-                        for_each_member(block, fn);
-                }
-                else if (member.kind == slang::ast::SymbolKind::GenerateBlockArray)
-                {
-                    for (const auto *entry : member.as<slang::ast::GenerateBlockArraySymbol>().entries)
-                        for_each_member(*entry, fn);
-                }
-            }
-        }
-
         // Joins the nets of `assign y = a`, bit by bit. Both Nets stay, so
         // either name still finds the signal.
         void populate_assigns(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body, const std::string &design_name,
@@ -1488,9 +1468,9 @@ namespace le
                 else if (const auto *net = member.as_if<slang::ast::NetSymbol>(); net && net->getInitializer())
                 {
                     value = net->getInitializer();
-                    text = fmt::format("{} = {}", net->name, source_text(source_manager, value->sourceRange));
+                    text = fmt::format("{} = {}", name_in_module(*net), source_text(source_manager, value->sourceRange));
                     std::vector<std::string> names;
-                    ok = append_bit_names(std::string(net->name), net->getType(), names);
+                    ok = append_bit_names(name_in_module(*net), net->getType(), names);
                     for (std::string &name : names)
                         left.push_back({.net = std::move(name)});
                 }
@@ -1662,10 +1642,16 @@ namespace le
                 populate_ports(root, own_schematic_id, instance.body, connection_errors);
                 set_supply_net_uses(root, own_schematic_id, instance.body);
 
-                std::vector<std::pair<const slang::ast::InstanceSymbol *, std::string>> children;
-                collect_instance_children(instance.body, "", children);
-                for (const auto &[child, child_qualified_name] : children)
-                    visit_instance(*child, child_qualified_name, own_schematic_id);
+                std::vector<const slang::ast::InstanceSymbol *> children;
+                std::vector<const slang::ast::UninstantiatedDefSymbol *> undefined_children;
+                for_each_member(instance.body, [&](const slang::ast::Symbol &member)
+                                {
+                    if (const auto *child = member.as_if<slang::ast::InstanceSymbol>())
+                        children.push_back(child);
+                    else if (const auto *undefined = member.as_if<slang::ast::UninstantiatedDefSymbol>())
+                        undefined_children.push_back(undefined); });
+                for (const auto *child : children)
+                    visit_instance(*child, name_in_module(*child), own_schematic_id);
 
                 // Undefined leaf cells (the common case for real gate-
                 // level netlists referencing standard cells never
@@ -1679,13 +1665,11 @@ namespace le
                 // synthesized netlist's internal wires, since a leaf
                 // standard cell instance is the norm, not the exception,
                 // in one.
-                std::vector<const slang::ast::UninstantiatedDefSymbol *> undefined_children;
-                collect_uninstantiated_children(instance.body, undefined_children);
                 for (const auto *child : undefined_children)
                 {
                     const InstanceId instance_id = root.create_instance(InstanceData{
                         .schematic = own_schematic_id,
-                        .name = std::string(child->name),
+                        .name = name_in_module(*child),
                         .reference_name = std::string(child->definitionName),
                     });
                     populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *child, connection_errors);

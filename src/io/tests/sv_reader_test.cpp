@@ -1085,3 +1085,86 @@ TEST(SVReaderAssigns, AnAssignJoinsNetsAcrossTheHierarchy)
     EXPECT_EQ(flat->net_ports(net).size(), 3u);
     EXPECT_EQ(read.net_name(flat->nets()[net].canonical.net), "a");
 }
+
+namespace
+{
+    // Each instance of `design` with its pins, in name order.
+    std::string instances(const SourceRead &read, const std::string &design = "top")
+    {
+        std::set<std::string> found;
+        for (const InstanceId id : read.root.get_schematic_instances(read.schematic(design)))
+        {
+            const std::string name = read.root.get_instance(id)->name;
+            found.insert(name + "(" + read.pins(name, design) + ")");
+        }
+        std::string text;
+        for (const std::string &instance : found)
+            text += (text.empty() ? "" : " ") + instance;
+        return text;
+    }
+
+    // `body` in a module after a cell INV, or with INV undefined.
+    std::string generate_source(const std::string &body, bool defined)
+    {
+        return std::string(defined ? "module INV (input A, output Y); endmodule\n" : "") +
+               "module top (input [1:0] a, output [1:0] y);\n  genvar i, j;\n" + body + "\nendmodule\n";
+    }
+}
+
+// A name declared in a generate block is that block's own, whether or not
+// the cells in it are defined.
+TEST(SVReaderGenerate, NetsAndInstancesAreNamedWithTheirBlock)
+{
+    const std::pair<const char *, const char *> cases[] = {
+        {"for (i = 0; i < 2; i = i + 1) begin : g wire w; INV p (.A(a[i]), .Y(w)); INV q (.A(w), .Y(y[i])); end",
+         "g[0].p(A=a[0] Y=g[0].w) g[0].q(A=g[0].w Y=y[0]) g[1].p(A=a[1] Y=g[1].w) g[1].q(A=g[1].w Y=y[1])"},
+        // Apart from a wire of the same name outside, which is used too.
+        {"wire w; INV p (.A(a[0]), .Y(w)); for (i = 0; i < 1; i = i + 1) begin : g wire w; INV p (.A(a[1]), .Y(w)); INV q (.A(top.w), .Y()); end",
+         "g[0].p(A=a[1] Y=g[0].w) g[0].q(A=w Y=-) p(A=a[0] Y=w)"},
+        {"wire w; if (1) begin : b wire w; INV p (.A(a[0]), .Y(w)); end else begin : c INV p (.A(a[1]), .Y(w)); end INV p (.A(w), .Y(y[0]));",
+         "b.p(A=a[0] Y=b.w) p(A=w Y=y[0])"},
+        // Unnamed blocks.
+        {"for (i = 1; i < 2; i = i + 1) begin wire [1:0] w; INV p (.A(a[i]), .Y(w[1])); end if (1) begin wire w; INV p (.A(a[0]), .Y(w)); end",
+         "genblk1[1].p(A=a[1] Y=genblk1[1].w[1]) genblk2.p(A=a[0] Y=genblk2.w)"},
+        {"for (i = 0; i < 2; i = i + 1) begin : g for (j = 0; j < 1; j = j + 1) begin : h wire w; INV p (.A(a[i]), .Y(w)); end end",
+         "g[0].h[0].p(A=a[0] Y=g[0].h[0].w) g[1].h[0].p(A=a[1] Y=g[1].h[0].w)"},
+        {"for (i = 0; i < 2; i = i + 1) begin : g wire w; if (i == 0) begin : b INV p (.A(a[0]), .Y(w)); end else begin : c INV p (.A(g[i - 1].w), .Y(w)); end end",
+         "g[0].b.p(A=a[0] Y=g[0].w) g[1].c.p(A=g[0].w Y=g[1].w)"},
+        {"for (i = 0; i < 0; i = i + 1) begin : g INV p (.A(a[0]), .Y(y[0])); end", ""},
+        // A wire no one declares is the block's too.
+        {"for (i = 0; i < 2; i = i + 1) begin : g INV p (.A(a[i]), .Y(w)); INV q (.A(w), .Y(y[i])); end",
+         "g[0].p(A=a[0] Y=g[0].w) g[0].q(A=g[0].w Y=y[0]) g[1].p(A=a[1] Y=g[1].w) g[1].q(A=g[1].w Y=y[1])"},
+        // An else-if is one construct, so its blocks share a number.
+        {"if (0) begin INV p (.A(a[0]), .Y()); end else if (1) begin wire w; INV q (.A(a[0]), .Y(w)); end if (1) INV r (.A(a[1]), .Y(y[1]));",
+         "genblk1.q(A=a[0] Y=genblk1.w) genblk2.r(A=a[1] Y=y[1])"},
+        {"case (2) 1: begin : one INV p (.A(a[0]), .Y()); end default: begin : other wire w; INV p (.A(a[1]), .Y(w)); end endcase",
+         "other.p(A=a[1] Y=other.w)"},
+    };
+    for (const auto &[body, expected] : cases)
+        for (const bool defined : {true, false})
+        {
+            const SourceRead read(generate_source(body, defined));
+            EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+            EXPECT_EQ(instances(read), expected) << (defined ? "" : "INV undefined: ") << body;
+        }
+}
+
+TEST(SVReaderGenerate, AssignsAndSuppliesInABlockAreItsOwn)
+{
+    const SourceRead read(generate_source("INV u (.A(a[0]), .Y()); for (i = 0; i < 2; i = i + 1) begin : g wire w = a[i]; supply0 vss; assign y[i] = w; end", true));
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(joins(read), "g[0].w=a[0] g[1].w=a[1] y[0]=g[0].w y[1]=g[1].w");
+    const auto use = [&](const char *name) { return read.root.get_net(read.root.get_net_by_name(read.schematic("top"), name))->use; };
+    EXPECT_EQ(use("g[0].vss"), SignalUse::GROUND);
+    EXPECT_EQ(use("g[1].vss"), SignalUse::GROUND);
+    EXPECT_FALSE(use("g[0].w"));
+}
+
+// A net of another module isn't one of this one's.
+TEST(SVReaderGenerate, ANetInAnotherModuleCantBeConnected)
+{
+    const SourceRead read("module INV (input A, output Y); endmodule\nmodule sub (input A); wire w; INV u (.A(A), .Y(w)); endmodule\n"
+                          "module top (input a, output y); sub s (.A(a)); INV v (.A(s.w), .Y(y)); endmodule\n");
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("instance v: port A can't be connected: 's.w'"), std::string::npos) << read.messages();
+}
