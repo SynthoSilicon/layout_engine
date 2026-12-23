@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 
 #include "slang/ast/ASTVisitor.h"
@@ -979,8 +980,108 @@ TEST(SVReaderConnections, RtlWarnsOfTheConnectionsItLeavesAsText)
     ASSERT_EQ(read.result, 0) << read.messages();
     EXPECT_EQ(read.pins("u"), "A={a, b} Y=w");
     EXPECT_EQ(read.pins("n"), "a=a");
-    EXPECT_NE(read.messages().find("WARNING: read_verilog: -rtl left 2 connection(s) without a net"), std::string::npos) << read.messages();
+    EXPECT_NE(read.messages().find("WARNING: read_verilog: 2 connection(s) left without a net by -rtl"), std::string::npos) << read.messages();
     EXPECT_NE(read.messages().find("u.A({a, b}), k(.*)"), std::string::npos) << read.messages();
 
     EXPECT_EQ(SourceRead(connection_source("one v (.A(1'b0), .Y(x));"), false).messages().find("WARNING"), std::string::npos);
+}
+
+namespace
+{
+    // Every net of `design` joined to another, by name: "x=a y=a".
+    std::string joins(const SourceRead &read, const std::string &design = "top")
+    {
+        std::set<std::string> found;
+        for (const NetId id : read.root.get_schematic_nets(read.schematic(design)))
+            if (const NetData *net = read.root.get_net(id); net->joined_to.valid())
+                found.insert(net->name + "=" + read.net_name(net->joined_to));
+        std::string text;
+        for (const std::string &join : found)
+            text += (text.empty() ? "" : " ") + join;
+        return text;
+    }
+
+    // `body` in a module with an instance, so it isn't a cell.
+    std::string assign_source(const std::string &body)
+    {
+        return "module buffer (input A, output Y); endmodule\n"
+               "module top (input a, b, input [3:0] d, output x, y, output [1:0] q);\n"
+               "  wire n; wire [1:0] w; wire [3:0] f;\n  buffer u (.A(a), .Y(n));\n" +
+               body + "\nendmodule\n";
+    }
+}
+
+TEST(SVReaderAssigns, EachBitIsJoinedToTheNetThatDrivesIt)
+{
+    const std::pair<const char *, const char *> cases[] = {
+        {"assign x = n;", "x=n"},
+        {"assign x = n, y = n;", "x=n y=n"}, // two ports on one net
+        {"assign {x, y} = d[2:1];", "x=d[2] y=d[1]"},
+        {"assign q = {a, b};", "q[0]=b q[1]=a"},
+        {"assign w[1] = d[3];", "w[1]=d[3]"},
+        {"assign f = {2{w}};", "f[0]=w[0] f[1]=w[1] f[2]=w[0] f[3]=w[1]"},
+        {"assign q = d;", "q[0]=d[0] q[1]=d[1]"},          // the low bits
+        {"wire m = a;", "m=a"},                            // declared with its value
+        {"wire [1:0] m = {b, n}, k = m;", "k[0]=m[0] k[1]=m[1] m[0]=n m[1]=b"},
+        {"assign x = later; wire later;", "x=later"},
+        {"assign x = x;", ""},
+        {"wire i, j; assign i = j; assign j = i;", "i=j"}, // no loop
+        {"wire i; assign i = a; assign i = b;", "a=b i=a"}, // two drivers: all one signal
+        {"wire [2:0] c; assign c[1] = c[0]; assign c[2] = c[1]; assign c[0] = c[2]; assign c[0] = a; assign c[2] = a;", "c[0]=a c[1]=c[0] c[2]=c[1]"},
+        {"if (1) begin assign x = a; end", "x=a"},
+        {"if (0) begin assign x = a; end", ""},
+        {"genvar i; for (i = 0; i < 2; i = i + 1) begin : g assign q[i] = d[i + 2]; end", "q[0]=d[2] q[1]=d[3]"},
+    };
+    for (const auto &[body, expected] : cases)
+    {
+        const SourceRead read(assign_source(body));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(joins(read), expected) << body;
+        EXPECT_EQ(read.messages().find("WARNING"), std::string::npos) << body << "\n" << read.messages();
+    }
+}
+
+TEST(SVReaderAssigns, ConstantsAndLogicAreLeftOutWithAWarning)
+{
+    const SourceRead constants(assign_source("assign {x, y} = {1'b0, a}; wire t = 1'b1;"));
+    ASSERT_EQ(constants.result, 0) << constants.messages();
+    EXPECT_EQ(joins(constants), "y=a");
+    EXPECT_NE(constants.messages().find("WARNING: read_verilog: 2 net(s) assigned a constant, which isn't recorded: top.x = 1'b0, top.t = 1'b1"), std::string::npos)
+        << constants.messages();
+
+    const SourceRead logic(assign_source("assign x = a & b; assign y = a; wire t = ~a;"));
+    ASSERT_EQ(logic.result, 0) << logic.messages();
+    EXPECT_EQ(joins(logic), "y=a");
+    EXPECT_NE(logic.messages().find("WARNING: read_verilog: 2 assign(s) of logic left out"), std::string::npos) << logic.messages();
+    EXPECT_NE(logic.messages().find("top: x = a & b, top: t = ~a"), std::string::npos) << logic.messages();
+}
+
+// A module with no instances is a cell, so its logic is its model's.
+TEST(SVReaderAssigns, ACellsAssignsAreRecordedButItsLogicIsNotWarnedOf)
+{
+    const SourceRead read("module gate (input A, B, output Y, Z); assign Y = A & B; assign Z = 1'b0; endmodule\n"
+                          "module through (input A, output Y); assign Y = A; endmodule\n"
+                          "module top (input a, b, output x, y, z); gate g (a, b, x, y); through t (b, z); endmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.messages().find("logic"), std::string::npos) << read.messages();
+    EXPECT_EQ(read.messages().find("constant"), std::string::npos) << read.messages();
+    EXPECT_NE(read.messages().find("1 module(s) join nets by assign but have no instances"), std::string::npos) << read.messages();
+    EXPECT_NE(read.messages().find(": through"), std::string::npos) << read.messages();
+    EXPECT_EQ(joins(read, "through"), "Y=A");
+    const auto flat = FlatConnectivity::build(read.root, find_design_by_name(read.root, "top")).value();
+    EXPECT_EQ(flat->leaves().size(), 2u);
+}
+
+TEST(SVReaderAssigns, AnAssignJoinsNetsAcrossTheHierarchy)
+{
+    const SourceRead read("module leaf (input A); endmodule\n"
+                          "module sub (input A, output Y); wire m; assign Y = m; assign m = A; leaf l (.A(m)); endmodule\n"
+                          "module top (input a, output x, y); wire w; sub u (.A(a), .Y(w)); assign x = w, y = w; leaf t (.A(y)); endmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    const auto flat = FlatConnectivity::build(read.root, find_design_by_name(read.root, "top")).value();
+    const auto net = flat->net({.id = read.root.get_net_by_name(read.schematic("top"), "w")});
+    ASSERT_NE(net, FlatConnectivity::none);
+    EXPECT_EQ(flat->net_pins(net).size(), 2u);
+    EXPECT_EQ(flat->net_ports(net).size(), 3u);
+    EXPECT_EQ(read.net_name(flat->nets()[net].canonical.net), "a");
 }

@@ -187,6 +187,32 @@ TEST(FlatConnectivity, CanonicalSegmentIsTheHighestThenTheFirstByName)
     EXPECT_EQ(net_pins(*flat, joined).size(), 2u);
 }
 
+TEST(FlatConnectivity, JoinedNetsAreOneNetNamedByItsPort)
+{
+    Fixture f;
+    const NetId first = f.net(f.top_s, "a0"), last = f.net(f.top_s, "zz");
+    const auto join = [&](NetId net, NetId to) { f.root.update_net(net, SchematicId{}, std::nullopt, to, std::nullopt, std::nullopt, std::nullopt); };
+    join(f.z, last); // neither is a port's: the first by name
+    join(f.y, first);
+    join(f.n_mid, f.in); // inside MID, so in both of its placements
+    const auto flat = f.build();
+    EXPECT_EQ(flat->net(at(f.z)), flat->net(at(last)));
+    EXPECT_EQ(flat->net_occurrence(flat->net(at(f.z))), at(f.z));
+    // a0 sorts first, but y is a port's net.
+    EXPECT_EQ(flat->net(at(first)), flat->net(at(f.y)));
+    EXPECT_EQ(flat->net_occurrence(flat->net(at(first))), at(f.y));
+    EXPECT_EQ(flat->net(at(f.n_mid, {f.u_mid1})), flat->net(at(f.a)));
+    EXPECT_EQ(flat->net(at(f.n_mid, {f.u_mid2})), flat->net(at(f.w3)));
+    EXPECT_NE(flat->net(at(f.a)), flat->net(at(f.w3)));
+
+    // A loop of joins, and one to a deleted net.
+    join(last, f.z);
+    f.root.delete_net(first);
+    const auto after = f.build();
+    EXPECT_EQ(after->net(at(f.z)), after->net(at(last)));
+    EXPECT_EQ(after->segments(after->net(at(f.y))).size(), 2u); // with u_mid2's out
+}
+
 TEST(FlatConnectivity, TopPortsAndPlaceholderPinsAreOnTheirNets)
 {
     Fixture f;

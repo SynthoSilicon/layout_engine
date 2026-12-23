@@ -53,6 +53,26 @@ namespace
         return check_instantiation(root, changes.schematic.value_or(before.schematic), changes.reference_design.value_or(before.reference_design));
     }
 
+    std::optional<std::string> check_net_create(const Root &root, const NetData &data)
+    {
+        const NetData *joined_to = root.get_net(data.joined_to);
+        if (joined_to && joined_to->schematic != data.schematic)
+            return "a net can only be joined to a net of the same schematic";
+        return std::nullopt;
+    }
+
+    std::optional<std::string> check_net_update(const Root &root, const NetData &before, const NetChanges &changes)
+    {
+        if (!changes.joined_to)
+            return std::nullopt;
+        if (*changes.joined_to == root.get_net_by_name(before.schematic, before.name) && changes.joined_to->valid())
+            return "a net can't be joined to itself";
+        NetData after = before;
+        after.joined_to = *changes.joined_to;
+        if (changes.schematic)
+            after.schematic = *changes.schematic;
+        return check_net_create(root, after);
+    }
 
     std::optional<double> dbu_per_um(const Root &root)
     {

@@ -160,6 +160,13 @@ namespace le
             parent_.resize(slots);
             std::iota(parent_.begin(), parent_.end(), Index(0));
 
+            // Nets one Schematic says are one signal.
+            for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
+                for (const NetId net : root_.get_schematic_nets(out_->hiers_[hier].schematic))
+                    if (const NetData *data = root_.get_net(net); data && data->joined_to.valid())
+                        if (const Index other = slot(hier, data->joined_to); other != none)
+                            unite(slot(hier, net), other);
+
             // A hierarchical Instance's Pins join their nets to its Design's
             // same-named Ports' nets.
             for (Index hier = 1; hier < out_->hiers_.size(); ++hier)
@@ -188,6 +195,14 @@ namespace le
             if (root_.get_net(port->net))
                 return port->net;
             return root_.get_net_by_name(schematic, port->name);
+        }
+
+        bool on_port(NetId net) const
+        {
+            if (!root_.get_net_ports(net).empty())
+                return true;
+            const NetData *data = root_.get_net(net);
+            return port_net(data->schematic, root_.get_port_by_name(data->schematic, data->name)) == net;
         }
 
         // The slot of `net` in `hier`; none for an unset Net or one of another Schematic.
@@ -247,8 +262,11 @@ namespace le
                 const FlatConnectivity::Hier &hier = out_->hiers_[slot_hier[s]];
                 return FlatConnectivity::Segment{.hier = slot_hier[s], .net = root_.get_schematic_nets(hier.schematic)[s - base_[slot_hier[s]]]};
             };
-            const auto net_name = [&](const FlatConnectivity::Segment &segment) -> const std::string & {
-                return root_.get_net(segment.net)->name;
+            // Of two segments in one Schematic, whether `a` names their net:
+            // a Port's Net does before one that isn't, then the first by name.
+            const auto names_before = [&](const FlatConnectivity::Segment &a, const FlatConnectivity::Segment &b) {
+                const bool a_port = on_port(a.net), b_port = on_port(b.net);
+                return a_port != b_port ? a_port : root_.get_net(a.net)->name < root_.get_net(b.net)->name;
             };
 
             // Which root's nets are supplies, from Net.use; ports and leaf
@@ -276,14 +294,14 @@ namespace le
                 const Index net = Index(out_->nets_.size());
                 net_of_root[r] = net;
                 const std::span<const Index> slots_of(members.data() + count[r], count[r + 1] - count[r]);
-                // The highest segment (fewest Instances above it), the first
-                // by Net name among several in one Schematic.
+                // The highest segment (fewest Instances above it), then
+                // names_before() among several in one Schematic.
                 Index best = slots_of.front();
                 for (Index s : slots_of)
                 {
                     const Index a = slot_hier[s], b = slot_hier[best];
                     if (out_->hiers_[a].depth < out_->hiers_[b].depth ||
-                        (a == b && net_name(segment_of(s)) < net_name(segment_of(best))))
+                        (a == b && names_before(segment_of(s), segment_of(best))))
                         best = s;
                 }
                 out_->nets_.push_back({.canonical = segment_of(best), .supply = supply[r] != 0});
@@ -503,6 +521,12 @@ namespace le
             return port && !root_.get_net(port->net);
         }
 
+        // Whether a Net is one signal with another, by either's joined_to.
+        bool joined(NetId id, const NetData &data) const
+        {
+            return root_.get_net(data.joined_to) || !root_.get_net_joined_nets(id).empty();
+        }
+
         bool patch_net(NetId id, Index hier)
         {
             const SchematicId schematic = out_.hiers_[hier].schematic;
@@ -525,7 +549,7 @@ namespace le
                     record(FlatConnectivity::kNetChange, net);
                     return true;
                 }
-                if (implicit_port(schematic, data->name))
+                if (implicit_port(schematic, data->name) || joined(id, *data))
                     return false;
                 supply_dirty_.insert(net);
                 record(FlatConnectivity::kNetChange, net);
@@ -537,9 +561,9 @@ namespace le
                 return false;
             if (!alive)
                 return true;
-            // Deleting a Net leaves the Ports and Pins on it naming it, so
-            // one restored by undo is joined to them again.
-            if (implicit_port(schematic, data->name) || !root_.get_net_ports(id).empty())
+            // Deleting a Net leaves the Ports, Pins and Nets on it naming it,
+            // so one restored by undo is joined to them again.
+            if (implicit_port(schematic, data->name) || joined(id, *data) || !root_.get_net_ports(id).empty())
                 return false;
             for (const PinId pin : root_.get_net_pins(id))
             {
