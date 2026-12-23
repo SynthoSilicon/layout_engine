@@ -28,9 +28,17 @@ namespace le
         /// (a leaf/standard cell, the common case for real gate-level
         /// netlists) gets an Instance with reference_name set and
         /// reference_design left unresolved - see link_unresolved_instances.
+        /// An Instance gets one Pin per bit of each port, on the Net of the
+        /// bit connected to it, whether that is a whole signal, a constant
+        /// select, or a (nested, replicated) concatenation of them; a
+        /// constant bit has no Net and is kept in Pin.raw_expression. Widths
+        /// that differ are aligned at the last bit, as Verilog does.
         /// Calls link_unresolved_instances itself at the end. Returns 0 on
         /// success (matching read_lef/read_def's convention), nonzero if
-        /// no usable design was read at all.
+        /// no file could be read, or if a connection can't be represented
+        /// (logic such as `a & b`, a select by a signal, or a connection of
+        /// several bits to a cell with no module to say how they are
+        /// numbered) - keeping the rest would leave nets silently cut.
         int read_netlist(std::vector<std::string> filenames, Root &root, std::string library_name);
 
         /// @brief Syntax-only flavor (slang::syntax::SyntaxTree, no
@@ -54,8 +62,9 @@ namespace le
         /// classified from its own verbatim source text (a bare
         /// identifier, or identifier[literal-digits] for a bit-select) -
         /// anything else (concatenation, a non-literal index, a constant
-        /// tie) becomes Pin.raw_expression only, same fallback rule as
-        /// read_netlist. Calls link_unresolved_instances itself at the
+        /// tie) becomes Pin.raw_expression only, since no port's width is
+        /// known here; those that name a signal are reported in one
+        /// warning. Calls link_unresolved_instances itself at the
         /// end. Returns 0 on success, nonzero if no file could be read.
         int read_rtl(std::vector<std::string> filenames, Root &root, std::string library_name);
 

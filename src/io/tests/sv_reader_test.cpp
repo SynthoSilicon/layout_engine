@@ -1,9 +1,11 @@
+#include "../../database/flat_connectivity.hpp"
 #include "../../database/library_helpers.hpp"
 #include "../sv_reader.hpp"
 #include "../../test_support/scratch_dir.hpp"
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 
 #include "slang/ast/ASTVisitor.h"
@@ -672,4 +674,313 @@ TEST(SVReader, RtlReadKeepsTheFirstOfTwoConnectionsToOnePort)
     EXPECT_EQ(pin->name, "A");
     EXPECT_EQ(root.get_net(pin->net)->name, "a");
     std::filesystem::remove(path);
+}
+
+namespace
+{
+    // One read of a source given as text, and what connects to what in it.
+    struct SourceRead
+    {
+        Root root;
+        SVReader reader;
+        int result = -1;
+
+        explicit SourceRead(const std::string &source, bool netlist = true)
+        {
+            static int count = 0; // slang keeps a file's text by its path
+            const std::string path = le::test::scratch_path("connections_" + std::to_string(count++) + ".v");
+            std::ofstream(path) << source;
+            result = netlist ? reader.read_netlist({path}, root, "test_lib") : reader.read_rtl({path}, root, "test_lib");
+            std::filesystem::remove(path);
+        }
+
+        std::string messages() const
+        {
+            std::string text;
+            for (const std::string &message : reader.messages())
+                text += message + "\n";
+            return text;
+        }
+
+        SchematicId schematic(const std::string &design) const { return root.get_design_schematic(find_design_by_name(root, design)); }
+
+        std::string net_name(NetId id) const
+        {
+            const NetData *net = root.get_net(id);
+            return net ? net->name : "-";
+        }
+
+        // Every Pin of `instance` in `design`, in order: "A[1]=a A[0]=1'b0",
+        // with "-" for one that is unconnected.
+        std::string pins(const std::string &instance, const std::string &design = "top") const
+        {
+            std::string text;
+            for (const PinId id : root.get_instance_pins(root.get_instance_by_name(schematic(design), instance)))
+            {
+                const PinData *pin = root.get_pin(id);
+                text += (text.empty() ? "" : " ") + pin->name + "=" + pin->raw_expression.value_or(net_name(pin->net));
+                if (pin->raw_expression && pin->net.valid())
+                    text += "(and a net)";
+            }
+            return text;
+        }
+
+        // Every Port of `design` and the Net inside it.
+        std::string ports(const std::string &design) const
+        {
+            std::string text;
+            for (const PortId id : root.get_schematic_ports(schematic(design)))
+                text += (text.empty() ? "" : " ") + root.get_port(id)->name + "=" + net_name(root.get_port(id)->net);
+            return text;
+        }
+    };
+
+    // `body` in a module with a few nets to connect, instantiating `sub`,
+    // with a 2-bit input A and output Y, and others of other shapes.
+    std::string connection_source(const std::string &body)
+    {
+        return "module sub (input [1:0] A, output [1:0] Y); endmodule\n"
+               "module up (input [0:1] A); endmodule\n"
+               "module wide (input [3:0] A, output [3:0] Y); endmodule\n"
+               "module one (input A, output Y); endmodule\n"
+               "module one_vector (input [0:0] A); endmodule\n"
+               "module io (inout [1:0] P); endmodule\n"
+               "module top (input a, b, input [3:0] d, input [0:3] r, output x, y, output [1:0] q);\n"
+               "  parameter [1:0] P = 2'b10;\n"
+               "  wire [1:0] w; wire [0:0] single; wire signed [1:0] s;\n"
+               "  wire [1:0][1:0] two; wire [1:0] arr [0:1]; wire \\esc[7] ; wire \\e.v ;\n"
+               "  wire [1:0] \\vec.x ;\n" +
+               body + "\nendmodule\n";
+    }
+}
+
+TEST(SVReaderConnections, EachBitOfABusPortGetsItsNet)
+{
+    const struct
+    {
+        const char *instantiation;
+        const char *pins;
+    } cases[] = {
+        {"sub u (.A(w), .Y(q));", "A[1]=w[1] A[0]=w[0] Y[1]=q[1] Y[0]=q[0]"},
+        {"sub u (.A({a, b}), .Y({x, y}));", "A[1]=a A[0]=b Y[1]=x Y[0]=y"},
+        {"sub u ({a, b}, {x, y});", "A[1]=a A[0]=b Y[1]=x Y[0]=y"},
+        {"sub u (.A(d[2:1]), .Y(d[1:0]));", "A[1]=d[2] A[0]=d[1] Y[1]=d[1] Y[0]=d[0]"},
+        {"sub u (.A({d[0], 1'b0}), .Y());", "A[1]=d[0] A[0]=1'b0 Y[1]=- Y[0]=-"},
+        {"sub u (.A(2'b0x));", "A[1]=1'b0 A[0]=1'bx Y[1]=- Y[0]=-"},
+        {"sub u (.A({1'bz, a}));", "A[1]=1'bz A[0]=a Y[1]=- Y[0]=-"},
+        {"sub u (.A(P));", "A[1]=1'b1 A[0]=1'b0 Y[1]=- Y[0]=-"},
+        {"sub u (.A({P[1], a}));", "A[1]=1'b1 A[0]=a Y[1]=- Y[0]=-"},
+        {"sub u (.A('1));", "A[1]=1'b1 A[0]=1'b1 Y[1]=- Y[0]=-"},
+        {"sub u (.A({2{a}}));", "A[1]=a A[0]=a Y[1]=- Y[0]=-"},
+        {"sub u (.A({{0{b}}, a, b}));", "A[1]=a A[0]=b Y[1]=- Y[0]=-"},
+        {"sub u (.A(w[P[1]:0]));", "A[1]=w[1] A[0]=w[0] Y[1]=- Y[0]=-"},
+        // Nested, with buses and part-selects inside.
+        {"wide u (.A({{a, w}, b}), .Y({d[3:2], {x, y}}));", "A[3]=a A[2]=w[1] A[1]=w[0] A[0]=b Y[3]=d[3] Y[2]=d[2] Y[1]=x Y[0]=y"},
+        {"wide u (.A({2{a, b}}));", "A[3]=a A[2]=b A[1]=a A[0]=b Y[3]=- Y[2]=- Y[1]=- Y[0]=-"},
+        {"wide u (.A({r[1:2], d[1 +: 2]}));", "A[3]=r[1] A[2]=r[2] A[1]=d[2] A[0]=d[1] Y[3]=- Y[2]=- Y[1]=- Y[0]=-"},
+        {"wide u (.A({r[1 +: 2], d[2 -: 2]}));", "A[3]=r[1] A[2]=r[2] A[1]=d[2] A[0]=d[1] Y[3]=- Y[2]=- Y[1]=- Y[0]=-"},
+        // A port numbered upwards takes the leftmost bit first too.
+        {"up u (.A({a, b}));", "A[0]=a A[1]=b"},
+        {"up u (.A(d[3:2]));", "A[0]=d[3] A[1]=d[2]"},
+        // One bit.
+        {"one u (.A({a}), .Y({x}));", "A=a Y=x"},
+        {"one u (.A(d[1:1]), .Y(d[3]));", "A=d[1] Y=d[3]"},
+        {"one u (.A(single));", "A=single[0] Y=-"},
+        {"one u (.A(1'b1));", "A=1'b1 Y=-"},
+        {"one_vector u (.A(a));", "A[0]=a"},
+        {"one_vector u (.A(single));", "A[0]=single[0]"},
+        {"io u (.P({x, w[0]}));", "P[1]=x P[0]=w[0]"},
+        // Narrower and wider than the port: aligned at the last bit.
+        {"wide u (.A(w), .Y(q));", "A[3]=1'b0 A[2]=1'b0 A[1]=w[1] A[0]=w[0] Y[3]=- Y[2]=- Y[1]=q[1] Y[0]=q[0]"},
+        {"wide u (.A(s));", "A[3]=s[1] A[2]=s[1] A[1]=s[1] A[0]=s[0] Y[3]=- Y[2]=- Y[1]=- Y[0]=-"},
+        {"sub u (.A(d), .Y(d));", "A[1]=d[1] A[0]=d[0] Y[1]=d[1] Y[0]=d[0]"},
+        {"sub u (.A({a, b, d[3]}), .Y({x, y, q[0]}));", "A[1]=b A[0]=d[3] Y[1]=y Y[0]=q[0]"},
+        // Arrays, and escaped names.
+        {"sub u (.A(two[1]), .Y(arr[0]));", "A[1]=two[1][1] A[0]=two[1][0] Y[1]=arr[0][1] Y[0]=arr[0][0]"},
+        {"wide u (.A(two));", "A[3]=two[1][1] A[2]=two[1][0] A[1]=two[0][1] A[0]=two[0][0] Y[3]=- Y[2]=- Y[1]=- Y[0]=-"},
+        {"sub u (.A(two[0][1:0]));", "A[1]=two[0][1] A[0]=two[0][0] Y[1]=- Y[0]=-"},
+        {"sub u (.A({\\esc[7] , \\e.v }), .Y(\\vec.x ));", "A[1]=esc[7] A[0]=e.v Y[1]=vec.x[1] Y[0]=vec.x[0]"},
+        // Errors to slang, which still say what connects to what.
+        {"io u (.P(2'b10));", "P[1]=1'b1 P[0]=1'b0"},
+        {"reg [1:0] v; io u (.P(v));", "P[1]=v[1] P[0]=v[0]"},
+        {"reg v; io u (.P({v, a}));", "P[1]=v P[0]=a"},
+    };
+    for (const auto &[instantiation, pins] : cases)
+    {
+        const SourceRead read(connection_source(instantiation));
+        EXPECT_EQ(read.result, 0) << instantiation << "\n" << read.messages();
+        EXPECT_EQ(read.pins("u"), pins) << instantiation;
+    }
+}
+
+TEST(SVReaderConnections, ANetlistConnectionThatCantBeReadIsAnError)
+{
+    const struct
+    {
+        const char *instantiation;
+        const char *port;
+        const char *reason;
+    } cases[] = {
+        {"sub u (.A({a & b, a}));", "A", "a & b"},
+        {"sub u (.A(~w));", "A", "~w"},
+        {"one u (.A(d[w]));", "A", "d[w]"},
+        {"sub u (.A({a, d[w]}));", "A", "d[w]"},
+        {"one u (.A(d[4]));", "A", "doesn't exist"},
+        {"sub u (.A(d[4:3]));", "A", "d[4:3]"},
+        {"sub u (.A({<<{w}}));", "A", "{<<{w}}"},
+        {"one other (); one u (.A(other.A));", "A", "other.A"},
+        {"CELL u (.B({a, b}));", "B", "2 bits"},
+        {"CELL u (.B(w));", "B", "2 bits"},
+        {"CELL u (.B(a & b));", "B", "a & b"},
+        {"CELL u (.*);", ".*", "CELL"},
+    };
+    for (const auto &[instantiation, port, reason] : cases)
+    {
+        const SourceRead read(connection_source(instantiation));
+        EXPECT_NE(read.result, 0) << instantiation;
+        EXPECT_NE(read.messages().find("ERROR: "), std::string::npos) << instantiation;
+        for (const std::string text : {std::string("instance u: "), std::string(port), std::string(reason)})
+            EXPECT_NE(read.messages().find(text), std::string::npos) << instantiation << "\n" << read.messages();
+        EXPECT_EQ(read.root.get_design_size(), 0u) << instantiation; // rolled back
+    }
+}
+
+TEST(SVReaderConnections, UnreadableConnectionsAreCountedPastTheFirstFew)
+{
+    std::string body;
+    for (int i = 0; i < 14; ++i)
+        body += "  one u" + std::to_string(i) + " (.A(~a));\n";
+    const SourceRead read(connection_source(body));
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("instance u9:"), std::string::npos);
+    EXPECT_EQ(read.messages().find("instance u10:"), std::string::npos);
+    EXPECT_NE(read.messages().find("4 more"), std::string::npos) << read.messages();
+}
+
+// With no module or LEF cell only one-bit connections are certain.
+TEST(SVReaderConnections, OneBitConnectionsOfAnUndefinedCell)
+{
+    const struct
+    {
+        const char *instantiation;
+        const char *pins;
+    } cases[] = {
+        {"CELL u (.B(a), .C(d[1]), .D(\\esc[7] ), .E(\\vec.x [1]));", "B=a C=d[1] D=esc[7] E=vec.x[1]"},
+        {"CELL u (.B({a}), .C(d[2:2]), .D(single), .E(two[1][0]));", "B=a C=d[2] D=single[0] E=two[1][0]"},
+        {"CELL u (.B(1'b0), .C(), .D(0), .E(P));", "B=1'b0 C=- D=0 E=P"},
+        {"CELL u (.a, .B(implicit_net));", "a=a B=implicit_net"},
+        {"CELL u (a, (b));", "$pos0=a $pos1=b"},
+    };
+    for (const auto &[instantiation, pins] : cases)
+    {
+        const SourceRead read(connection_source(instantiation));
+        EXPECT_EQ(read.result, 0) << instantiation << "\n" << read.messages();
+        EXPECT_EQ(read.pins("u"), pins) << instantiation;
+    }
+}
+
+// Generate loops select by genvar, inside concatenations too.
+TEST(SVReaderConnections, GenvarSelectsInAConcatenation)
+{
+    const SourceRead read(connection_source("genvar i; generate for (i = 0; i < 2; i = i + 1) begin : g\n"
+                                            "  sub u (.A({d[i], d[2*i+1:2*i]}), .Y({w[i], q[i]}));\nend endgenerate"));
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.pins("g[0].u"), "A[1]=d[1] A[0]=d[0] Y[1]=w[0] Y[0]=q[0]");
+    EXPECT_EQ(read.pins("g[1].u"), "A[1]=d[3] A[0]=d[2] Y[1]=w[1] Y[0]=q[1]");
+}
+
+TEST(SVReaderConnections, PortsThatRenameOrJoinInternalNets)
+{
+    const SourceRead read("module joined (.Q({q1, q0}), A, .S(v[2:1]));\n"
+                          "  output q1, q0; input A; input [3:0] v;\n  wire A;\nendmodule\n"
+                          "module ansi (input .X({p, n}), output .Z(z[1])); wire p, n; wire [1:0] z; endmodule\n"
+                          "module matrix (input [1:0][0:1] M); endmodule\n"
+                          "module top (input a, b, output x, y);\n"
+                          "  wire [3:0] m;\n"
+                          "  joined u (.Q({x, y}), .A(a), .S({a, b}));\n"
+                          "  joined p (m[1:0], b, m[3:2]);\n"
+                          "  joined e (.A(a));\n"
+                          "  joined n (.Q({m[2:1]}), .A(a), .S({a, m[3]}));\n"
+                          "  matrix k (.M(m));\n"
+                          "endmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.ports("joined"), "Q[1]=q1 Q[0]=q0 A=A S[2]=v[2] S[1]=v[1]");
+    EXPECT_EQ(read.pins("u"), "Q[0]=y Q[1]=x A=a S[2]=a S[1]=b");
+    EXPECT_EQ(read.pins("p"), "Q[0]=m[0] Q[1]=m[1] A=b S[2]=m[3] S[1]=m[2]");
+    EXPECT_EQ(read.pins("n"), "Q[0]=m[1] Q[1]=m[2] A=a S[2]=a S[1]=m[3]");
+    EXPECT_EQ(read.pins("e"), "Q[1]=- Q[0]=- A=a S[2]=- S[1]=-");
+    EXPECT_EQ(read.ports("ansi"), "X[1]=p X[0]=n Z=z[1]");
+    EXPECT_EQ(read.ports("matrix"), "M[1][0]=M[1][0] M[1][1]=M[1][1] M[0][0]=M[0][0] M[0][1]=M[0][1]");
+    EXPECT_EQ(read.pins("k"), "M[1][0]=m[3] M[1][1]=m[2] M[0][0]=m[1] M[0][1]=m[0]");
+
+    const PortBusId bus = read.root.get_port_bus_by_name(read.schematic("joined"), "Q");
+    ASSERT_TRUE(bus.valid());
+    EXPECT_EQ(read.root.get_port_bus(bus)->msb, 1);
+    const PortId q1 = read.root.get_port_by_name(read.schematic("joined"), "Q[1]");
+    EXPECT_EQ(read.root.get_port(q1)->bus, bus);
+    EXPECT_EQ(read.root.get_port(q1)->direction, SignalDirection::OUTPUT);
+}
+
+// Nets join through the hierarchy at pins and ports of one name, so a
+// concatenation carries each net to its bit inside.
+TEST(SVReaderConnections, AConcatenationJoinsNetsAcrossTheHierarchy)
+{
+    const SourceRead read("module leaf (input A); endmodule\n"
+                          "module sub (input [1:0] A, input [0:0] B); leaf l1 (.A(A[1])); leaf l0 (.A(A[0])); leaf lb (.A(B)); endmodule\n"
+                          "module top (input a, b, c); sub u (.A({a, b}), .B(c)); endmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    const auto connectivity = FlatConnectivity::build(read.root, find_design_by_name(read.root, "top"));
+    ASSERT_TRUE(connectivity.has_value());
+    const FlatConnectivity &flat = **connectivity;
+    std::map<std::string, std::string> net_of_leaf;
+    for (const FlatConnectivity::Pin &pin : flat.pins())
+        net_of_leaf[read.root.get_instance(flat.leaves()[pin.leaf].instance)->name] =
+            pin.net == FlatConnectivity::none ? "-" : read.net_name(flat.nets()[pin.net].canonical.net);
+    EXPECT_EQ(net_of_leaf, (std::map<std::string, std::string>{{"l1", "a"}, {"l0", "b"}, {"lb", "c"}}));
+}
+
+// A net may be connected above its declaration, whatever its width.
+TEST(SVReaderConnections, ANetDeclaredAfterItsUseIsConnected)
+{
+    const SourceRead read(connection_source("one u (.A(late), .Y(x)); sub v (.A(late_bus), .Y({late, y})); one k (.A(a), .Y); wire late, Y; wire [1:0] late_bus;"));
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.pins("u"), "A=late Y=x");
+    EXPECT_EQ(read.pins("v"), "A[1]=late_bus[1] A[0]=late_bus[0] Y[1]=late Y[0]=y");
+    EXPECT_EQ(read.pins("k"), "A=a Y=Y");
+    EXPECT_EQ(read.messages().find("used before"), std::string::npos) << read.messages();
+}
+
+TEST(SVReaderConnections, AnUndeclaredNameIsAnError)
+{
+    const SourceRead read("`default_nettype none\nmodule one (input wire A); endmodule\nmodule top (input wire a); one u (.A(nope)); endmodule\n");
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("instance u: port A can't be connected: its expression has the error reported above"), std::string::npos) << read.messages();
+}
+
+TEST(SVReaderConnections, AnUnreadableConnectionToAJoinedPortNamesThePort)
+{
+    const SourceRead read("module joined (.Q({q1, q0})); input q1, q0; endmodule\n"
+                          "module top (input [1:0] d); joined u (.Q(d & 2'b01)); endmodule\n");
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("instance u: port Q can't be connected"), std::string::npos) << read.messages();
+}
+
+TEST(SVReaderConnections, APortWithNoNameIsAnError)
+{
+    const SourceRead read("module unnamed ({a, b}); input a, b; endmodule\nmodule top (input [1:0] d); unnamed u (d); endmodule\n");
+    EXPECT_NE(read.result, 0);
+    EXPECT_NE(read.messages().find("module unnamed: port with no name"), std::string::npos) << read.messages();
+}
+
+// -rtl knows no widths, so it can't split a connection, and says so.
+TEST(SVReaderConnections, RtlWarnsOfTheConnectionsItLeavesAsText)
+{
+    const SourceRead read(connection_source("sub u (.A({a, b}), .Y(w)); one v (.A(1'b0), .Y(x)); one n (.a); one k (.*);"), false);
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(read.pins("u"), "A={a, b} Y=w");
+    EXPECT_EQ(read.pins("n"), "a=a");
+    EXPECT_NE(read.messages().find("WARNING: read_verilog: -rtl left 2 connection(s) without a net"), std::string::npos) << read.messages();
+    EXPECT_NE(read.messages().find("u.A({a, b}), k(.*)"), std::string::npos) << read.messages();
+
+    EXPECT_EQ(SourceRead(connection_source("one v (.A(1'b0), .Y(x));"), false).messages().find("WARNING"), std::string::npos);
 }

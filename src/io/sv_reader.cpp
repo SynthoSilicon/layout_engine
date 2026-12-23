@@ -4,6 +4,8 @@
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
 
+#include <fmt/ranges.h>
+
 #include <algorithm>
 #include <cctype>
 #include <functional>
@@ -14,8 +16,13 @@
 #include "slang/ast/Compilation.h"
 #include "slang/ast/Scope.h"
 #include "slang/ast/Symbol.h"
+#include "slang/ast/ASTContext.h"
+#include "slang/ast/EvalContext.h"
+#include "slang/ast/Lookup.h"
 #include "slang/ast/expressions/AssignmentExpressions.h"
+#include "slang/ast/expressions/ConversionExpression.h"
 #include "slang/ast/expressions/MiscExpressions.h"
+#include "slang/ast/expressions/OperatorExpressions.h"
 #include "slang/ast/expressions/SelectExpressions.h"
 #include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
@@ -23,6 +30,7 @@
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/PortSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
+#include "slang/ast/types/AllTypes.h"
 #include "slang/ast/types/NetType.h"
 #include "slang/ast/types/Type.h"
 #include "slang/diagnostics/DiagnosticEngine.h"
@@ -332,6 +340,47 @@ namespace le
             lsb = range.right;
         }
 
+        // Appends the name of every bit of a signal `name` of type `type`,
+        // leftmost (most significant) first: "a" for a scalar, "a[3]" for a
+        // vector's bit, "a[0][3]" for an array of vectors. A packed struct,
+        // enum or integer is numbered from its width down to 0. False for a
+        // type that isn't made of bits.
+        bool append_bit_names(const std::string &name, const slang::ast::Type &type, std::vector<std::string> &out)
+        {
+            const slang::ast::Type &canonical = type.getCanonicalType();
+            const auto append_elements = [&](slang::ConstantRange range, const slang::ast::Type &element)
+            {
+                const int step = range.left >= range.right ? -1 : 1;
+                for (int index = range.left;; index += step)
+                {
+                    if (!append_bit_names(fmt::format("{}[{}]", name, index), element, out))
+                        return false;
+                    if (index == range.right)
+                        return true;
+                }
+            };
+            if (canonical.kind == slang::ast::SymbolKind::PackedArrayType)
+            {
+                const auto &array = canonical.as<slang::ast::PackedArrayType>();
+                return append_elements(array.range, array.elementType);
+            }
+            if (canonical.kind == slang::ast::SymbolKind::FixedSizeUnpackedArrayType)
+            {
+                const auto &array = canonical.as<slang::ast::FixedSizeUnpackedArrayType>();
+                return append_elements(array.range, array.elementType);
+            }
+            if (canonical.isIntegral() && canonical.getBitWidth() > 1)
+            {
+                for (int bit = int(canonical.getBitWidth()) - 1; bit >= 0; --bit)
+                    out.push_back(fmt::format("{}[{}]", name, bit));
+                return true;
+            }
+            if (!canonical.isIntegral() && !canonical.isFloating())
+                return false;
+            out.push_back(name);
+            return true;
+        }
+
         // Gives the Net named `name` in `schematic_id` the use `use`
         // unless it already has one, creating it if needed.
         void set_net_use(Root &root, SchematicId schematic_id, const std::string &name, SignalUse use)
@@ -381,16 +430,10 @@ namespace le
                 const std::optional<SignalUse> use = supply_net_use(net.netType.netKind);
                 if (!use)
                     continue;
-                const std::string name(net.name);
-                std::optional<int> msb, lsb;
-                bit_range_from_type(net.getType(), msb, lsb);
-                if (!msb || !lsb)
-                {
+                std::vector<std::string> names;
+                append_bit_names(std::string(net.name), net.getType(), names);
+                for (const std::string &name : names)
                     set_net_use(root, schematic_id, name, *use);
-                    continue;
-                }
-                for (int bit = std::min(*msb, *lsb); bit <= std::max(*msb, *lsb); ++bit)
-                    set_net_use(root, schematic_id, fmt::format("{}[{}]", name, bit), *use);
             }
             ports_take_net_use(root, schematic_id);
         }
@@ -488,17 +531,439 @@ namespace le
             return SignalDirection::INOUT;
         }
 
-        void populate_ports(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body)
+        // Connections a netlist read can't represent. Any of them fails the
+        // read: keeping the rest would leave nets silently cut.
+        class ConnectionErrors
+        {
+        public:
+            explicit ConnectionErrors(const slang::SourceManager &source_manager) : source_manager_(source_manager) {}
+
+            void add(slang::SourceLocation location, const std::string &text)
+            {
+                if (++count_ <= kDiagnosticsPerKind)
+                    shown_.push_back(fmt::format("{}:{}: {}", source_manager_.getFileName(location), source_manager_.getLineNumber(location), text));
+            }
+
+            // Logs them and adds them to `messages`. False if there were none.
+            bool report(std::vector<std::string> &messages) const
+            {
+                const auto log = [&](const std::string &line)
+                {
+                    spdlog::error("{}", line);
+                    messages.push_back("ERROR: " + line);
+                };
+                for (const std::string &line : shown_)
+                    log(line);
+                if (count_ > shown_.size())
+                    log(fmt::format("read_verilog: {} more connections that can't be read not shown", count_ - shown_.size()));
+                return count_ > 0;
+            }
+
+            const slang::SourceManager &source_manager() const { return source_manager_; }
+
+        private:
+            const slang::SourceManager &source_manager_;
+            std::vector<std::string> shown_;
+            size_t count_ = 0;
+        };
+
+        // One bit of a connection: a net, a constant ('0', '1', 'x' or 'z'),
+        // or neither when unconnected.
+        struct ConnectedBit
+        {
+            std::string net;
+            char constant = 0;
+        };
+
+        // Fits `bits` to `width` as Verilog does, aligned at the least
+        // significant (last) bit. Bits added on the left are unconnected.
+        void fit_width(std::vector<ConnectedBit> &bits, size_t width)
+        {
+            if (bits.size() > width)
+                bits.erase(bits.begin(), bits.end() - std::ptrdiff_t(width));
+            else
+                bits.insert(bits.begin(), width - bits.size(), ConnectedBit{});
+        }
+
+        // Splits a connection's elaborated expression into bits.
+        class ConnectionBits
+        {
+        public:
+            ConnectionBits(const slang::ast::Scope &scope, const slang::SourceManager &source_manager)
+                : scope_(scope), source_manager_(source_manager) {}
+
+            // Appends the bits of `expression`, leftmost first. False with
+            // error() set if any of it can't be represented.
+            bool append(const slang::ast::Expression &expression, std::vector<ConnectedBit> &out)
+            {
+                using slang::ast::ExpressionKind;
+                switch (expression.kind)
+                {
+                // An output or inout port's connection is an assignment to
+                // the connected signal, its left-hand side.
+                case ExpressionKind::Assignment:
+                    return append(expression.as<slang::ast::AssignmentExpression>().left(), out);
+                case ExpressionKind::NamedValue:
+                case ExpressionKind::ElementSelect:
+                {
+                    const std::optional<Reference> reference = resolve(expression);
+                    if (!reference)
+                        return append_unnamed_select(expression, out);
+                    return append_reference(expression, *reference, out);
+                }
+                case ExpressionKind::RangeSelect:
+                    return append_range(expression.as<slang::ast::RangeSelectExpression>(), out);
+                case ExpressionKind::Concatenation:
+                    for (const auto *operand : expression.as<slang::ast::ConcatenationExpression>().operands())
+                        if (!operand->type->isVoid() && !append(*operand, out)) // void: a replication of zero
+                            return false;
+                    return true;
+                case ExpressionKind::Replication:
+                {
+                    const auto &replication = expression.as<slang::ast::ReplicationExpression>();
+                    const std::optional<int> count = evaluate_index(replication.count());
+                    std::vector<ConnectedBit> bits;
+                    if (!count)
+                        return fail(expression);
+                    if (!append(replication.concat(), bits))
+                        return false;
+                    for (int i = 0; i < *count; ++i)
+                        out.insert(out.end(), bits.begin(), bits.end());
+                    return true;
+                }
+                case ExpressionKind::Conversion:
+                    return append_conversion(expression.as<slang::ast::ConversionExpression>(), out);
+                case ExpressionKind::Invalid:
+                {
+                    // slang has reported why. What it names is still
+                    // connected: an inout port on a variable, say, or tied
+                    // to a constant.
+                    const auto *child = expression.as<slang::ast::InvalidExpression>().child;
+                    if (child)
+                        return append(*child, out);
+                    if (error_.empty())
+                        error_ = "its expression has the error reported above";
+                    return false;
+                }
+                default:
+                    return append_constant(expression, out);
+                }
+            }
+
+            const std::string &error() const { return error_; }
+
+        private:
+            // A net or variable, or an element of one: the start of its
+            // bits' names, and its type.
+            struct Reference
+            {
+                std::string name;
+                const slang::ast::Type *type;
+            };
+
+            bool fail(const slang::ast::Expression &expression)
+            {
+                if (error_.empty())
+                    error_ = fmt::format("'{}' is not a net, a constant, or a constant select or concatenation of them",
+                                         source_text(source_manager_, expression.sourceRange));
+                return false;
+            }
+
+            slang::ConstantValue evaluate(const slang::ast::Expression &expression) const
+            {
+                if (const auto *constant = expression.getConstant())
+                    return *constant;
+                slang::ast::EvalContext context(slang::ast::ASTContext(scope_, slang::ast::LookupLocation::max));
+                return expression.eval(context);
+            }
+
+            std::optional<int> evaluate_index(const slang::ast::Expression &expression) const
+            {
+                const slang::ConstantValue value = evaluate(expression);
+                return value.isInteger() ? value.integer().as<int>() : std::nullopt;
+            }
+
+            // Unset for anything else, with error_ set if it's a select
+            // outside its signal's range.
+            std::optional<Reference> resolve(const slang::ast::Expression &expression)
+            {
+                if (expression.kind == slang::ast::ExpressionKind::NamedValue)
+                {
+                    const slang::ast::ValueSymbol &symbol = expression.as<slang::ast::NamedValueExpression>().symbol;
+                    if (symbol.kind != slang::ast::SymbolKind::Net && symbol.kind != slang::ast::SymbolKind::Variable)
+                        return std::nullopt;
+                    return Reference{std::string(symbol.name), &symbol.getType()};
+                }
+                if (expression.kind != slang::ast::ExpressionKind::ElementSelect)
+                    return std::nullopt;
+                const auto &select = expression.as<slang::ast::ElementSelectExpression>();
+                std::optional<Reference> base = resolve(select.value());
+                const std::optional<int> index = base ? evaluate_index(select.selector()) : std::nullopt;
+                if (!index || !in_range(expression, *base->type, *index))
+                    return std::nullopt;
+                return Reference{fmt::format("{}[{}]", base->name, *index), expression.type};
+            }
+
+            bool in_range(const slang::ast::Expression &select, const slang::ast::Type &type, int index)
+            {
+                if (type.hasFixedRange() && type.getFixedRange().containsPoint(index))
+                    return true;
+                if (error_.empty())
+                    error_ = fmt::format("'{}' selects a bit that doesn't exist", source_text(source_manager_, select.sourceRange));
+                return false;
+            }
+
+            bool append_names(const slang::ast::Expression &expression, const std::string &name, const slang::ast::Type &type,
+                              std::vector<ConnectedBit> &out)
+            {
+                std::vector<std::string> names;
+                if (!append_bit_names(name, type, names))
+                    return fail(expression);
+                for (std::string &bit : names)
+                    out.push_back({.net = std::move(bit)});
+                return true;
+            }
+
+            bool append_reference(const slang::ast::Expression &expression, const Reference &reference, std::vector<ConnectedBit> &out)
+            {
+                if (reference.type->isScalar())
+                {
+                    out.push_back({.net = reference.name});
+                    return true;
+                }
+                return append_names(expression, reference.name, *reference.type, out);
+            }
+
+            // The elements `select`, an element or range select, picks from
+            // its value. Unset if they aren't constant or don't exist.
+            std::optional<slang::ConstantRange> selected_range(const slang::ast::Expression &select)
+            {
+                std::optional<slang::ConstantRange> range;
+                const slang::ast::Type *type = nullptr;
+                if (const auto *element = select.as_if<slang::ast::ElementSelectExpression>())
+                {
+                    type = element->value().type;
+                    if (const std::optional<int> index = evaluate_index(element->selector()))
+                        range = slang::ConstantRange{*index, *index};
+                }
+                else
+                {
+                    const auto &ranged = select.as<slang::ast::RangeSelectExpression>();
+                    type = ranged.value().type;
+                    const std::optional<int> left = evaluate_index(ranged.left()), right = evaluate_index(ranged.right());
+                    if (!left || !right || !type->hasFixedRange())
+                        return std::nullopt;
+                    if (ranged.getSelectionKind() == slang::ast::RangeSelectionKind::Simple)
+                        range = slang::ConstantRange{*left, *right};
+                    else
+                        range = slang::ConstantRange::getIndexedRange(*left, *right, type->getFixedRange().isDescending(),
+                                                                      ranged.getSelectionKind() == slang::ast::RangeSelectionKind::IndexedUp);
+                }
+                if (!range || !in_range(select, *type, range->left) || !in_range(select, *type, range->right))
+                    return std::nullopt;
+                return range;
+            }
+
+            // A constant, or a select from something that isn't itself a net
+            // or an element of one, such as a part-select or a concatenation:
+            // slang builds these for the nets of a `.name({a, b})` port.
+            bool append_unnamed_select(const slang::ast::Expression &expression, std::vector<ConnectedBit> &out)
+            {
+                if (error_.empty() && append_value(evaluate(expression), out))
+                    return true;
+                const slang::ast::Expression *value = nullptr;
+                if (const auto *element = expression.as_if<slang::ast::ElementSelectExpression>())
+                    value = &element->value();
+                else if (const auto *ranged = expression.as_if<slang::ast::RangeSelectExpression>())
+                    value = &ranged->value();
+                if (!error_.empty() || !value || value->kind == slang::ast::ExpressionKind::NamedValue)
+                    return fail(expression);
+                const std::optional<slang::ConstantRange> range = selected_range(expression);
+                std::vector<ConnectedBit> bits;
+                if (!range || !append(*value, bits))
+                    return fail(expression);
+                const slang::ConstantRange whole = value->type->getFixedRange();
+                const size_t element_width = bits.size() / whole.width();
+                const size_t first = size_t(std::abs(range->left - whole.left)) * element_width;
+                const size_t last = (size_t(std::abs(range->right - whole.left)) + 1) * element_width;
+                if (first >= last || last > bits.size())
+                    return fail(expression);
+                out.insert(out.end(), bits.begin() + std::ptrdiff_t(first), bits.begin() + std::ptrdiff_t(last));
+                return true;
+            }
+
+            bool append_range(const slang::ast::RangeSelectExpression &select, std::vector<ConnectedBit> &out)
+            {
+                const std::optional<Reference> base = resolve(select.value());
+                if (!base)
+                    return append_unnamed_select(select, out);
+                const std::optional<slang::ConstantRange> range = selected_range(select);
+                if (!range)
+                    return fail(select);
+                const slang::ast::Type *element = base->type->getArrayElementType(); // null for a struct or integer
+                const int step = range->left >= range->right ? -1 : 1;
+                for (int index = range->left;; index += step)
+                {
+                    const std::string name = fmt::format("{}[{}]", base->name, index);
+                    if (!element)
+                        out.push_back({.net = name});
+                    else if (!append_names(select, name, *element, out))
+                        return false;
+                    if (index == range->right)
+                        return true;
+                }
+            }
+
+            // A change of width: truncated on the left, or extended with the
+            // sign bit or 0.
+            bool append_conversion(const slang::ast::ConversionExpression &conversion, std::vector<ConnectedBit> &out)
+            {
+                if (append_value(evaluate(conversion), out))
+                    return true;
+                const slang::ast::Expression &operand = conversion.operand();
+                std::vector<ConnectedBit> bits;
+                if (!append(operand, bits))
+                    return false;
+                if (conversion.type->isIntegral() && operand.type->isIntegral())
+                {
+                    const size_t width = conversion.type->getBitWidth();
+                    const ConnectedBit extension = operand.type->isSigned() && !bits.empty() ? bits.front() : ConnectedBit{.constant = '0'};
+                    if (bits.size() < width)
+                        bits.insert(bits.begin(), width - bits.size(), extension);
+                    fit_width(bits, width);
+                }
+                else if (!conversion.type->isEquivalent(*operand.type))
+                {
+                    return fail(conversion);
+                }
+                out.insert(out.end(), bits.begin(), bits.end());
+                return true;
+            }
+
+            static bool append_value(const slang::ConstantValue &value, std::vector<ConnectedBit> &out)
+            {
+                if (!value.isInteger())
+                    return false;
+                const slang::SVInt &integer = value.integer();
+                for (int bit = int(integer.getBitWidth()) - 1; bit >= 0; --bit)
+                    out.push_back({.constant = integer[bit].toChar()});
+                return true;
+            }
+
+            bool append_constant(const slang::ast::Expression &expression, std::vector<ConnectedBit> &out)
+            {
+                return (error_.empty() && append_value(evaluate(expression), out)) || fail(expression);
+            }
+
+            const slang::ast::Scope &scope_;
+            const slang::SourceManager &source_manager_;
+            std::string error_;
+        };
+
+        // The names of `port`'s bits, leftmost first, each with its
+        // direction. False for a port with no name or no bits: a null port,
+        // an interface, or `module m({a, b})`.
+        bool port_bits(const slang::ast::Symbol &port, std::vector<std::string> &names, std::vector<SignalDirection> &directions)
+        {
+            const std::string name(port.name);
+            if (name.empty())
+                return false;
+            if (const auto *single = port.as_if<slang::ast::PortSymbol>())
+            {
+                if (!append_bit_names(name, single->getType(), names))
+                    return false;
+                directions.assign(names.size(), signal_direction_from_parser(single->direction));
+                return true;
+            }
+            // `.name({a, b})`: a vector numbered down to 0.
+            const auto *multi = port.as_if<slang::ast::MultiPortSymbol>();
+            if (!multi || !multi->getType().isIntegral())
+                return false;
+            for (const slang::ast::PortSymbol *part : multi->ports)
+                directions.insert(directions.end(), part->getType().getBitWidth(), signal_direction_from_parser(part->direction));
+            for (size_t bit = directions.size(); bit-- > 0;)
+                names.push_back(fmt::format("{}[{}]", name, bit));
+            return true;
+        }
+
+        // Appends the nets inside the module that `port`'s bits are.
+        bool append_internal_nets(const slang::ast::PortSymbol &port, ConnectionBits &reader, std::vector<ConnectedBit> &out)
+        {
+            if (const slang::ast::Expression *expression = port.getInternalExpr())
+                return reader.append(*expression, out);
+            std::vector<std::string> names;
+            if (!port.internalSymbol || !append_bit_names(std::string(port.internalSymbol->name), port.getType(), names))
+                return false;
+            for (std::string &name : names)
+                out.push_back({.net = std::move(name)});
+            return true;
+        }
+
+        // A port that isn't one scalar or vector of its own name: it renames,
+        // selects from or joins nets inside the module, or is an array.
+        void populate_mapped_port(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body,
+                                  const slang::ast::Symbol &port, ConnectionErrors &errors)
+        {
+            const std::string name(port.name);
+            ConnectionBits reader(body, errors.source_manager());
+            std::vector<std::string> names;
+            std::vector<SignalDirection> directions;
+            std::vector<ConnectedBit> nets;
+            bool ok = port_bits(port, names, directions);
+            if (const auto *multi = port.as_if<slang::ast::MultiPortSymbol>(); ok && multi)
+                ok = std::ranges::all_of(multi->ports, [&](const slang::ast::PortSymbol *part) { return append_internal_nets(*part, reader, nets); });
+            else if (ok)
+                ok = append_internal_nets(port.as<slang::ast::PortSymbol>(), reader, nets);
+            if (!ok || nets.size() != names.size())
+            {
+                errors.add(port.location, fmt::format("module {}: port {} can't be read{}{}", body.name, name.empty() ? "with no name" : name,
+                                                      reader.error().empty() ? "" : ": ", reader.error()));
+                return;
+            }
+
+            std::optional<int> msb, lsb;
+            if (const auto *single = port.as_if<slang::ast::PortSymbol>())
+                bit_range_from_type(single->getType(), msb, lsb);
+            else
+                msb = int(names.size()) - 1, lsb = 0;
+            const bool vector = msb && lsb && size_t(std::abs(*msb - *lsb)) + 1 == names.size();
+            const PortBusId bus_id = vector ? get_or_create_port_bus(root, schematic_id, name, *msb, *lsb) : PortBusId{};
+            for (size_t i = 0; i < names.size(); ++i)
+            {
+                const NetId net_id = nets[i].net.empty() ? NetId{} : get_or_create_net(root, schematic_id, nets[i].net);
+                if (vector)
+                    get_or_create_bus_bit_port(root, schematic_id, name, *msb >= *lsb ? *msb - int(i) : *msb + int(i), bus_id, directions[i], net_id);
+                else
+                    get_or_create_port(root, schematic_id, names[i], directions[i], net_id);
+            }
+        }
+
+        // Whether a port is a scalar or one-dimensional vector on the net of
+        // its own name.
+        bool is_plain_port(const slang::ast::PortSymbol &port)
+        {
+            if (port.getInternalExpr() || !port.internalSymbol || port.internalSymbol->name != port.name)
+                return false;
+            const slang::ast::Type &type = port.getType();
+            if (type.isFloating())
+                return true;
+            return type.isIntegral() && (type.isScalar() || type.getFixedRange().width() == type.getBitWidth());
+        }
+
+        void populate_ports(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body, ConnectionErrors &errors)
         {
             for (const auto *port_symbol : body.getPortList())
             {
-                // MultiPortSymbol/InterfacePortSymbol (concatenated ports,
-                // interface ports) are out of scope for this pass - a real,
-                // deliberate v1 limit, not an oversight.
-                if (port_symbol->kind != slang::ast::SymbolKind::Port)
+                const auto *single = port_symbol->as_if<slang::ast::PortSymbol>();
+                if (single && single->isNullPort)
+                    continue; // connects to nothing inside the module
+                if (!single || !is_plain_port(*single))
+                {
+                    populate_mapped_port(root, schematic_id, body, *port_symbol, errors);
                     continue;
+                }
 
-                const auto &port = port_symbol->as<slang::ast::PortSymbol>();
+                const auto &port = *single;
                 std::optional<int> msb, lsb;
                 bit_range_from_type(port.getType(), msb, lsb);
 
@@ -541,174 +1006,82 @@ namespace le
             }
         }
 
-        // Recursively unwraps a chain of ElementSelect expressions down to
-        // a base NamedValue, returning the bracketed net name (e.g.
-        // "block_reg[0][31]" for a real gate-level netlist's own
-        // unpacked-array-element-then-bit-select reference, confirmed
-        // against real synthesized DEF/Verilog data - not hypothetical; a
-        // plain single-index bit-select like "in[0]" is just the one-
-        // level case of the same recursion). Returns nullopt if the chain
-        // doesn't bottom out in a plain NamedValue with every selector a
-        // compile-time constant, mirroring classify_simple_connection_text's
-        // own fallback discipline for the syntax-text equivalent of this.
-        std::optional<std::string> bracketed_name_from_nested_element_select(const slang::ast::Expression &expression)
+        void set_pin_connection(Root &root, SchematicId schematic_id, PinData &pin_data, const ConnectedBit &bit)
         {
-            if (expression.kind == slang::ast::ExpressionKind::NamedValue)
-                return std::string(expression.as<slang::ast::NamedValueExpression>().symbol.name);
-
-            if (expression.kind == slang::ast::ExpressionKind::ElementSelect)
-            {
-                const auto &select = expression.as<slang::ast::ElementSelectExpression>();
-                const auto base = bracketed_name_from_nested_element_select(select.value());
-                if (!base)
-                    return std::nullopt;
-                const auto *constant = select.selector().getConstant();
-                if (!constant)
-                    return std::nullopt;
-                const auto index = constant->integer().as<int32_t>();
-                if (!index)
-                    return std::nullopt;
-                return fmt::format("{}[{}]", *base, *index);
-            }
-
-            return std::nullopt;
+            if (!bit.net.empty())
+                pin_data.net = get_or_create_net(root, schematic_id, bit.net);
+            else if (bit.constant)
+                pin_data.raw_expression = fmt::format("1'b{}", bit.constant);
         }
 
-        // Extracts a Pin's net/raw_expression from one connection's
-        // expression, for a connection already known to be single-bit
-        // (see sv_reader.hpp's own read_netlist comment for the exact
-        // classification rules) - populate_pins below is responsible for
-        // recognizing and decomposing a *whole-bus* connection before
-        // ever reaching here, since that produces multiple Pins, not one.
-        void populate_pin_from_expression(Root &root, SchematicId parent_schematic_id, PinData &pin_data,
-                                           const slang::ast::Expression *expression,
-                                           const slang::SourceManager &source_manager)
+        // One Pin per bit of each port, named as the port's own bits are
+        // (populate_ports), so the two match by name across the hierarchy.
+        void populate_pins(Root &root, InstanceId instance_id, SchematicId parent_schematic_id,
+                            const slang::ast::InstanceSymbol &instance, ConnectionErrors &errors)
         {
-            if (!expression)
-                return;
-
-            // An Out/InOut-direction port's own connection expression is
-            // never the bare connected signal directly -
-            // PortConnection::getExpression() (PortSymbols.cpp) always
-            // binds it through bindExplicitConnection with ASTFlags::
-            // LValue set for that direction, which wraps it in a real
-            // AssignmentExpression (external_signal = internal_port_value
-            // - see AssignmentExpression::isLValueArg()'s own doc
-            // comment: "implied by the lhs being the target of an lvalue
-            // argument or port connection"). The connected signal itself
-            // is always the left-hand side, regardless of direction -
-            // unwrap to it before classifying, the same way an In-
-            // direction port's own bare NamedValue/ElementSelect
-            // connection already is. Not an edge case: every Out/InOut
-            // connection is wrapped this way, so without this unwrap
-            // every single-bit output-only net (never otherwise
-            // referenced as an input anywhere, so no *other* connection
-            // ever creates it) would silently fall through to
-            // raw_expression below and never get a real Net at all - a
-            // real gap this reader never exercised before a real gate-
-            // level netlist's own leaf-cell instantiations (BUF_X1,
-            // DFFR_X1, ...) resolved against a real module definition
-            // (verilog_stub_writer.hpp) instead of the uninstantiated/
-            // raw-syntax fallback path, which parses connections as
-            // plain text and never hit this real-elaboration-only
-            // wrapping at all.
-            if (expression->kind == slang::ast::ExpressionKind::Assignment)
+            // slang connects each net of a `.name({a, b})` port separately:
+            // the bits of `name` each one is.
+            struct Part
             {
-                populate_pin_from_expression(root, parent_schematic_id, pin_data,
-                                              &expression->as<slang::ast::AssignmentExpression>().left(),
-                                              source_manager);
-                return;
-            }
-
-            if (expression->kind == slang::ast::ExpressionKind::NamedValue)
+                std::string_view port;
+                std::vector<std::string> names;
+                std::vector<SignalDirection> directions;
+            };
+            std::unordered_map<const slang::ast::Symbol *, Part> parts;
+            for (const slang::ast::Symbol *port : instance.body.getPortList())
             {
-                const auto &named = expression->as<slang::ast::NamedValueExpression>();
-                pin_data.net = get_or_create_net(root, parent_schematic_id, std::string(named.symbol.name));
-                return;
-            }
-
-            if (expression->kind == slang::ast::ExpressionKind::ElementSelect)
-            {
-                // Resolves directly to that bit's own per-bit Net (e.g.
-                // "address[3]") - the specific bit is encoded in which Net
-                // this points at, not a separate bit-index field on Pin.
-                if (const auto name = bracketed_name_from_nested_element_select(*expression))
+                const auto *multi = port->as_if<slang::ast::MultiPortSymbol>();
+                std::vector<std::string> names;
+                std::vector<SignalDirection> directions;
+                if (!multi || !port_bits(*multi, names, directions))
+                    continue;
+                size_t first = 0;
+                for (const slang::ast::PortSymbol *part : multi->ports)
                 {
-                    pin_data.net = get_or_create_net(root, parent_schematic_id, *name);
-                    return;
+                    const size_t end = first + part->getType().getBitWidth();
+                    parts[part] = {multi->name,
+                                   {names.begin() + std::ptrdiff_t(first), names.begin() + std::ptrdiff_t(end)},
+                                   {directions.begin() + std::ptrdiff_t(first), directions.begin() + std::ptrdiff_t(end)}};
+                    first = end;
                 }
             }
 
-            // Anything else (concatenation, part-select, constant tie, a
-            // non-constant bit-select index) - a deliberate v1 scope
-            // limit, not a bug: raw_expression is always captured
-            // regardless, so no connectivity information is lost, just
-            // left unstructured.
-            pin_data.raw_expression = source_text(source_manager, expression->sourceRange);
-        }
-
-        void populate_pins(Root &root, InstanceId instance_id, SchematicId parent_schematic_id,
-                            const slang::ast::InstanceSymbol &instance, const slang::SourceManager &source_manager)
-        {
             for (const auto *connection : instance.getPortConnections())
             {
-                const std::string port_name(connection->port.name);
-                const auto *port_symbol = connection->port.as_if<slang::ast::PortSymbol>();
-                const std::optional<SignalDirection> direction =
-                    port_symbol ? std::optional<SignalDirection>(signal_direction_from_parser(port_symbol->direction))
-                                : std::nullopt;
-                std::optional<int> port_msb, port_lsb;
-                if (port_symbol)
-                    bit_range_from_type(port_symbol->getType(), port_msb, port_lsb);
-
-                const slang::ast::Expression *expr = connection->getExpression();
-                // Same Out/InOut Assignment-wrapping populate_pin_from_expression's
-                // own comment explains - unwrapped here too so the
-                // whole-bus decomposition check below (which needs the
-                // real connected signal's own NamedValue/type, not the
-                // wrapper) still recognizes a wide output/inout bus
-                // connection, e.g. an SRAM macro's own wide data-out
-                // port connected to a whole bus net.
-                if (expr && expr->kind == slang::ast::ExpressionKind::Assignment)
-                    expr = &expr->as<slang::ast::AssignmentExpression>().left();
-
-                // A whole-bus connection (e.g. a module-to-module bus
-                // hookup, `.data(some_wide_wire)` with no bit-select at
-                // all) - both the port and the connected signal are real
-                // multi-bit vectors of matching width. Neither side has a
-                // single Net/Port object anymore (see populate_ports'
-                // own comment), so this decomposes into one Pin per bit,
-                // mapped positionally MSB-to-MSB (Verilog allows the two
-                // sides to use different bit-numbering conventions, e.g.
-                // [7:0] connected to [15:8], as long as widths match).
-                if (expr && port_msb && port_lsb && expr->kind == slang::ast::ExpressionKind::NamedValue)
+                std::vector<std::string> names;
+                std::vector<SignalDirection> directions;
+                std::string_view port_name = connection->port.name;
+                if (const auto part = parts.find(&connection->port); part != parts.end())
                 {
-                    std::optional<int> sig_msb, sig_lsb;
-                    bit_range_from_type(*expr->type, sig_msb, sig_lsb);
-                    const int port_width = std::abs(*port_msb - *port_lsb) + 1;
-                    if (sig_msb && sig_lsb && std::abs(*sig_msb - *sig_lsb) + 1 == port_width && port_width > 1)
+                    port_name = part->second.port;
+                    names = part->second.names;
+                    directions = part->second.directions;
+                }
+                else if (!port_bits(connection->port, names, directions))
+                    continue; // null, or populate_ports reports it
+                const slang::ast::Expression *expression = connection->getExpression();
+                std::vector<ConnectedBit> bits;
+                if (expression)
+                {
+                    ConnectionBits reader(*instance.getParentScope(), errors.source_manager());
+                    if (!reader.append(*expression, bits))
                     {
-                        const auto &named = expr->as<slang::ast::NamedValueExpression>();
-                        const bool port_desc = *port_msb >= *port_lsb;
-                        const bool sig_desc = *sig_msb >= *sig_lsb;
-                        for (int i = 0; i < port_width; ++i)
-                        {
-                            const int port_bit = port_desc ? (*port_msb - i) : (*port_msb + i);
-                            const int sig_bit = sig_desc ? (*sig_msb - i) : (*sig_msb + i);
-                            PinData pin_data{.instance = instance_id,
-                                             .name = fmt::format("{}[{}]", port_name, port_bit),
-                                             .direction = direction};
-                            pin_data.net = get_or_create_net(root, parent_schematic_id,
-                                                             fmt::format("{}[{}]", named.symbol.name, sig_bit));
-                            create_pin_or_warn(root, pin_data);
-                        }
+                        errors.add(expression->sourceRange.start() ? expression->sourceRange.start() : instance.location,
+                                   fmt::format("instance {}: port {} can't be connected: {}", instance.name, port_name, reader.error()));
                         continue;
                     }
                 }
-
-                PinData pin_data{.instance = instance_id, .name = port_name, .direction = direction};
-                populate_pin_from_expression(root, parent_schematic_id, pin_data, expr, source_manager);
-                create_pin_or_warn(root, pin_data);
+                fit_width(bits, names.size());
+                for (size_t i = 0; i < names.size(); ++i)
+                {
+                    PinData pin_data{.instance = instance_id, .name = std::move(names[i]), .direction = directions[i]};
+                    set_pin_connection(root, parent_schematic_id, pin_data, bits[i]);
+                    // A tie of the port's own width is kept as written.
+                    if (names.size() == 1 && bits[i].constant && expression->kind != slang::ast::ExpressionKind::Conversion)
+                        if (std::string text = source_text(errors.source_manager(), expression->sourceRange); !text.empty())
+                            pin_data.raw_expression = std::move(text);
+                    create_pin_or_warn(root, pin_data);
+                }
             }
         }
 
@@ -728,21 +1101,11 @@ namespace le
             return true;
         }
 
-        // Classifies a connection's value from its own verbatim source
-        // text rather than an elaborated Expression: a bare identifier,
-        // or identifier[digits] (a literal bit-select - a parameter-
-        // driven index is deliberately not evaluated, see read_rtl's own
-        // comment). Anything else - concatenation, constant ties, a
-        // non-literal index - falls back to raw_expression. Shared by
-        // read_rtl (which never has an elaborated Expression to classify
-        // at all - syntax-only tree, no semantic analysis) and
-        // read_netlist's own populate_pins_for_uninstantiated below
-        // (which technically has an elaborated Expression for an
-        // undefined-module connection, but it's unconditionally a `bad()`
-        // placeholder with an empty source range - slang can't type-check
-        // a connection to an unknown module's port at all, so the real
-        // text is only recoverable from raw syntax, the same situation
-        // read_rtl is already in for a structurally different reason).
+        // Classifies a connection's value from its verbatim source text, as
+        // read_rtl has no elaborated Expression: a bare identifier, or
+        // identifier[digits] (a literal bit-select; a parameter-driven index
+        // is not evaluated). Anything else falls back to raw_expression.
+        //
         // Peels trailing "[digits]" groups one at a time off `text` (e.g.
         // "block_reg[0][31]" peels to base "block_reg" plus indices
         // ["0","31"], in original left-to-right order - a single-index
@@ -841,10 +1204,7 @@ namespace le
                 const auto indices = peel_trailing_bracket_indices(text, remainder);
                 if (!indices.empty() && is_identifier(remainder))
                 {
-                    // Resolves directly to that bit's own per-bit Net (e.g.
-                    // "address[3]") - same convention as every other bit-
-                    // select classification site (see
-                    // populate_pin_from_expression's own comment).
+                    // That bit's own Net (e.g. "address[3]").
                     std::string name = remainder;
                     for (const auto &index : indices)
                         name += "[" + index + "]";
@@ -853,57 +1213,54 @@ namespace le
                 }
             }
 
-            // Anything else (concatenation, a non-constant bit-select
-            // index, an escaped identifier with no terminating whitespace
-            // found, etc.) - a deliberate v1 scope limit, not a bug:
-            // raw_expression is always captured regardless, so no
-            // connectivity information is lost, just left unstructured.
+            // Not split into nets: without the ports' widths there's no
+            // telling which bit goes where. read_rtl warns about it.
             pin_data.raw_expression = text;
+        }
+
+        // The expression a connection to an undefined cell is, or null for
+        // a sequence or property.
+        const slang::syntax::ExpressionSyntax *connection_expression(const slang::syntax::PropertyExprSyntax &property)
+        {
+            if (property.kind != slang::syntax::SyntaxKind::SimplePropertyExpr)
+                return nullptr;
+            const auto &sequence = *property.as<slang::syntax::SimplePropertyExprSyntax>().expr;
+            if (sequence.kind != slang::syntax::SyntaxKind::SimpleSequenceExpr)
+                return nullptr;
+            const auto &simple = sequence.as<slang::syntax::SimpleSequenceExprSyntax>();
+            return simple.repetition ? nullptr : &*simple.expr;
         }
 
         // Pin population for an undefined leaf cell (a standard cell like
         // BUF_X1, never defined in the files given to read_netlist - only
-        // LEF defines it physically). A synthesized gate-level netlist is
-        // almost entirely undefined standard-cell instances, and every Net
-        // is discovered via Pin population, so without this such a netlist
-        // has no internal Nets for Schematic<->Layout Route/Net linking to
-        // resolve against.
-        //
-        // UninstantiatedDefSymbol::getPortConnections() is a dead end:
-        // every connection's own elaborated
-        // Expression comes back `bad()` with a zero-length source range
-        // (slang can't type-check a connection to an unknown module's
-        // port at all, so it doesn't bother retaining a usable
-        // expression), and AssertionExpr::syntax (the per-connection
-        // syntax annotation) is null too - there is no usable per-
-        // connection info anywhere on that path. Symbol::getSyntax()
-        // (inherited, not AssertionExpr's own unrelated `syntax` member)
-        // is the real way in: it returns this instance's own
-        // HierarchicalInstanceSyntax verbatim, letting this reuse
-        // classify_simple_connection_text - the exact same raw-syntax
-        // classification read_rtl's own process_instantiation already
-        // uses for a structurally different reason (it has no elaborated
-        // Expression at all, syntax-only tree).
+        // LEF defines it physically). A synthesized netlist can be almost
+        // entirely such instances. slang's own getPortConnections() gives
+        // no usable expression for them, so each one is bound here from its
+        // syntax. The cell's ports aren't known, so only one-bit connections
+        // can be: naming the bits of a wider one would be a guess.
         void populate_pins_for_uninstantiated(Root &root, InstanceId instance_id, SchematicId parent_schematic_id,
-                                               const slang::ast::UninstantiatedDefSymbol &instance,
-                                               const slang::SourceManager &source_manager)
+                                               const slang::ast::UninstantiatedDefSymbol &instance, ConnectionErrors &errors)
         {
             const auto *syn = instance.getSyntax();
             if (!syn || syn->kind != slang::syntax::SyntaxKind::HierarchicalInstance)
                 return; // no usable syntax to recover connections from - leave this instance pinless rather than guess
 
+            const slang::ast::Scope &scope = *instance.getParentScope();
             const auto &hierarchical_instance = syn->as<slang::syntax::HierarchicalInstanceSyntax>();
             size_t positional_index = 0;
             for (const auto *connection : hierarchical_instance.connections)
             {
                 PinData pin_data{.instance = instance_id};
                 const slang::syntax::PropertyExprSyntax *value_node = nullptr;
+                std::string_view identifier; // the connection, when it's only a name
 
                 if (connection->kind == slang::syntax::SyntaxKind::NamedPortConnection)
                 {
                     const auto &named = connection->as<slang::syntax::NamedPortConnectionSyntax>();
                     pin_data.name = std::string(named.name.valueText());
                     value_node = named.expr;
+                    if (!value_node && !named.openParen)
+                        identifier = named.name.valueText(); // `.A` means `.A(A)`
                 }
                 else if (connection->kind == slang::syntax::SyntaxKind::OrderedPortConnection)
                 {
@@ -911,22 +1268,75 @@ namespace le
                     // No real port list exists for an undefined module to
                     // resolve a position against (unlike read_rtl's own
                     // ports_by_module, built from real ANSI port headers) -
-                    // always the "$pos<N>" fallback here. In practice a
-                    // real synthesized netlist always uses named
-                    // connections for standard cells, so this branch is
-                    // rarely hit.
+                    // always the "$pos<N>" fallback here.
                     pin_data.name = fmt::format("$pos{}", positional_index);
                     value_node = ordered.expr;
                     ++positional_index;
                 }
+                else if (connection->kind == slang::syntax::SyntaxKind::WildcardPortConnection)
+                {
+                    errors.add(connection->sourceRange().start(),
+                               fmt::format("instance {}: .* can't be connected: cell {} has no module or LEF cell to say what its ports are",
+                                           instance.name, instance.definitionName));
+                    continue;
+                }
                 else
                 {
-                    continue; // Wildcard (.*) connection - out of scope for v1, same as read_rtl's own.
+                    continue; // an empty position
                 }
 
-                if (value_node)
-                    classify_simple_connection_text(root, parent_schematic_id, pin_data,
-                                                    source_text(source_manager, value_node->sourceRange()));
+                const auto fail = [&](const std::string &why)
+                {
+                    errors.add(connection->sourceRange().start(),
+                               fmt::format("instance {}: port {} can't be connected: {}", instance.name, pin_data.name, why));
+                };
+                const slang::syntax::ExpressionSyntax *syntax = value_node ? connection_expression(*value_node) : nullptr;
+                if (syntax && syntax->kind == slang::syntax::SyntaxKind::IdentifierName)
+                    identifier = syntax->as<slang::syntax::IdentifierNameSyntax>().identifier.valueText();
+
+                std::vector<ConnectedBit> bits;
+                ConnectionBits reader(scope, errors.source_manager());
+                bool ok = true;
+                if (!identifier.empty())
+                {
+                    const slang::ast::Symbol *symbol = slang::ast::Lookup::unqualified(scope, identifier);
+                    std::vector<std::string> names;
+                    if (symbol && (symbol->kind == slang::ast::SymbolKind::Net || symbol->kind == slang::ast::SymbolKind::Variable) &&
+                        append_bit_names(std::string(symbol->name), symbol->as<slang::ast::ValueSymbol>().getType(), names))
+                    {
+                        for (std::string &name : names)
+                            bits.push_back({.net = std::move(name)});
+                    }
+                    else if (!syntax)
+                    {
+                        fail(fmt::format("there is no net {}", identifier));
+                        continue;
+                    }
+                }
+                if (bits.empty() && syntax)
+                    ok = reader.append(slang::ast::Expression::bind(
+                                           *syntax, slang::ast::ASTContext(scope, slang::ast::LookupLocation::after(instance),
+                                                                           slang::ast::ASTFlags::NonProcedural)),
+                                       bits);
+                else if (value_node && !syntax)
+                    ok = false;
+
+                if (!ok)
+                {
+                    fail(reader.error().empty() ? "it is not an expression" : reader.error());
+                    continue;
+                }
+                const bool constant = !bits.empty() && std::ranges::all_of(bits, [](const ConnectedBit &bit) { return bit.constant != 0; });
+                if (constant)
+                    pin_data.raw_expression = source_text(errors.source_manager(), syntax->sourceRange());
+                else if (bits.size() > 1)
+                {
+                    fail(fmt::format("cell {} has no module or LEF cell to say how its {} bits are numbered. Read its LEF first, or give it a module",
+                                     instance.definitionName, bits.size()));
+                    continue;
+                }
+                else if (!bits.empty())
+                    set_pin_connection(root, parent_schematic_id, pin_data, bits.front());
                 create_pin_or_warn(root, pin_data);
             }
         }
@@ -984,13 +1394,17 @@ namespace le
         library_id_ = le::get_or_create_library(root, library_name);
         read_designs_.clear();
 
-        slang::ast::Compilation compilation;
+        // Netlists connect a net above its declaration, which other tools take.
+        slang::ast::CompilationOptions compilation_options;
+        compilation_options.flags |= slang::ast::CompilationFlags::AllowUseBeforeDeclare;
+        slang::ast::Compilation compilation(compilation_options);
         for (const auto &tree : trees)
             compilation.addSyntaxTree(tree);
 
         const auto &source_manager = slang::syntax::SyntaxTree::getDefaultSourceManager();
         const auto &design_root = compilation.getRoot();
 
+        ConnectionErrors connection_errors(source_manager);
         std::unordered_set<std::string> processed_designs;
 
         // A module's bodies with different parameter values get their own
@@ -1074,12 +1488,12 @@ namespace le
                     .reference_name = design_name,
                     .reference_design = design_id,
                 });
-                populate_pins(root, instance_id, parent_schematic_id, instance, source_manager);
+                populate_pins(root, instance_id, parent_schematic_id, instance, connection_errors);
             }
 
             if (processed_designs.insert(design_name).second)
             {
-                populate_ports(root, own_schematic_id, instance.body);
+                populate_ports(root, own_schematic_id, instance.body, connection_errors);
                 set_supply_net_uses(root, own_schematic_id, instance.body);
 
                 std::vector<std::pair<const slang::ast::InstanceSymbol *, std::string>> children;
@@ -1108,7 +1522,7 @@ namespace le
                         .name = std::string(child->name),
                         .reference_name = std::string(child->definitionName),
                     });
-                    populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *child, source_manager);
+                    populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *child, connection_errors);
                 }
             }
         };
@@ -1117,6 +1531,8 @@ namespace le
             visit_instance(*top_instance, std::string(top_instance->name), SchematicId{});
 
         report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_);
+        if (connection_errors.report(messages_))
+            return 1;
 
         link_unresolved_instances(root);
 
@@ -1209,10 +1625,44 @@ namespace le
             return true;
         }
 
+        // Connections read_rtl keeps only as text although they name a
+        // signal: the first few, and how many there were.
+        struct UnsplitConnections
+        {
+            std::vector<std::string> shown;
+            size_t count = 0;
+
+            void add(std::string connection)
+            {
+                if (++count <= kDiagnosticsPerKind)
+                    shown.push_back(std::move(connection));
+            }
+
+            void report(std::vector<std::string> &messages) const
+            {
+                if (count == 0)
+                    return;
+                const std::string line = fmt::format("read_verilog: -rtl left {} connection(s) without a net, keeping only their text (read with -netlist "
+                                                     "to connect them): {}{}",
+                                                     count, fmt::join(shown, ", "), count > shown.size() ? ", ..." : "");
+                spdlog::warn("{}", line);
+                messages.push_back("WARNING: " + line);
+            }
+        };
+
+        bool names_a_signal(const slang::syntax::SyntaxNode &node)
+        {
+            bool found = false;
+            auto visitor = slang::syntax::makeSyntaxVisitor([&](auto &, const slang::syntax::IdentifierNameSyntax &) { found = true; },
+                                                            [&](auto &, const slang::syntax::IdentifierSelectNameSyntax &) { found = true; });
+            node.visit(visitor);
+            return found;
+        }
+
         void process_instantiation(Root &root, SchematicId schematic_id,
                                     const slang::syntax::HierarchyInstantiationSyntax &instantiation_syntax,
                                     const std::unordered_map<std::string, std::vector<RtlPortInfo>> &ports_by_module,
-                                    const slang::SourceManager &source_manager)
+                                    const slang::SourceManager &source_manager, UnsplitConnections &unsplit)
         {
             const std::string reference_name(instantiation_syntax.type.valueText());
             const auto ports_it = ports_by_module.find(reference_name);
@@ -1238,6 +1688,8 @@ namespace le
                         const auto &named = connection->as<slang::syntax::NamedPortConnectionSyntax>();
                         pin_data.name = std::string(named.name.valueText());
                         value_node = named.expr;
+                        if (!value_node && !named.openParen) // `.A` means `.A(A)`
+                            pin_data.net = get_or_create_net(root, schematic_id, pin_data.name);
                     }
                     else if (connection->kind == slang::syntax::SyntaxKind::OrderedPortConnection)
                     {
@@ -1250,12 +1702,16 @@ namespace le
                     }
                     else
                     {
-                        continue; // Wildcard (.*) connection - out of scope for v1.
+                        if (connection->kind == slang::syntax::SyntaxKind::WildcardPortConnection)
+                            unsplit.add(fmt::format("{}(.*)", hierarchical_instance->decl->name.valueText()));
+                        continue;
                     }
 
                     if (value_node)
                         classify_simple_connection_text(root, schematic_id, pin_data,
                                                         source_text(source_manager, value_node->sourceRange()));
+                    if (pin_data.raw_expression && names_a_signal(*value_node))
+                        unsplit.add(fmt::format("{}.{}({})", hierarchical_instance->decl->name.valueText(), pin_data.name, *pin_data.raw_expression));
                     create_pin_or_warn(root, pin_data);
                 }
             }
@@ -1264,7 +1720,7 @@ namespace le
         void process_module(Root &root, SchematicId schematic_id, const slang::syntax::ModuleDeclarationSyntax &module_syntax,
                              const slang::Diagnostics &diagnostics,
                              const std::unordered_map<std::string, std::vector<RtlPortInfo>> &ports_by_module,
-                             const slang::SourceManager &source_manager)
+                             const slang::SourceManager &source_manager, UnsplitConnections &unsplit)
         {
             // Module header wasn't ANSI-style/clean (see extract_ansi_ports)
             // - the whole module body becomes one logic-cloud Instance,
@@ -1302,7 +1758,7 @@ namespace le
                     const auto &instantiation_syntax = member->as<slang::syntax::HierarchyInstantiationSyntax>();
                     if (!range_has_diagnostic(diagnostics, instantiation_syntax.sourceRange()))
                     {
-                        process_instantiation(root, schematic_id, instantiation_syntax, ports_by_module, source_manager);
+                        process_instantiation(root, schematic_id, instantiation_syntax, ports_by_module, source_manager, unsplit);
                         continue;
                     }
                     // Falls through to the logic-cloud fallback below - the
@@ -1400,6 +1856,7 @@ namespace le
             tree->root().visit(visitor);
         }
 
+        UnsplitConnections unsplit;
         for (const auto &[module_syntax, tree] : all_modules)
         {
             const std::string module_name(module_syntax->header->name.valueText());
@@ -1421,7 +1878,7 @@ namespace le
                 }
             }
 
-            process_module(root, schematic_id, *module_syntax, tree->diagnostics(), ports_by_module, source_manager);
+            process_module(root, schematic_id, *module_syntax, tree->diagnostics(), ports_by_module, source_manager, unsplit);
             ports_take_net_use(root, schematic_id);
         }
 
@@ -1429,6 +1886,7 @@ namespace le
         {
             report_diagnostics(source_manager, tree->diagnostics(), messages_);
         }
+        unsplit.report(messages_);
 
         link_unresolved_instances(root);
 
