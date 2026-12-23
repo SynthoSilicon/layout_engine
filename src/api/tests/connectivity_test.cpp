@@ -261,3 +261,44 @@ TEST(Connectivity, RenamingALowerSegmentKeepsItOnItsNet)
     EXPECT_EQ(after->net({.id = design.in, .occurrence = {.path = {u}}}), after->net({.id = design.w}));
     EXPECT_EQ(after->net_pins(after->net({.id = design.w})).size(), 1u);
 }
+
+// The saved connectivity depends on Net.joined_to: read it, change only
+// that, and read it again.
+TEST(Connectivity, JoiningNetsIsSeenByTheNextRead)
+{
+    Design design;
+    const le::NetId extra = design.session.write("add a net").create_net({.schematic = design.top_s, .name = "extra"}).value();
+    const auto one_net = [&]
+    {
+        const auto flat = design.connectivity();
+        const auto net = flat->net({.id = extra});
+        return net != le::FlatConnectivity::none && net == flat->net({.id = design.w});
+    };
+    EXPECT_FALSE(one_net());
+    design.session.write("join").update_net(extra, {.joined_to = design.w}).value();
+    EXPECT_TRUE(one_net());
+    ASSERT_TRUE(design.session.write().undo().value());
+    EXPECT_FALSE(one_net());
+    ASSERT_TRUE(design.session.write().redo().value());
+    EXPECT_TRUE(one_net());
+    design.session.write("part").update_net(extra, {.joined_to = le::NetId{}}).value();
+    EXPECT_FALSE(one_net());
+
+    // The net joined to goes, and comes back.
+    design.session.write("join").update_net(extra, {.joined_to = design.w}).value();
+    EXPECT_TRUE(one_net());
+    design.session.write("delete").delete_net(design.w).value();
+    EXPECT_FALSE(one_net());
+    ASSERT_TRUE(design.session.write().undo().value());
+    EXPECT_TRUE(one_net());
+}
+
+TEST(Connectivity, ANetJoinsOnlyAnotherOfItsSchematic)
+{
+    Design design;
+    le::WriteView view = design.session.write("join");
+    EXPECT_FALSE(view.update_net(design.w, {.joined_to = design.w}));
+    EXPECT_FALSE(view.update_net(design.w, {.joined_to = design.in}));
+    EXPECT_FALSE(view.create_net({.schematic = design.top_s, .name = "n", .joined_to = design.in}));
+    EXPECT_TRUE(view.create_net({.schematic = design.top_s, .name = "n", .joined_to = design.w}));
+}

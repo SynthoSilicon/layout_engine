@@ -44,9 +44,11 @@ changing it.
 
 - Values are SI: ohms and farads. Tcl shows and takes them in the session's
   units (`set_user_units`).
-- A net that crosses hierarchy is several (placement, Net) segments; its
+- A net that crosses hierarchy, or that a Verilog `assign` joins to another
+  (a Net's `joined_to`), is several (placement, Net) segments; its
   object names the canonical one, so producer and reader agree: the highest
-  segment, the first by Net name among several in one Schematic
+  segment, and among several in one Schematic a port's net, then the first by
+  Net name
   (`ReadView::connectivity(top)`'s `net_occurrence(net)`, Tcl
   `.canonical_net`). Its pins are the leaf pins of every segment
   (`net_pins(net)`, `get_pins -leaf`).

@@ -126,5 +126,29 @@ class TestGeneratedSource(unittest.TestCase):
             self.assertIn(f"TEST(GeneratedEditOps, {name})", self.source)
 
 
+class SelfReferenceTest(unittest.TestCase):
+    def test_a_reference_to_its_own_class_is_set_to_a_sibling(self):
+        schema = Schema(
+            name="t",
+            description="",
+            namespace="t",
+            version="1.0.0",
+            classes=[
+                Klass(name="Sheet", description="Sheet", fields=[
+                    Field(name="name", description="Name", type="str", example="s"),
+                    Field(name="wires", description="Wires", type="Wire", is_list=True, is_child=True),
+                ]),
+                Klass(name="Wire", description="Wire", fields=[
+                    Field(name="sheet", description="Sheet", type="Sheet", parent="wires"),
+                    Field(name="name", description="Name", type="str", example="w", index=True, unique_per_parent=True),
+                    Field(name="joined_to", description="Joined to", type="Wire", is_optional=True),
+                ]),
+            ],
+        )
+        schema.link()
+        source = edit_op_tests.generate_test_source(schema.classes)
+        self.assertIn('data.sheet = before.sheet; data.name = std::string("w_2"); return created(le::edit::create_wire(handle, data), "create_wire");', source)
+
+
 if __name__ == "__main__":
     unittest.main()

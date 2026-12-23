@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.57.0",
+    version="0.58.0",
     classes=[
         Klass(
             name="Technology",
@@ -2598,6 +2598,8 @@ schema = Schema(
             name="Net",
             tcl_category="Schematic",
             description="Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus",
+            create_check="check_net_create",
+            update_check="check_net_update",
             fields=[
                 Field(
                     name="schematic",
@@ -2632,6 +2634,15 @@ schema = Schema(
                     type="int",
                     example=3,
                     is_optional=True,
+                ),
+                # Both Nets stay, so either name finds the signal and the
+                # assign can be written back or replaced with a buffer.
+                Field(
+                    name="joined_to",
+                    description="Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a",
+                    type="Net",
+                    is_optional=True,
+                    inverse="joined_nets",
                 ),
             ],
         ),

@@ -323,3 +323,41 @@ TEST_F(NativeDbApi, BusPinsWiredToConcatenationsSurviveASaveAndReload)
     ASSERT_TRUE(loaded.write().read_db(saved));
     EXPECT_EQ(connections(loaded.handle->root), expected);
 }
+
+// Both names of a net an assign joins find it, before and after a reload.
+TEST_F(NativeDbApi, NetsAnAssignJoinsSurviveASaveAndReload)
+{
+    const std::string verilog = (dir / "assign_top.v").string(), saved = (dir / "assign.led").string();
+    std::ofstream(verilog) << "module assign_leaf (input A, output Y);\nendmodule\n"
+                              "module assign_top (input a, output x, y);\n  wire n;\n  assign_leaf u (.A(a), .Y(n));\n  assign x = n;\n  assign y = n;\nendmodule\n";
+    const auto names = [](le::test::SessionHelpers &session)
+    {
+        const le::Root &root = session.handle->root;
+        const le::DesignId top = root.get_design_by_name(root.get_library_by_name("chip"), "assign_top");
+        const auto flat = session.read().connectivity(top);
+        std::string text;
+        if (!flat)
+            return flat.error();
+        for (const char *name : {"n", "x", "y"})
+        {
+            const auto net = (*flat)->net({.id = root.get_net_by_name(root.get_design_schematic(top), name)});
+            text += net == le::FlatConnectivity::none ? "-" : root.get_net((*flat)->nets()[net].canonical.net)->name;
+        }
+        return text;
+    };
+    le::test::SessionHelpers session;
+    const std::string files[] = {verilog};
+    session.write().begin_command("read_verilog"); // one undo step, as typed
+    const bool read = session.write().read_verilog(files, true, "chip").has_value();
+    session.write().end_command(read);
+    ASSERT_TRUE(read);
+    EXPECT_EQ(names(session), "xxx");
+    ASSERT_TRUE(session.write().undo());
+    EXPECT_EQ(session.handle->root.get_net_size(), 0u);
+    ASSERT_TRUE(session.write().redo());
+    EXPECT_EQ(names(session), "xxx");
+    ASSERT_TRUE(session.write().write_db(saved));
+    le::test::SessionHelpers loaded;
+    ASSERT_TRUE(loaded.write().read_db(saved));
+    EXPECT_EQ(names(loaded), "xxx");
+}

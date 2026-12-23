@@ -177,6 +177,22 @@ def _reference_cpp(rf: Field, made: str) -> str:
     return f"{rf.ref_value_type()}{{{value}}}" if rf.is_list else value
 
 
+def _sibling_cpp(klass: Klass) -> str:
+    """Another object of `klass` under the same parent as the tested one,
+    `before`, for a reference to its own class: an update_check may take only
+    a sibling."""
+    snake = _snake(klass)
+    parents = klass.non_owner_parent_fields()
+    if not parents:
+        return f"make_{snake}(handle)"
+    changes = [f"data.{parents[0].name} = before.{parents[0].name};"]
+    for f in changeable_fields(klass):
+        if f.create_required() and f.unique_per_parent:
+            changes.append(f"data.{f.name} = {_field_cpp(f, _other(f.type, f._type_klass, f.example))};")
+    return (f"[&] {{ le::{klass.name}Data data = data_{snake}(handle); {' '.join(changes)} "
+            f'return created(le::edit::create_{snake}(handle, data), "create_{snake}"); }}()')
+
+
 def _maker(klass: Klass) -> List[str]:
     snake = _snake(klass)
     lines = [f"le::{klass.name}Data data_{snake}(LeHandle &handle)", "{", f"    le::{klass.name}Data data{{}};"]
@@ -496,7 +512,8 @@ def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_
             pf = parents[0]
             lines += _update_test(klass, pf.name, f"make_{_snake(pf._parent_klass)}(handle)")
         for rf in klass.get_reference_create_fields():
-            lines += _update_test(klass, rf.name, _reference_cpp(rf, f"make_{_snake(rf._type_klass)}(handle)"))
+            made_value = _sibling_cpp(klass) if rf._type_klass is klass else f"make_{_snake(rf._type_klass)}(handle)"
+            lines += _update_test(klass, rf.name, _reference_cpp(rf, made_value))
         for f in changeable_fields(klass):
             value = _other(f.type, f._type_klass, f.example) if f.create_required() else f.example
             lines += _update_test(klass, f.name, _field_cpp(f, value))

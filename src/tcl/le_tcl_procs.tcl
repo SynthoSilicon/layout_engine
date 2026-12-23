@@ -1875,7 +1875,7 @@ proc read_verilog {args} {
 }
 register_command_help read_verilog \
     "read_verilog -netlist|-rtl -library <name> <path> \[<path> ...\] \[-help\] - Reads one or more SystemVerilog/Verilog files" \
-    "Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A\[1\]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed)." \
+    "Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A\[1\]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. An assign of one net to another keeps both nets and joins them (see joined_to in update_net), so either name finds the signal; an assign of logic or a constant is left out with a warning. A module with no instances is a cell: signals don't connect through its assigns. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed)." \
     {
         {-netlist {type flag required 0 description {Full-elaboration flavor for a gate-level netlist}}}
         {-rtl {type flag required 0 description {Syntax-only flavor, tolerant of invalid/unsupported content}}}
@@ -3667,7 +3667,11 @@ proc update_net {id args} {
     if {[llength $args] == 0} {
         error "update_net: at least one -flag is required"
     }
-    array set opts [_parse_options update_net {-schematic {} -bus {} -name {} -use {} -bit_index {}} $args]
+    array set opts [_parse_options update_net {-schematic {} -bus {} -joined_to {} -name {} -use {} -bit_index {}} $args]
+
+    if {$opts(-joined_to) ne {} && ![net_token_resolves $opts(-joined_to)]} {
+        error "update_net: unknown net \"$opts(-joined_to)\" - expected a net:<name> token"
+    }
 
     if {[llength $args] == 2 && $opts(-name) ne {}} {
         set new_id [rename_net_cmd $id $opts(-name)]
@@ -3677,13 +3681,13 @@ proc update_net {id args} {
         return $new_id
     }
 
-    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) $opts(-name) [_clearable_flag $args -use $opts(-use)] $opts(-use) [_clearable_flag $args -bit_index $opts(-bit_index)] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}]]
+    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) [_flag_given $args -joined_to] $opts(-joined_to) $opts(-name) [_clearable_flag $args -use $opts(-use)] $opts(-use) [_clearable_flag $args -bit_index $opts(-bit_index)] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}]]
     if {$new_id eq {}} {
         error [last_error_cmd]
     }
     return $new_id
 }
-register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset; an empty value clears it}}} {-bit_index {type int required 0 description {Which bit of -bus this net is; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-joined_to <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-joined_to {type token required 0 description {Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a; an empty value clears it}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset; an empty value clears it}}} {-bit_index {type int required 0 description {Which bit of -bus this net is; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
 proc update_instance {id args} {
     _return_usage_if_help update_instance [list $id {*}$args]

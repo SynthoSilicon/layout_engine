@@ -103,11 +103,12 @@ namespace le
             friend bool operator==(const Segment &, const Segment &) = default;
         };
 
-        /// @brief Segments joined through hierarchical Pins and Ports.
+        /// @brief Segments joined through hierarchical Pins and Ports, and by
+        /// Net.joined_to.
         struct Net
         {
-            /// @brief The segment that names it: the highest one, the first
-            /// by Net name among several in one Schematic.
+            /// @brief The segment that names it: the highest one. Among
+            /// several in one Schematic, a Port's Net, then the first by name.
             Segment canonical;
             /// @brief A POWER or GROUND net: a segment Net, a top Port or a
             /// leaf pin says so.
@@ -136,11 +137,11 @@ namespace le
 
         /// @brief Applies Root's changes from sequence `since` on. False
         /// when the log no longer covers `since` or a change can't be
-        /// patched - it changes how segments merge (a Port, a hierarchical
-        /// Instance or Pin, a walked Schematic losing its last Instance),
-        /// is in a Schematic walked more than once, is a BULK entry, or
-        /// touches a leaf Design's Schematic or its Ports - and this must
-        /// be rebuilt: it may be partly updated.
+        /// patched - it changes how segments merge (a Port, a Net joined to
+        /// another, a hierarchical Instance or Pin, a walked Schematic
+        /// losing its last Instance), is in a Schematic walked more than
+        /// once, is a BULK entry, or touches a leaf Design's Schematic or
+        /// its Ports - and this must be rebuilt: it may be partly updated.
         bool update(const Root &root, const ChangeLog &log, std::uint64_t since);
 
         /// @brief Numbers this, a rebuild, as the version after

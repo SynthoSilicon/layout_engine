@@ -84,6 +84,15 @@ namespace le::edit
     /// @brief update_instance's check (Klass.update_check): the same rule
     /// as check_instance_create, for a new reference_design or schematic.
     std::optional<std::string> check_instance_update(const Root &root, const InstanceData &before, const InstanceChanges &changes);
+
+    /// @brief create_net's check (Klass.create_check): a Net is joined only
+    /// to a Net of its own Schematic.
+    std::optional<std::string> check_net_create(const Root &root, const NetData &data);
+
+    /// @brief update_net's check (Klass.update_check): the same rule as
+    /// check_net_create, and a Net isn't joined to itself.
+    std::optional<std::string> check_net_update(const Root &root, const NetData &before, const NetChanges &changes);
+
     /// @brief create_report_table's check (Klass.create_check): a name
     /// usable as a file name, a status on every row and one cell per column.
     std::optional<std::string> check_report_table_create(const Root &root, const ReportTableData &data);

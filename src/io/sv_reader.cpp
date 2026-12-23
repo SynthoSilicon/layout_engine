@@ -27,6 +27,7 @@
 #include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
+#include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/PortSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
@@ -117,6 +118,31 @@ namespace le
                 messages.push_back(line);
             }
         }
+
+        // Things a read's one summary line names: the first
+        // kDiagnosticsPerKind, and how many there were.
+        struct ShownItems
+        {
+            std::vector<std::string> shown;
+            size_t count = 0;
+
+            void add(std::string item)
+            {
+                if (++count <= kDiagnosticsPerKind)
+                    shown.push_back(std::move(item));
+            }
+
+            // Logs a warning of `text` and the items, unless there are none.
+            void warn(const std::string &text, std::vector<std::string> &messages) const
+            {
+                if (count == 0)
+                    return;
+                const std::string line =
+                    fmt::format("read_verilog: {} {}: {}{}", count, text, fmt::join(shown, ", "), count > shown.size() ? ", ..." : "");
+                spdlog::warn("{}", line);
+                messages.push_back("WARNING: " + line);
+            }
+        };
 
         // Each view can only be read once per design: every module
         // declared in `trees` whose Design already
@@ -311,7 +337,7 @@ namespace le
             const NetId id = get_or_create_net(root, schematic_id, name);
             const NetData *data = root.get_net(id);
             if (data && !data->bus.valid())
-                root.update_net(id, schematic_id, std::optional<NetBusId>(bus_id), std::nullopt, std::nullopt,
+                root.update_net(id, schematic_id, std::optional<NetBusId>(bus_id), std::nullopt, std::nullopt, std::nullopt,
                                 std::optional<int>(bit));
             return id;
         }
@@ -1342,6 +1368,145 @@ namespace le
         }
     }
 
+    namespace
+    {
+        // Joins a Schematic's Nets by joined_to.
+        class NetJoiner
+        {
+        public:
+            NetJoiner(Root &root, SchematicId schematic_id) : root_(root), schematic_id_(schematic_id) {}
+
+            // Records that `net` is the same signal as `source`, which
+            // drives it. A net already joined keeps that, and the end of its
+            // chain is joined instead; nets already one signal are left
+            // alone, so chains never loop.
+            void join(NetId net, NetId source)
+            {
+                const NetId from = last(net), to = last(source);
+                if (from == to)
+                    return;
+                root_.update_net(from, schematic_id_, std::nullopt, std::optional<NetId>(source), std::nullopt, std::nullopt, std::nullopt);
+                last_.insert_or_assign(from.index, to);
+            }
+
+        private:
+            // The last Net along `net`'s joined_to chain. Each step shortens
+            // the way there, so a long chain isn't walked again and again.
+            NetId last(NetId net)
+            {
+                for (auto it = last_.find(net.index); it != last_.end(); it = last_.find(net.index))
+                {
+                    if (const auto next = last_.find(it->second.index); next != last_.end())
+                        it->second = next->second;
+                    net = it->second;
+                }
+                return net;
+            }
+
+            Root &root_;
+            SchematicId schematic_id_;
+            std::unordered_map<std::uint32_t, NetId> last_; // by Net index: a Net further along its chain
+        };
+
+        // What a netlist read says about its assigns once it's done.
+        struct AssignReport
+        {
+            ShownItems logic, constants, cells;
+
+            void warn(std::vector<std::string> &messages) const
+            {
+                logic.warn("assign(s) of logic left out, as only a net can be joined to a net", messages);
+                constants.warn("net(s) assigned a constant, which isn't recorded", messages);
+                cells.warn("module(s) join nets by assign but have no instances, so an instance of one is a cell and signals don't connect through it",
+                           messages);
+            }
+        };
+
+        // Calls `fn` with every member of `scope` and of the generate blocks
+        // in it that are part of the design.
+        template <typename Fn>
+        void for_each_member(const slang::ast::Scope &scope, Fn &&fn)
+        {
+            for (const auto &member : scope.members())
+            {
+                fn(member);
+                if (member.kind == slang::ast::SymbolKind::GenerateBlock)
+                {
+                    if (const auto &block = member.as<slang::ast::GenerateBlockSymbol>(); !block.isUninstantiated)
+                        for_each_member(block, fn);
+                }
+                else if (member.kind == slang::ast::SymbolKind::GenerateBlockArray)
+                {
+                    for (const auto *entry : member.as<slang::ast::GenerateBlockArraySymbol>().entries)
+                        for_each_member(*entry, fn);
+                }
+            }
+        }
+
+        // Joins the nets of `assign y = a`, bit by bit. Both Nets stay, so
+        // either name still finds the signal.
+        void populate_assigns(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body, const std::string &design_name,
+                              const slang::SourceManager &source_manager, AssignReport &report)
+        {
+            // Without instances the module is a cell's model: its logic is
+            // what the cell does, not wiring.
+            const bool is_cell = root.get_schematic_instances(schematic_id).empty();
+            NetJoiner joiner(root, schematic_id);
+            bool joins = false;
+            const auto join = [&](const std::vector<ConnectedBit> &left, std::vector<ConnectedBit> right)
+            {
+                fit_width(right, left.size());
+                for (size_t i = 0; i < left.size(); ++i)
+                {
+                    if (left[i].net.empty())
+                        continue;
+                    if (right[i].constant && !is_cell)
+                        report.constants.add(fmt::format("{}.{} = 1'b{}", design_name, left[i].net, right[i].constant));
+                    if (right[i].net.empty())
+                        continue;
+                    joiner.join(get_or_create_net(root, schematic_id, left[i].net), get_or_create_net(root, schematic_id, right[i].net));
+                    joins = true;
+                }
+            };
+            for_each_member(body, [&](const slang::ast::Symbol &member)
+                            {
+                ConnectionBits reader(body, source_manager);
+                std::vector<ConnectedBit> left, right;
+                const slang::ast::Expression *value = nullptr;
+                std::string text;
+                bool ok = true;
+                if (const auto *assign = member.as_if<slang::ast::ContinuousAssignSymbol>())
+                {
+                    const slang::ast::Expression *expression = &assign->getAssignment();
+                    if (const auto *invalid = expression->as_if<slang::ast::InvalidExpression>(); invalid && invalid->child)
+                        expression = invalid->child; // slang has reported why
+                    text = source_text(source_manager, expression->sourceRange);
+                    const auto *assignment = expression->as_if<slang::ast::AssignmentExpression>();
+                    ok = assignment && reader.append(assignment->left(), left);
+                    value = ok ? &assignment->right() : nullptr;
+                }
+                else if (const auto *net = member.as_if<slang::ast::NetSymbol>(); net && net->getInitializer())
+                {
+                    value = net->getInitializer();
+                    text = fmt::format("{} = {}", net->name, source_text(source_manager, value->sourceRange));
+                    std::vector<std::string> names;
+                    ok = append_bit_names(std::string(net->name), net->getType(), names);
+                    for (std::string &name : names)
+                        left.push_back({.net = std::move(name)});
+                }
+                else
+                {
+                    return;
+                }
+                if (ok && value && reader.append(*value, right))
+                    join(left, std::move(right));
+                else if (!is_cell)
+                    report.logic.add(fmt::format("{}: {}", design_name, text)); });
+            if (joins && is_cell)
+                report.cells.add(design_name);
+        }
+    }
+
     int SVReader::read_netlist(std::vector<std::string> filenames, Root &root, std::string library_name)
     {
         ReadRollback rollback(root);
@@ -1405,6 +1570,7 @@ namespace le
         const auto &design_root = compilation.getRoot();
 
         ConnectionErrors connection_errors(source_manager);
+        AssignReport assign_report;
         std::unordered_set<std::string> processed_designs;
 
         // A module's bodies with different parameter values get their own
@@ -1524,6 +1690,8 @@ namespace le
                     });
                     populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *child, connection_errors);
                 }
+                // After the instances, which say whether it's a cell.
+                populate_assigns(root, own_schematic_id, instance.body, design_name, source_manager, assign_report);
             }
         };
 
@@ -1533,6 +1701,7 @@ namespace le
         report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_);
         if (connection_errors.report(messages_))
             return 1;
+        assign_report.warn(messages_);
 
         link_unresolved_instances(root);
 
@@ -1625,31 +1794,6 @@ namespace le
             return true;
         }
 
-        // Connections read_rtl keeps only as text although they name a
-        // signal: the first few, and how many there were.
-        struct UnsplitConnections
-        {
-            std::vector<std::string> shown;
-            size_t count = 0;
-
-            void add(std::string connection)
-            {
-                if (++count <= kDiagnosticsPerKind)
-                    shown.push_back(std::move(connection));
-            }
-
-            void report(std::vector<std::string> &messages) const
-            {
-                if (count == 0)
-                    return;
-                const std::string line = fmt::format("read_verilog: -rtl left {} connection(s) without a net, keeping only their text (read with -netlist "
-                                                     "to connect them): {}{}",
-                                                     count, fmt::join(shown, ", "), count > shown.size() ? ", ..." : "");
-                spdlog::warn("{}", line);
-                messages.push_back("WARNING: " + line);
-            }
-        };
-
         bool names_a_signal(const slang::syntax::SyntaxNode &node)
         {
             bool found = false;
@@ -1662,7 +1806,7 @@ namespace le
         void process_instantiation(Root &root, SchematicId schematic_id,
                                     const slang::syntax::HierarchyInstantiationSyntax &instantiation_syntax,
                                     const std::unordered_map<std::string, std::vector<RtlPortInfo>> &ports_by_module,
-                                    const slang::SourceManager &source_manager, UnsplitConnections &unsplit)
+                                    const slang::SourceManager &source_manager, ShownItems &unsplit)
         {
             const std::string reference_name(instantiation_syntax.type.valueText());
             const auto ports_it = ports_by_module.find(reference_name);
@@ -1720,7 +1864,7 @@ namespace le
         void process_module(Root &root, SchematicId schematic_id, const slang::syntax::ModuleDeclarationSyntax &module_syntax,
                              const slang::Diagnostics &diagnostics,
                              const std::unordered_map<std::string, std::vector<RtlPortInfo>> &ports_by_module,
-                             const slang::SourceManager &source_manager, UnsplitConnections &unsplit)
+                             const slang::SourceManager &source_manager, ShownItems &unsplit)
         {
             // Module header wasn't ANSI-style/clean (see extract_ansi_ports)
             // - the whole module body becomes one logic-cloud Instance,
@@ -1856,7 +2000,7 @@ namespace le
             tree->root().visit(visitor);
         }
 
-        UnsplitConnections unsplit;
+        ShownItems unsplit; // connections kept only as text although they name a signal
         for (const auto &[module_syntax, tree] : all_modules)
         {
             const std::string module_name(module_syntax->header->name.valueText());
@@ -1886,7 +2030,7 @@ namespace le
         {
             report_diagnostics(source_manager, tree->diagnostics(), messages_);
         }
-        unsplit.report(messages_);
+        unsplit.warn("connection(s) left without a net by -rtl, keeping only their text (read with -netlist to connect them)", messages_);
 
         link_unresolved_instances(root);
 

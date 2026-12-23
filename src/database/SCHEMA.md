@@ -49,7 +49,9 @@ resolution, so instance counts/names are correct) but does not tolerate
 errors in a module's own structural content (ports/parameters/generate/
 instantiation). A bus port gets one `Pin` per bit, connected through
 concatenations and part-selects; a connection it can't split into nets and
-constants fails the read. `-rtl` is syntax-only (no elaboration - a parameter-driven
+constants fails the read. An `assign` of one net to another keeps both
+`Net`s and sets the driven one's `joined_to`; one of logic or a constant is
+left out with a warning. `-rtl` is syntax-only (no elaboration - a parameter-driven
 port width isn't evaluated) and tolerant: a module whose header isn't
 ANSI-style or has its own diagnostic becomes a single opaque `Instance`
 for the whole body; otherwise each top-level member is either a
