@@ -263,3 +263,63 @@ TEST(LefDefAcrossHandles, ConcurrentReadsAndWritesMatchSequentialOnes)
         }
     fs::remove_all(dir);
 }
+
+// A netlist's bus pins wired to concatenations and part-selects, on a macro
+// read from LEF only, are the same after a save and reload.
+TEST_F(NativeDbApi, BusPinsWiredToConcatenationsSurviveASaveAndReload)
+{
+    const std::string lef = (dir / "ram.lef").string(), verilog = (dir / "ram_top.v").string(), bad = (dir / "ram_bad.v").string();
+    std::string pins;
+    for (const char *pin : {"A[0]", "A[1]", "A[2]", "Y[0]", "Y[1]", "E[0]"})
+        pins += std::string("  PIN ") + pin + "\n    DIRECTION " + (pin[0] == 'Y' ? "OUTPUT" : "INPUT") + " ;\n  END " + pin + "\n";
+    std::ofstream(lef) << "VERSION 5.8 ;\nBUSBITCHARS \"[]\" ;\nUNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\nMACRO RAM\n  CLASS BLOCK ;\n  SIZE 10 BY 10 ;\n" << pins << "END RAM\nEND LIBRARY\n";
+    std::ofstream(verilog) << "module top (input a, b, input [3:0] d, output x, y);\n"
+                              "  RAM u (.A({a, d[2], 1'b0}), .Y({x, y}), .E(b));\n"
+                              "  RAM v (.A(d[3:1]), .E(1'b1));\nendmodule\n";
+    std::ofstream(bad) << "module bad (input a, b);\n  RAM u (.A({a, a & b}));\nendmodule\n";
+
+    const auto connections = [](const le::Root &root)
+    {
+        std::string text;
+        root.for_each_instance_id([&](le::InstanceId instance)
+                                  {
+            for (const le::PinId id : root.get_instance_pins(instance))
+            {
+                const le::PinData *pin = root.get_pin(id);
+                const le::NetData *net = root.get_net(pin->net);
+                text += root.get_instance(instance)->name + "." + pin->name + "=" + pin->raw_expression.value_or(net ? net->name : "-") + " ";
+            } });
+        return text;
+    };
+    const std::string expected = "u.A[2]=a u.A[1]=d[2] u.A[0]=1'b0 u.Y[1]=x u.Y[0]=y u.E[0]=b "
+                                 "v.A[2]=d[3] v.A[1]=d[2] v.A[0]=d[1] v.Y[1]=- v.Y[0]=- v.E[0]=1'b1 ";
+
+    le::test::SessionHelpers session;
+    const std::string bad_files[] = {bad}, files[] = {verilog};
+    // Before its LEF is read nothing says how the macro's pins are numbered.
+    const auto too_early = session.write().read_verilog(files, true, "chip");
+    ASSERT_FALSE(too_early);
+    EXPECT_NE(too_early.error().find("Read its LEF first"), std::string::npos) << too_early.error();
+    ASSERT_TRUE(session.read_lef(lef.c_str(), "cells"));
+
+    const auto refused = session.write().read_verilog(bad_files, true, "chip");
+    ASSERT_FALSE(refused);
+    EXPECT_NE(refused.error().find("instance u: port A can't be connected: 'a & b'"), std::string::npos) << refused.error();
+    EXPECT_EQ(connections(session.handle->root), ""); // rolled back
+
+    session.write().begin_command("read_verilog"); // one undo step, as typed
+    const bool read = session.write().read_verilog(files, true, "chip").has_value();
+    session.write().end_command(read);
+    ASSERT_TRUE(read);
+    EXPECT_EQ(connections(session.handle->root), expected);
+    ASSERT_TRUE(session.write().undo());
+    EXPECT_EQ(connections(session.handle->root), "");
+    ASSERT_TRUE(session.write().redo());
+    EXPECT_EQ(connections(session.handle->root), expected);
+
+    const std::string saved = (dir / "ram.led").string();
+    ASSERT_TRUE(session.write().write_db(saved));
+    le::test::SessionHelpers loaded;
+    ASSERT_TRUE(loaded.write().read_db(saved));
+    EXPECT_EQ(connections(loaded.handle->root), expected);
+}

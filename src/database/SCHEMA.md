@@ -47,7 +47,9 @@ see `link_unresolved_instances` (the `link` TCL command).
 `-netlist` fully elaborates the design (accurate parameter/generate-block
 resolution, so instance counts/names are correct) but does not tolerate
 errors in a module's own structural content (ports/parameters/generate/
-instantiation). `-rtl` is syntax-only (no elaboration - a parameter-driven
+instantiation). A bus port gets one `Pin` per bit, connected through
+concatenations and part-selects; a connection it can't split into nets and
+constants fails the read. `-rtl` is syntax-only (no elaboration - a parameter-driven
 port width isn't evaluated) and tolerant: a module whose header isn't
 ANSI-style or has its own diagnostic becomes a single opaque `Instance`
 for the whole body; otherwise each top-level member is either a
