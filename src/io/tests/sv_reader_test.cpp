@@ -1168,3 +1168,70 @@ TEST(SVReaderGenerate, ANetInAnotherModuleCantBeConnected)
     EXPECT_NE(read.result, 0);
     EXPECT_NE(read.messages().find("instance v: port A can't be connected: 's.w'"), std::string::npos) << read.messages();
 }
+
+TEST(SVReaderArrays, EachInstanceOfAnArrayGetsItsBits)
+{
+    const std::string modules = "module INV (input A, output Y); endmodule\nmodule PAIR (input [1:0] A, input E); endmodule\n";
+    const std::pair<const char *, const char *> cases[] = {
+        {"INV u [1:0] (.A(a[1:0]), .Y(y));", "u[0](A=a[0] Y=y[0]) u[1](A=a[1] Y=y[1])"},
+        // The rightmost instance takes the rightmost bits.
+        {"INV u [0:1] (.A(a[1:0]), .Y(y));", "u[0](A=a[1] Y=y[1]) u[1](A=a[0] Y=y[0])"},
+        {"INV u [5:4] (a[1:0], {b, y[0]});", "u[4](A=a[0] Y=y[0]) u[5](A=a[1] Y=b)"},
+        // A connection of the port's own width goes to every instance.
+        {"PAIR u [1:0] (.A(a), .E(b));", "u[0](A[1]=a[1] A[0]=a[0] E=b) u[1](A[1]=a[3] A[0]=a[2] E=b)"},
+        {"PAIR u [1:0] (.A(a[3:2]), .E({b, 1'b0}));", "u[0](A[1]=a[3] A[0]=a[2] E=1'b0) u[1](A[1]=a[3] A[0]=a[2] E=b)"},
+        {"INV u [1:0] (.A(a[1:0]), .Y());", "u[0](A=a[0] Y=-) u[1](A=a[1] Y=-)"},
+        {"INV u [0:0] (.A(b), .Y(y[0]));", "u[0](A=b Y=y[0])"},
+        {"if (1) begin : g INV u [1:0] (.A(a[1:0]), .Y(y)); end", "g.u[0](A=a[0] Y=y[0]) g.u[1](A=a[1] Y=y[1])"},
+    };
+    for (const auto &[body, expected] : cases)
+    {
+        const SourceRead read(modules + "module top (input [3:0] a, inout b, output [1:0] y);\n" + body + "\nendmodule\n");
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(instances(read), expected) << body;
+    }
+}
+
+TEST(SVReaderArrays, AnArrayThatCantBeSplitIsAnError)
+{
+    const std::pair<const char *, const char *> cases[] = {
+        {"INV u [1:0] (.A(a[2:0]), .Y(y));", "port A can't be connected: it doesn't fit the instance array"},
+        {"INV u [1:0][1:0] (.A(a), .Y());", "instance array u can't be read: it has more than one dimension"},
+        {"INV u [b:0] (.A(a[0]), .Y());", "instance array u can't be read: its range has the error reported above"},
+        {"CELL u [1:0] (.A(a[1:0]));", "instance array u can't be read: its cell has no module or LEF cell"},
+    };
+    for (const auto &[body, expected] : cases)
+    {
+        const SourceRead read(std::string("module INV (input A, output Y); endmodule\nmodule top (input [3:0] a, input b, output [1:0] y);\n") + body + "\nendmodule\n");
+        EXPECT_NE(read.result, 0) << body;
+        EXPECT_NE(read.messages().find(expected), std::string::npos) << body << "\n" << read.messages();
+    }
+}
+
+TEST(SVReaderArrays, RtlKeepsAnArrayAsText)
+{
+    const SourceRead read("module INV (input A, output Y); endmodule\nmodule top (input [1:0] a, output [1:0] y); INV u [1:0] (.A(a), .Y(y)); endmodule\n", false);
+    ASSERT_EQ(read.result, 0) << read.messages();
+    const std::vector<InstanceId> all = read.root.get_schematic_instances(read.schematic("top"));
+    ASSERT_EQ(all.size(), 1u);
+    EXPECT_EQ(read.root.get_instance(all.front())->rtl_text, "INV u [1:0] (.A(a), .Y(y));");
+}
+
+TEST(SVReaderGates, GatesAreLeftOutWithAWarning)
+{
+    const std::string cell = "primitive mux (o, s, a, b); output o; input s, a, b; table 0 1 ? : 1; 0 0 ? : 0; 1 ? 1 : 1; 1 ? 0 : 0; endtable endprimitive\n"
+                             "module INV (input A, output Y); not (Y, A); endmodule\n";
+    const SourceRead read(cell + "module top (input [1:0] a, output [1:0] y, output z, w);\n  INV u (.A(a[0]), .Y(y[0]));\n"
+                                 "  buf g (z, a[0]); and (y[1], a[0], a[1]); mux m (w, a[0], a[1], a[0]); not n [1:0][1:0] (, a[0]);\nendmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(instances(read), "u(A=a[0] Y=y[0])");
+    EXPECT_NE(read.messages().find("built-in gate(s) or UDP(s) left out, as they are instances of no cell: top: buf g, top: and, top: mux m"), std::string::npos)
+        << read.messages();
+    EXPECT_EQ(read.messages().find("INV: not"), std::string::npos) << read.messages(); // the cell's model
+
+    // A design of gates only would otherwise read as an empty one.
+    const SourceRead gates("module top (input a, b, output y); nand n (y, a, b); endmodule\n");
+    ASSERT_EQ(gates.result, 0) << gates.messages();
+    EXPECT_NE(gates.messages().find("1 module(s) with only logic or built-in gates, which aren't read, and no instances were read: top"), std::string::npos)
+        << gates.messages();
+}

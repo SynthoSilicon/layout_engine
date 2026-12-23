@@ -448,7 +448,7 @@ namespace le
         }
 
         // Calls `fn` with every member of `scope` and of the generate blocks
-        // in it that are part of the design.
+        // and instance arrays in it that are part of the design.
         template <typename Fn>
         void for_each_member(const slang::ast::Scope &scope, Fn &&fn)
         {
@@ -465,16 +465,30 @@ namespace le
                 else if (const auto *array = member.as_if<slang::ast::GenerateBlockArraySymbol>())
                     for (const auto *entry : array->entries)
                         block_members(*entry);
+                else if (const auto *instances = member.as_if<slang::ast::InstanceArraySymbol>())
+                    for_each_member(*instances, fn);
             }
         }
 
         // `symbol`'s name within its module, as Verilog's hierarchical names
         // are: "w", or "g[0].w" in a generate loop g and "b.w" in a
-        // conditional block b. An unnamed block is genblk1, genblk2, ...
+        // conditional block b. An unnamed block is genblk1, genblk2, ... An
+        // instance of an array u [1:0] is "u[1]" or "u[0]".
         std::string name_in_module(const slang::ast::Symbol &symbol)
         {
             std::string name(symbol.name);
-            for (const slang::ast::Scope *scope = symbol.getParentScope(); scope; scope = scope->asSymbol().getParentScope())
+            const slang::ast::Scope *scope = symbol.getParentScope();
+            if (const auto *instance = symbol.as_if<slang::ast::InstanceSymbolBase>(); instance && !instance->arrayPath.empty())
+            {
+                name = instance->getArrayName();
+                slang::SmallVector<slang::ConstantRange> dimensions;
+                instance->getArrayDimensions(dimensions);
+                for (size_t i = 0; i < dimensions.size(); ++i)
+                    name += fmt::format("[{}]", dimensions[i].lower() + int(instance->arrayPath[i]));
+                while (scope && scope->asSymbol().kind == slang::ast::SymbolKind::InstanceArray)
+                    scope = scope->asSymbol().getParentScope();
+            }
+            for (; scope; scope = scope->asSymbol().getParentScope())
             {
                 const auto *block = scope->asSymbol().as_if<slang::ast::GenerateBlockSymbol>();
                 if (!block)
@@ -496,10 +510,12 @@ namespace le
             return name;
         }
 
-        // The module body `symbol` is declared in, generate blocks aside.
+        // The module body `scope` is in, or is.
         const slang::ast::Scope *module_scope(const slang::ast::Scope *scope)
         {
-            while (scope && (scope->asSymbol().kind == slang::ast::SymbolKind::GenerateBlock || scope->asSymbol().kind == slang::ast::SymbolKind::GenerateBlockArray))
+            using slang::ast::SymbolKind;
+            while (scope && (scope->asSymbol().kind == SymbolKind::GenerateBlock || scope->asSymbol().kind == SymbolKind::GenerateBlockArray ||
+                             scope->asSymbol().kind == SymbolKind::InstanceArray))
                 scope = scope->asSymbol().getParentScope();
             return scope;
         }
@@ -1091,10 +1107,14 @@ namespace le
                 if (expression)
                 {
                     ConnectionBits reader(*instance.getParentScope(), errors.source_manager());
-                    if (!reader.append(*expression, bits))
+                    // One that doesn't fit an array says nothing of which
+                    // instance gets which bits.
+                    const bool unsplit = expression->bad() && !instance.arrayPath.empty();
+                    if (unsplit || !reader.append(*expression, bits))
                     {
                         errors.add(expression->sourceRange.start() ? expression->sourceRange.start() : instance.location,
-                                   fmt::format("instance {}: port {} can't be connected: {}", name_in_module(instance), port_name, reader.error()));
+                                   fmt::format("instance {}: port {} can't be connected: {}", name_in_module(instance), port_name,
+                                               unsplit ? "it doesn't fit the instance array, as reported above" : reader.error()));
                         continue;
                     }
                 }
@@ -1258,6 +1278,35 @@ namespace le
             return simple.repetition ? nullptr : &*simple.expr;
         }
 
+        // Why `symbol` is an instance array that can't be read, or empty.
+        std::string_view unreadable_array(const slang::ast::Symbol &symbol)
+        {
+            if (const auto *array = symbol.as_if<slang::ast::InstanceArraySymbol>())
+            {
+                if (array->elements.empty())
+                    return "its range has the error reported above";
+                const slang::ast::Symbol *element = array->elements.front();
+                if (const auto *inner = element->as_if<slang::ast::InstanceArraySymbol>(); inner && !inner->elements.empty())
+                {
+                    while (inner && !inner->elements.empty())
+                    {
+                        element = inner->elements.front();
+                        inner = element->as_if<slang::ast::InstanceArraySymbol>();
+                    }
+                    // Gates are left out, whatever their array.
+                    if (element->kind != slang::ast::SymbolKind::PrimitiveInstance)
+                        return "it has more than one dimension";
+                }
+            }
+            else if (symbol.kind == slang::ast::SymbolKind::UninstantiatedDef)
+            {
+                const auto *syntax = symbol.getSyntax() ? symbol.getSyntax()->as_if<slang::syntax::HierarchicalInstanceSyntax>() : nullptr;
+                if (syntax && syntax->decl && !syntax->decl->dimensions.empty())
+                    return "its cell has no module or LEF cell to say how connections are split. Read its LEF first, or give it a module";
+            }
+            return {};
+        }
+
         // Pin population for an undefined leaf cell (a standard cell like
         // BUF_X1, never defined in the files given to read_netlist - only
         // LEF defines it physically). A synthesized netlist can be almost
@@ -1412,10 +1461,15 @@ namespace le
         // What a netlist read says about its assigns once it's done.
         struct AssignReport
         {
-            ShownItems logic, constants, cells;
+            ShownItems logic, gates, constants, cells;
+            ShownItems models; // modules with logic or gates but no instances
 
-            void warn(std::vector<std::string> &messages) const
+
+            void warn(bool any_instance, std::vector<std::string> &messages) const
             {
+                if (!any_instance)
+                    models.warn("module(s) with only logic or built-in gates, which aren't read, and no instances were read", messages);
+                gates.warn("built-in gate(s) or UDP(s) left out, as they are instances of no cell", messages);
                 logic.warn("assign(s) of logic left out, as only a net can be joined to a net", messages);
                 constants.warn("net(s) assigned a constant, which isn't recorded", messages);
                 cells.warn("module(s) join nets by assign but have no instances, so an instance of one is a cell and signals don't connect through it",
@@ -1432,7 +1486,7 @@ namespace le
             // what the cell does, not wiring.
             const bool is_cell = root.get_schematic_instances(schematic_id).empty();
             NetJoiner joiner(root, schematic_id);
-            bool joins = false;
+            bool joins = false, logic = false;
             const auto join = [&](const std::vector<ConnectedBit> &left, std::vector<ConnectedBit> right)
             {
                 fit_width(right, left.size());
@@ -1476,14 +1530,27 @@ namespace le
                 }
                 else
                 {
+                    if (const auto *gate = member.as_if<slang::ast::PrimitiveInstanceSymbol>())
+                    {
+                        logic = true;
+                        const std::string name = name_in_module(*gate);
+                        if (!is_cell)
+                            report.gates.add(fmt::format("{}: {}{}{}", design_name, gate->primitiveType.name, name.empty() ? "" : " ", name));
+                    }
                     return;
                 }
                 if (ok && value && reader.append(*value, right))
+                {
                     join(left, std::move(right));
-                else if (!is_cell)
+                    return;
+                }
+                logic = true;
+                if (!is_cell)
                     report.logic.add(fmt::format("{}: {}", design_name, text)); });
             if (joins && is_cell)
                 report.cells.add(design_name);
+            if (logic && is_cell)
+                report.models.add(design_name);
         }
     }
 
@@ -1649,7 +1716,10 @@ namespace le
                     if (const auto *child = member.as_if<slang::ast::InstanceSymbol>())
                         children.push_back(child);
                     else if (const auto *undefined = member.as_if<slang::ast::UninstantiatedDefSymbol>())
-                        undefined_children.push_back(undefined); });
+                        undefined_children.push_back(undefined);
+                    const std::string_view unreadable = unreadable_array(member);
+                    if (!unreadable.empty())
+                        connection_errors.add(member.location, fmt::format("instance array {} can't be read: {}", name_in_module(member), unreadable)); });
                 for (const auto *child : children)
                     visit_instance(*child, name_in_module(*child), own_schematic_id);
 
@@ -1685,7 +1755,7 @@ namespace le
         report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_);
         if (connection_errors.report(messages_))
             return 1;
-        assign_report.warn(messages_);
+        assign_report.warn(root.get_instance_size() > instance_before, messages_);
 
         link_unresolved_instances(root);
 
@@ -1884,13 +1954,16 @@ namespace le
                 if (member->kind == slang::syntax::SyntaxKind::HierarchyInstantiation)
                 {
                     const auto &instantiation_syntax = member->as<slang::syntax::HierarchyInstantiationSyntax>();
-                    if (!range_has_diagnostic(diagnostics, instantiation_syntax.sourceRange()))
+                    const bool array = std::ranges::any_of(instantiation_syntax.instances, [](const auto *instance)
+                                                           { return instance->decl && !instance->decl->dimensions.empty(); });
+                    if (!array && !range_has_diagnostic(diagnostics, instantiation_syntax.sourceRange()))
                     {
                         process_instantiation(root, schematic_id, instantiation_syntax, ports_by_module, source_manager, unsplit);
                         continue;
                     }
-                    // Falls through to the logic-cloud fallback below - the
-                    // instantiation's own connection list has a diagnostic.
+                    // Falls through to the logic-cloud fallback below: an
+                    // array needs elaborating, or its connection list has a
+                    // diagnostic.
                 }
 
                 // Everything else at module scope (procedural blocks,
