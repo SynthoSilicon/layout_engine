@@ -971,3 +971,26 @@ namespace
         EXPECT_FALSE(empty.write().read_spef(le::test::scratch_path("in.spef")));
     }
 }
+
+// Either name of a net joined to another, as an assign joins them, reads to
+// the one net, which is written by its port's name.
+TEST_F(Spef, EitherNameOfJoinedNetsReadsToTheOneNet)
+{
+    {
+        le::WriteView view = write();
+        const le::NetId out = view.root().get_net_by_name(top, "out");
+        const le::NetId before = view.create_net({.schematic = top, .name = "before", .joined_to = out}).value();
+        ASSERT_TRUE(before.valid());
+    }
+    const std::string header = "*SPEF \"IEEE 1481-1998\"\n*DESIGN \"TOP\"\n*DIVIDER /\n*DELIMITER :\n*BUS_DELIMITER [ ]\n"
+                               "*T_UNIT 1 NS\n*C_UNIT 1 FF\n*R_UNIT 1 OHM\n*L_UNIT 1 HENRY\n";
+    for (const std::string name : {"before", "out"})
+    {
+        const auto report = read_text(header + "*D_NET " + name + " 3\n*CAP\n1 " + name + ":1 3\n*END\n");
+        ASSERT_TRUE(report.has_value()) << name << ": " << report.error();
+        const le::RcCornerId corner = read().root().get_rc_corner_ids().front();
+        EXPECT_TRUE(id("out", corner).valid()) << name;
+        EXPECT_FALSE(id("before", corner).valid()) << name;
+        EXPECT_NE(written(corner).find("out"), std::string::npos);
+    }
+}

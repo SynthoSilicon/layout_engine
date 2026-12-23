@@ -80,4 +80,21 @@ current_schematic $top
 create_pin -instance instance:u_leaf -name extra -net net:n1
 check "a new leaf pin on the net" [lsort [concat $n1_pins pin:u_leaf/extra]] [get_pins -leaf -of net:n1]
 
+# A net joined to another, as Verilog's assign does, is one with it.
+create_net -schematic $top -name joined_a
+create_net -schematic $top -name joined_b
+update_net net:joined_b -joined_to net:joined_a
+check "joined_to reads back" net:joined_a [get_properties net:joined_b .joined_to]
+check "one net" {net:joined_a net:joined_b} [lsort [get_nets -connected -of net:joined_b]]
+check "named by the first" net:joined_a [get_properties net:joined_b .canonical_net]
+update_net net:joined_b -use SIGNAL
+check "another change keeps it joined" net:joined_a [get_properties net:joined_b .joined_to]
+check_error "an unknown net to join" {update_net net:joined_b -joined_to net:nope} "*unknown net*"
+check_error "a net to itself" {update_net net:joined_b -joined_to net:joined_b} "*can't be joined to itself*"
+update_net net:joined_b -joined_to {}
+check "parted" net:joined_b [get_nets -connected -of net:joined_b]
+update_net net:joined_b -joined_to net:joined_a
+delete_net net:joined_a
+check "the net joined to is gone" {} [get_properties net:joined_b .joined_to]
+
 puts "PASS"

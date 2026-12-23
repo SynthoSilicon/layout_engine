@@ -64,6 +64,8 @@ namespace
         }
         bool chance(double p) { return std::uniform_real_distribution<>(0, 1)(rng) < p; }
 
+        bool joins = false; // whether edits also join nets, which rebuilds
+
         NetId add_net()
         {
             nets.push_back(root.create_net(NetData{.schematic = top_s, .name = "n" + std::to_string(fresh++)}));
@@ -110,7 +112,7 @@ namespace
         {
             const InstanceId instance = any_instance();
             const auto &pins = instance.valid() ? root.get_instance_pins(instance) : std::vector<PinId>{};
-            switch (std::uniform_int_distribution<int>(0, 11)(rng))
+            switch (std::uniform_int_distribution<int>(0, joins ? 12 : 11)(rng))
             {
             case 0: // resize, or a cell whose pin directions differ
                 if (instance.valid())
@@ -139,13 +141,13 @@ namespace
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
                 {
                     const bool ground = chance(0.5);
-                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, ground ? std::optional(SignalUse::GROUND) : std::nullopt, std::nullopt,
+                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, std::nullopt, ground ? std::optional(SignalUse::GROUND) : std::nullopt, std::nullopt,
                                     /*clear_use=*/!ground);
                 }
                 break;
             case 8:
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
-                    root.update_net(net, SchematicId{}, std::nullopt, "r" + std::to_string(fresh++), std::nullopt, std::nullopt);
+                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, "r" + std::to_string(fresh++), std::nullopt, std::nullopt);
                 break;
             case 9: // a pin added to or removed from an existing cell
                 if (instance.valid() && chance(0.5))
@@ -172,6 +174,11 @@ namespace
                     for (auto it = retired.rbegin(); it != retired.rend(); ++it)
                         root.restore(it->first, it->second);
                 }
+                break;
+            case 12: // one signal with another net, or no longer
+                if (const NetId net = any_net(); net.valid() && net != nets.front())
+                    if (const NetId other = any_net(); other != net && other != nets.front())
+                        root.update_net(net, SchematicId{}, std::nullopt, chance(0.4) ? NetId{} : other, std::nullopt, std::nullopt, std::nullopt);
                 break;
             }
         }
@@ -233,6 +240,34 @@ TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
         ++patched_steps;
     }
     EXPECT_EQ(patched_steps, 300);
+}
+
+// Joining nets changes how segments merge: an update says it can't be
+// patched, or leaves what a rebuild gives.
+TEST(FlatConnectivityUpdate, RandomJoinsRebuildOrMatchARebuild)
+{
+    Netlist n(60);
+    n.joins = true;
+    auto flat = FlatConnectivity::build(n.root, n.top).value();
+    int patched = 0, rebuilt = 0;
+    for (int step = 0; step < 400; ++step)
+    {
+        const std::uint64_t since = n.root.change_log().end_sequence();
+        n.edit();
+        auto fresh = FlatConnectivity::build(n.root, n.top).value();
+        if (flat->update(n.root, n.root.change_log(), since))
+        {
+            ++patched;
+            ASSERT_EQ(difference(*flat, *fresh), "") << "step " << step;
+        }
+        else
+        {
+            ++rebuilt;
+            flat = fresh;
+        }
+    }
+    EXPECT_GT(patched, 0);
+    EXPECT_GT(rebuilt, 0);
 }
 
 TEST(FlatConnectivityUpdate, ChangesSinceAnOldVersionAreTheirUnion)

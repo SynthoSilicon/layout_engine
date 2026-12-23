@@ -591,8 +591,10 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   Instances, or a placeholder. `connectivity(top, {.leaf_designs = {...}})`
   stops at more (a macro, or a cell with a gate-level netlist); each leaf
   set is a separate snapshot.
-- **Canonical segment:** the highest one, the first by Net name among
-  several in one Schematic. Name a net this way wherever two tools must
+- **Joined nets:** Verilog's `assign y = a` keeps both Nets and sets
+  `y`'s `joined_to` to `a`; they are segments of one net.
+- **Canonical segment:** the highest one. Among several in one Schematic,
+  a Port's Net, then the first by Net name. Name a net this way wherever two tools must
   agree, as `NetParasitics.net` does (`docs/PARASITICS.md`).
 - **Schematics only:** connectivity comes from Schematics (Instances, Pins,
   Nets, Ports), never Layouts or Placements; map a leaf to its Placement
@@ -605,7 +607,7 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
 - **Cost and lifetime:** built on first use, then patched as each write
   ends: a resize, a pin reconnected, a cell or Net added, removed or
   renamed costs about the size of the edit. What changes how segments
-  merge (a Port, a hierarchical Instance or Pin, an edit in a Schematic
+  merge (a Port, a Net joined to another, a hierarchical Instance or Pin, an edit in a Schematic
   placed more than once), a read or `link`, or a leaf Design gaining a
   Schematic makes the next call rebuild it (about 0.6 s for a million flat
   cells). Cells' Abstracts and Terminals are taken as fixed. What you get

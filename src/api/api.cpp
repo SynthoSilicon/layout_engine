@@ -1456,6 +1456,10 @@ namespace le::edit
             if (std::expected<void, std::string> cleared = update_port(handle, port_id, {.net = NetId{}}); !cleared)
                 return fail(cleared);
 
+        for (const NetId joined : std::vector<NetId>(root.get_net_joined_nets(net_id)))
+            if (std::expected<void, std::string> cleared = update_net(handle, joined, {.joined_to = NetId{}}); !cleared)
+                return fail(cleared);
+
         const LayoutId layout_id = schematic ? root.get_design_layout(schematic->design) : LayoutId{};
         if (layout_id.valid())
         {
@@ -1519,7 +1523,7 @@ namespace le::edit
         editing::Transaction *txn = handle.command_history.current();
 
         const NetData before_net = *existing_net;
-        if (!root.update_net(net_id, SchematicId{}, std::nullopt, std::optional<std::string>(new_name), std::nullopt, std::nullopt))
+        if (!root.update_net(net_id, SchematicId{}, std::nullopt, std::nullopt, std::optional<std::string>(new_name), std::nullopt, std::nullopt))
         {
             step.fail();
             return std::unexpected("a sibling Net with this name already exists");

@@ -23,7 +23,8 @@ Hand-written here:
   (a Shape or a Wire).
 - `flat_connectivity.*`: `FlatConnectivity`, one top Design's nets merged
   across hierarchy, as dense indices, from Schematics plus leaf cells'
-  Terminals (never Placements). Built by `Read/WriteView::connectivity`,
+  Terminals (never Placements), and by `Net.joined_to` (a Verilog
+  `assign`). Built by `Read/WriteView::connectivity`,
   cached on the `LeHandle` per top and leaf set, and patched from the change
   log as each write ends (`update`: stable indices, removed objects left as
   dead slots, `changes_since(version)`); copy-on-write if a snapshot is still
