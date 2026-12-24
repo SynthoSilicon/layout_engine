@@ -378,6 +378,12 @@ namespace
             case le::ChangeKlass::Placement:
                 out.placements.push_back(le::PlacementId{entry.index, entry.generation});
                 return;
+            // A net's non-default rule sets its wires' width.
+            case le::ChangeKlass::Net:
+                for (const le::RouteId route : root.get_net_routes(le::NetId{entry.index, entry.generation}))
+                    for (const le::WireId wire : root.get_route_wires(route))
+                        out.shapes.push_back(le::GeometryId::of(wire));
+                return;
             // Not selectable here, and no effect on what is.
             case le::ChangeKlass::Layer:
             case le::ChangeKlass::Terminal:
@@ -388,7 +394,6 @@ namespace
             case le::ChangeKlass::Track:
             case le::ChangeKlass::GCellGrid:
             case le::ChangeKlass::Region:
-            case le::ChangeKlass::Net:
             case le::ChangeKlass::NetBus:
             case le::ChangeKlass::Instance:
             case le::ChangeKlass::Pin:

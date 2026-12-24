@@ -600,6 +600,14 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   them to the Net, and keeps them if the Net's Routes have different ones:
   `le::routing_rule(root, route)` and `le::routing_shield_nets(root, route)`
   give what applies.
+- **Wire widths:** `le::wire_width(root, wire, width_index)` gives a segment's
+  or via's width. Index 0 is the wire's default: the layer's width in its
+  net's rule, in its `taper_rule` if it `is_taper`, else the layer's own.
+  In a loop over one wire, get `le::wire_default_width(root, wire)` once and
+  use `le::wire_width(wire, width_index, default_width)`. Don't keep either:
+  they change with the net's rule. A `le::WireBuilder` for regular wiring
+  needs `le::default_routing_width` as its default. A route's Shapes (a
+  diagonal segment, say) keep the width they were read with.
 - **Canonical segment:** the highest one. Among several in one Schematic,
   a Port's Net, then the first by Net name. Name a net this way wherever two tools must
   agree, as `NetParasitics.net` does (`docs/PARASITICS.md`).
@@ -1474,6 +1482,9 @@ The first version.
 - Overlays: `Registry::add_overlay`, `OverlayContext`, `request_redraw()`.
 - A net's non-default rule and shield nets: `Net.non_default_rule`,
   `Net.shield_nets`, `le::routing_rule` and `le::routing_shield_nets`.
+- Wire widths that follow the rule: `le::wire_width`, `le::wire_default_width`,
+  `le::default_routing_width`, `is_taper` and `taper_rule` on `Wire` and
+  `Shape`, and `Net.routes`.
 - `with_data<T>()` on `ExtensionContext`, `OverlayContext` and
   `ExtGuiContext` (added in 0.3, without a version bump: it can't break an
   extension).

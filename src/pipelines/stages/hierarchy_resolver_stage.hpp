@@ -927,8 +927,9 @@ namespace le
                     if (wire->segments.empty())
                         continue;
                     RenderShape wiring;
+                    const int64_t default_width = wire_default_width(root, *wire);
                     for_each_wire_path(*wire, [&](std::size_t first, std::size_t last)
-                                       { wiring.paths.push_back(wire_path(root, *wire, first, last)); });
+                                       { wiring.paths.push_back(wire_path(*wire, first, last, default_width)); });
                     const ViewLayerId view_layer = view_layers.find(wire->layer, ViewLayerPurpose::ROUTE);
                     shapes_by_layer[view_layer].push_back(std::move(wiring));
                     recorder.record(view_layer, GeometryId::of(wire_id));
@@ -1449,8 +1450,14 @@ namespace le
                     }
                     dirty.declared_bbox_changed = true; // Abstract.size, say
                     return;
-                // Logical connectivity and property metadata: nothing drawn.
+                // A net's non-default rule sets the width of its wires, in
+                // every Layout routing it.
                 case ChangeKlass::Net:
+                    for (const RouteId route : root.get_net_routes(NetId{entry.index, entry.generation}))
+                        mark_route(ChangeParent{.klass = ChangeKlass::Route, .index = route.index, .generation = route.generation},
+                                   ancestor(root.change_parent_of(ChangeKlass::Route, route.index, route.generation), ChangeKlass::Layout));
+                    return;
+                // Logical connectivity and property metadata: nothing drawn.
                 case ChangeKlass::NetBus:
                 case ChangeKlass::Instance:
                 case ChangeKlass::Pin:

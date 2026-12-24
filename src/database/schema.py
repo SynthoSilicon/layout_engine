@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.59.0",
+    version="0.60.0",
     classes=[
         Klass(
             name="Technology",
@@ -1756,6 +1756,18 @@ schema = Schema(
                     type="ShapeViaIterate",
                     is_list=True,
                 ),
+                Field(
+                    name="is_taper",
+                    description="For a route's shape: whether it is tapered regular wiring (DEF NETS TAPER/TAPERRULE), as for a Wire. Its paths keep their own widths",
+                    type="bool",
+                    example=True,
+                ),
+                Field(
+                    name="taper_rule",
+                    description="For a route's tapered shape: the non-default rule it uses in place of its net's (DEF NETS TAPERRULE)",
+                    type="NonDefaultRule",
+                    is_optional=True,
+                ),
             ],
         ),
         Klass(
@@ -3029,7 +3041,7 @@ schema = Schema(
             fields=[
                 Field(name="layout", description="Parent layout", type="Layout", parent="routes"),
                 Field(name="name", description="The name of the net this routes, as read - unique within its layout. See net for the resolved link", type="str", example="clk", index=True, unique_per_parent=True),
-                Field(name="net", description="The logical Net this routes, resolved by `link` against `name`", type="Net", is_optional=True),
+                Field(name="net", description="The logical Net this routes, resolved by `link` against `name`", type="Net", is_optional=True, inverse="routes"),
                 Field(name="width", example=200, description="Routing width override, in database units (DEF SPECIALNETS WIDTH) - SPECIALNETS only", type="dbu", is_optional=True),
                 Field(name="voltage", example=1.8, description="Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only", type="double", is_optional=True),
                 Field(name="use", description="What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset", type="SignalUse", example="POWER", is_optional=True),
@@ -3054,7 +3066,9 @@ schema = Schema(
                 Field(name="is_special", description="Whether this is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS)", type="bool", example=True),
                 Field(name="segments", description="Wire segments, in path order: a segment that continues the one before it shares that segment's end point", type="WireSegment", is_list=True, create_excluded=True),
                 Field(name="vias", description="Vias placed on this layer's paths", type="WireVia", is_list=True, create_excluded=True),
-                Field(name="widths", description="Widths other than the layer's default width, in database units - a segment or via with width index i > 0 has widths[i - 1]", type="dbu", is_list=True, create_excluded=True),
+                Field(name="widths", description="Widths other than the wire's default width, in database units - a segment or via with width index i > 0 has widths[i - 1]. The default is the layer's width in the net's non-default rule (regular wiring) or taper_rule (tapered wiring), else the layer's own", type="dbu", is_list=True, create_excluded=True),
+                Field(name="is_taper", description="Whether this regular wiring is tapered (DEF NETS TAPER/TAPERRULE): it has the default width of taper_rule, or of the layer if there is none, in place of its net's rule's", type="bool", example=True),
+                Field(name="taper_rule", description="The non-default rule tapered wiring uses in place of its net's (DEF NETS TAPERRULE)", type="NonDefaultRule", is_optional=True),
             ],
         ),
         Klass(
@@ -3067,7 +3081,7 @@ schema = Schema(
                 Field(name="length", description="Signed length along the segment's axis, in database units - the end is (x + length, y), or (x, y + length) when vertical", type="dbu32"),
                 Field(name="vertical", description="Whether the segment runs along y", type="bool", example=False),
                 Field(name="continues", description="Whether the segment continues the path of the segment before it", type="bool", example=False),
-                Field(name="width_index", description="0 for the layer's default width, else i for the Wire's widths[i - 1]", type="unsigned char", example=0),
+                Field(name="width_index", description="0 for the Wire's default width, else i for the Wire's widths[i - 1]", type="unsigned char", example=0),
                 Field(name="mask", description="MASK color (DEF 5.8), 0 for none", type="unsigned char", example=0),
             ],
         ),
@@ -3081,7 +3095,7 @@ schema = Schema(
                 Field(name="x", description="Origin x, in database units", type="dbu32"),
                 Field(name="y", description="Origin y, in database units", type="dbu32"),
                 Field(name="orientation", description="The via's orientation", type="Orientation"),
-                Field(name="width_index", description="The width of the path at this via: 0 for the layer's default width, else i for the Wire's widths[i - 1]", type="unsigned char", example=0),
+                Field(name="width_index", description="The width of the path at this via: 0 for the Wire's default width, else i for the Wire's widths[i - 1]", type="unsigned char", example=0),
                 Field(name="mask", description="MASK color (5.8) - a combined up-to-3-digit number: top*100 + cut*10 + bottom", type="unsigned short", example=0),
             ],
         ),

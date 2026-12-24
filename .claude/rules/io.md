@@ -50,9 +50,9 @@ paths:
   another cell is an error and skipped). `defrInit` keeps an
   earlier read's callbacks; each read calls `defrUnsetCallbacks` first.
 - Routed geometry is a compact `Wire` per (Route, layer, routing status,
-  SHAPE, shielded net): 16-byte int32
+  SHAPE, shielded net, TAPER/TAPERRULE): 16-byte int32
   Manhattan segments (a `continues` flag keeps multi-point paths, a
-  width index the non-default widths) and vias referencing a `Via`/
+  width index the widths other than the wire's default) and vias referencing a `Via`/
   `LayoutVia`. What a Wire can't hold (diagonal or out-of-range
   segments, via arrays, unknown via names, RECTs, POLYGONs) stays in a
   route Shape on that layer with the same status/SHAPE fields.
@@ -60,6 +60,11 @@ paths:
   `wire_to_shape`'s Shape (path i, via i, and its status/SHAPE) and
   stores edits back with `shape_to_wire`; selection pieces, chunk sources and shape-op inputs
   carry a Shape or a Wire.
+- A Wire's default width (`wire_default_width`) is looked up, not stored: the
+  net's rule's for regular wiring, the taper rule's or layer's for tapered
+  wiring, the layer's for special wiring. So a change of rule changes the
+  wires, and the resolver redraws a changed Net's Routes. A route Shape's
+  paths keep the width they were read with.
 - DEF values are already in database units; `DEFReader` rescales them
   (`unit_scale_`) when the file's UNITS disagree with the Technology's.
   That includes NONDEFAULTRULES LAYER WIDTH/SPACING/..., which LEF gives in

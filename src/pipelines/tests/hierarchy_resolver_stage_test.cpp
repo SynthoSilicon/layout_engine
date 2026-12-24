@@ -685,7 +685,7 @@ TEST_F(IncrementalFixture, EditingAndDeletingARouteRebuildsOnlyTheRoutesChunk)
     const ShapeId shape = root.create_shape(ShapeData{.owner = le::ShapeOwner::route(route), .layer = m1, .rects = {Rect{.ll = Point{0, 0}, .ur = Point{50, 5}}}});
     const HierarchyResolverOutput before = runner.run(view_layers_handle, 0, options_for(HierarchyId{top_layout}, 2));
 
-    ASSERT_TRUE(root.update_shape(shape, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{0, 0}, .ur = Point{80, 5}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    ASSERT_TRUE(root.update_shape(shape, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{0, 0}, .ur = Point{80, 5}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     const HierarchyResolverOutput edited = rerun_and_compare();
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
     EXPECT_EQ(rebuilt_chunks(before, edited, HierarchyId{top_layout}), 1u); // its route tile
@@ -743,6 +743,59 @@ TEST_F(IncrementalFixture, AWireDrawsOnItsLayersRouteRowAndAnEditToItRebuildsOnl
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
 }
 
+// What each saved route tile depends on for a wire's width: its net's rule,
+// the rule itself and the wire's own taper.
+TEST_F(IncrementalFixture, AWireIsRedrawnWhenItsNetsRuleOrTaperChanges)
+{
+    const DesignId top = root.get_layout(top_layout)->design;
+    const SchematicId schematic = root.create_schematic(SchematicData{.design = top});
+    const NonDefaultRuleId rule = root.create_non_default_rule(NonDefaultRuleData{.technology = technology_id, .name = "WIDE"});
+    const NonDefaultRuleLayerId rule_layer = root.create_non_default_rule_layer(NonDefaultRuleLayerData{.non_default_rule = rule, .layer_name = "M1", .width = 40});
+    const NetId net = root.create_net(NetData{.schematic = schematic, .name = "clk"});
+    const RouteId route = root.create_route(RouteData{.layout = top_layout, .name = "clk", .net = net});
+    WireBuilder builder(root, m1);
+    ASSERT_TRUE(builder.add_path(Path{.width = root.get_layer(m1)->width.value_or(0), .polygon = {.points = {Point{0, 0}, Point{50, 0}}}}));
+    const WireId wire = root.create_wire(std::move(builder).build(route));
+    const auto drawn_width = [&](const HierarchyResolverOutput &output)
+    {
+        std::vector<int64_t> widths;
+        for (const ViewShapeChunk &chunk : output.view_data.at(HierarchyId{top_layout}).chunks)
+            if (const auto found = chunk.shapes->find(view_layers.find(m1, ViewLayerPurpose::ROUTE)); found != chunk.shapes->end())
+                for (const RenderShape &shape : found->second)
+                    for (const Path &path : shape.paths)
+                        widths.push_back(path.width);
+        EXPECT_EQ(widths.size(), 1u);
+        return widths.empty() ? -1 : widths.front();
+    };
+    const int64_t layer_width = root.get_layer(m1)->width.value_or(0);
+    const HierarchyResolverOutput before = runner.run(view_layers_handle, 0, options_for(HierarchyId{top_layout}, 2));
+    EXPECT_EQ(drawn_width(before), layer_width);
+
+    root.get_net(net)->non_default_rule = rule;
+    root.note_net_changed(net);
+    const HierarchyResolverOutput ruled = rerun_and_compare();
+    EXPECT_TRUE(runner.stage().last_compute_was_incremental());
+    EXPECT_EQ(rebuilt_chunks(before, ruled, HierarchyId{top_layout}), 1u); // its route tile
+    EXPECT_EQ(drawn_width(ruled), 40);
+
+    root.get_non_default_rule_layer(rule_layer)->width = 60;
+    root.note_non_default_rule_layer_changed(rule_layer);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
+
+    root.get_wire(wire)->is_taper = true;
+    root.note_wire_changed(wire);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), layer_width);
+    EXPECT_TRUE(runner.stage().last_compute_was_incremental());
+    root.get_wire(wire)->is_taper = false;
+    root.note_wire_changed(wire);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
+
+    // The route still names the deleted net, which gives no rule.
+    ASSERT_TRUE(root.delete_net(net));
+    EXPECT_EQ(drawn_width(rerun_and_compare()), layer_width);
+    EXPECT_TRUE(runner.stage().last_compute_was_incremental());
+}
+
 TEST_F(IncrementalFixture, EditingACellsTerminalRebuildsOnlyThatCell)
 {
     const HierarchyResolverOutput before = runner.run(view_layers_handle, 0, options_for(HierarchyId{top_layout}, 2));
@@ -750,7 +803,7 @@ TEST_F(IncrementalFixture, EditingACellsTerminalRebuildsOnlyThatCell)
     ShapeId terminal_shape;
     root.for_each_shape_id([&](ShapeId id)
                            { if (root.get_shape(id)->terminal_port().valid()) terminal_shape = id; });
-    ASSERT_TRUE(root.update_shape(terminal_shape, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{1, 1}, .ur = Point{3, 3}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    ASSERT_TRUE(root.update_shape(terminal_shape, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{1, 1}, .ur = Point{3, 3}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     const HierarchyResolverOutput &after = rerun_and_compare();
 
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
@@ -765,7 +818,7 @@ TEST_F(IncrementalFixture, ChangingACellsBoundaryRebuildsThePlacementsOfIt)
     ShapeId boundary;
     root.for_each_shape_id([&](ShapeId id)
                            { if (root.get_shape(id)->abstract() == leaf_abstract) boundary = id; });
-    ASSERT_TRUE(root.update_shape(boundary, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{0, 0}, .ur = Point{20, 30}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    ASSERT_TRUE(root.update_shape(boundary, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::vector<Rect>{Rect{.ll = Point{0, 0}, .ur = Point{20, 30}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     rerun_and_compare();
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
 }
@@ -855,8 +908,8 @@ TEST_F(IncrementalFixture, EditsInABigLayoutRebuildOnlyTheirTiles)
     EXPECT_GT(before.view_data.at(HierarchyId{block_layout}).placement_tiles.size(), 1u);
 
     // One route shape: its tile only.
-    ASSERT_TRUE(root.update_shape(route_shapes[2525], std::nullopt, std::nullopt, std::nullopt, std::nullopt,
-                                  std::vector<Rect>{Rect{.ll = Point{1250, 2500}, .ur = Point{1290, 2505}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    ASSERT_TRUE(root.update_shape(route_shapes[2525], std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                  std::vector<Rect>{Rect{.ll = Point{1250, 2500}, .ur = Point{1290, 2505}}}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     const HierarchyResolverOutput route_edited = rerun_and_compare();
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
     EXPECT_EQ(rebuilt_chunks(before, route_edited, HierarchyId{top_layout}), 1u);

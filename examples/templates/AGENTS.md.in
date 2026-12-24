@@ -211,7 +211,8 @@ write one from.
   the next read copy the whole snapshot. Keep `version()` and ask
   `changes_since(version)` instead. A net's non-default rule and shield nets
   are on each `Net` segment; for a Route, use `le::routing_rule` and
-  `le::routing_shield_nets`.
+  `le::routing_shield_nets`. A wire's width is `le::wire_width`, which
+  follows the rule: never keep it.
 - **GUI** ("GUI", "Modes", "Your own icons"): `GUI_SOURCES` define
   `void le_ext_xyz_ext_register_gui(le::ext::GuiRegistry &registry)`:
   `add_window`, `add_menu_item`, `add_toolbar_button`, `add_key_binding`,
