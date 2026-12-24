@@ -155,6 +155,10 @@ foreach package {msgcat http tcltest platform platform::shell} {
         endif()
     endforeach()
 endif()
+# Tcl refuses package paths inside each other, as this one makes them, and
+# le_shell starts all the same.
+run_probe(output LE_BUNDLED_LIBRARIES=all "TCL8_6_TM_PATH=${work_dir}")
+
 run_probe(output LE_BUNDLED_LIBRARIES=all)
 string(FIND "${output}" "child unset\n" at)
 if(at EQUAL -1)
