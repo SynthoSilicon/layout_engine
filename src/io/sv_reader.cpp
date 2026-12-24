@@ -1585,10 +1585,14 @@ namespace le
         messages_.clear();
         root_ = &root;
 
+        // One per read: a SourceManager never looks again at a path it has
+        // opened, or failed to open. Declared before everything that points
+        // into its text.
+        slang::SourceManager source_manager;
         std::vector<std::shared_ptr<slang::syntax::SyntaxTree>> trees;
         for (const auto &filename : filenames)
         {
-            auto tree = slang::syntax::SyntaxTree::fromFile(filename);
+            auto tree = slang::syntax::SyntaxTree::fromFile(filename, source_manager);
             if (!tree)
             {
                 const std::string msg = fmt::format("read_netlist: failed to open '{}': {}", filename, tree.error().second);
@@ -1613,7 +1617,6 @@ namespace le
         for (const auto &tree : trees)
             compilation.addSyntaxTree(tree);
 
-        const auto &source_manager = slang::syntax::SyntaxTree::getDefaultSourceManager();
         const auto &design_root = compilation.getRoot();
 
         ConnectionErrors connection_errors(source_manager);
@@ -2011,10 +2014,14 @@ namespace le
         messages_.clear();
         root_ = &root;
 
+        // One per read: a SourceManager never looks again at a path it has
+        // opened, or failed to open. Declared before everything that points
+        // into its text.
+        slang::SourceManager source_manager;
         std::vector<std::shared_ptr<slang::syntax::SyntaxTree>> trees;
         for (const auto &filename : filenames)
         {
-            auto tree = slang::syntax::SyntaxTree::fromFile(filename);
+            auto tree = slang::syntax::SyntaxTree::fromFile(filename, source_manager);
             if (!tree)
             {
                 const std::string msg = fmt::format("read_rtl: failed to open '{}': {}", filename, tree.error().second);
@@ -2031,8 +2038,6 @@ namespace le
 
         library_id_ = le::get_or_create_library(root, library_name);
         read_designs_.clear();
-
-        const auto &source_manager = slang::syntax::SyntaxTree::getDefaultSourceManager();
 
         // First pass: every module's own name -> ordered port list,
         // collected across all files - so a positional connection

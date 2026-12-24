@@ -688,8 +688,7 @@ namespace
 
         explicit SourceRead(const std::string &source, bool netlist = true)
         {
-            static int count = 0; // slang keeps a file's text by its path
-            const std::string path = le::test::scratch_path("connections_" + std::to_string(count++) + ".v");
+            const std::string path = le::test::scratch_path("source_read.v");
             std::ofstream(path) << source;
             result = netlist ? reader.read_netlist({path}, root, "test_lib") : reader.read_rtl({path}, root, "test_lib");
             std::filesystem::remove(path);
@@ -1235,3 +1234,76 @@ TEST(SVReaderGates, GatesAreLeftOutWithAWarning)
     EXPECT_NE(gates.messages().find("1 module(s) with only logic or built-in gates, which aren't read, and no instances were read: top"), std::string::npos)
         << gates.messages();
 }
+
+namespace
+{
+    // One read of `path` into a Root of its own: the Designs that have a
+    // Schematic, each with its Instances, "top(u1 u2) sub()"; the error
+    // code if the read failed.
+    std::string read_modules(const std::string &path, bool netlist)
+    {
+        Root root;
+        SVReader reader;
+        const int result = netlist ? reader.read_netlist({path}, root, "test_lib") : reader.read_rtl({path}, root, "test_lib");
+        if (result != 0)
+            return "failed " + std::to_string(result);
+        std::string text;
+        root.for_each_schematic_id([&](SchematicId id)
+        {
+            text += (text.empty() ? "" : " ") + root.get_design(root.get_schematic(id)->design)->name + "(";
+            const std::vector<InstanceId> instances = root.get_schematic_instances(id);
+            for (size_t i = 0; i < instances.size(); ++i)
+                text += (i ? " " : "") + root.get_instance(instances[i])->name;
+            text += ")";
+        });
+        return text;
+    }
+
+    // SVReader's two readers: true is read_netlist, false read_rtl.
+    class SVReaderReread : public testing::TestWithParam<bool>
+    {
+    protected:
+        static void write(const std::string &path, const std::string &text) { std::ofstream(path) << text; }
+    };
+}
+
+TEST_P(SVReaderReread, AnEditedFileGivesItsNewContents)
+{
+    const std::string path = le::test::scratch_path("edited.v");
+    write(path, "module top (input a); CELL u1 (.A(a)); endmodule\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u1)");
+    write(path, "module top (input a); CELL u1 (.A(a)); CELL u2 (.A(a)); endmodule\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u1 u2)");
+}
+
+TEST_P(SVReaderReread, AnEditedIncludeGivesItsNewContents)
+{
+    const std::string path = le::test::scratch_path("includes.v");
+    const std::string included = le::test::scratch_path("included.vh");
+    write(path, "module top (input a);\n`include \"included.vh\"\nendmodule\n");
+    write(included, "CELL u1 (.A(a));\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u1)");
+    write(included, "CELL u2 (.A(a));\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u2)");
+}
+
+TEST_P(SVReaderReread, AFileCreatedAfterAFailedReadIsRead)
+{
+    const std::string path = le::test::scratch_path("created_later.v");
+    std::filesystem::remove(path);
+    EXPECT_EQ(read_modules(path, GetParam()), "failed 1");
+    write(path, "module top (input a); CELL u1 (.A(a)); endmodule\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u1)");
+}
+
+TEST_P(SVReaderReread, ADeletedFileFailsToRead)
+{
+    const std::string path = le::test::scratch_path("deleted.v");
+    write(path, "module top (input a); CELL u1 (.A(a)); endmodule\n");
+    EXPECT_EQ(read_modules(path, GetParam()), "top(u1)");
+    std::filesystem::remove(path);
+    EXPECT_EQ(read_modules(path, GetParam()), "failed 1");
+}
+
+INSTANTIATE_TEST_SUITE_P(Readers, SVReaderReread, testing::Bool(),
+                         [](const testing::TestParamInfo<bool> &info) { return info.param ? "Netlist" : "Rtl"; });
