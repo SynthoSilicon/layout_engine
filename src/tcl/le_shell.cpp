@@ -209,6 +209,13 @@ namespace
         {
             return TCL_ERROR;
         }
+        // Tcl's packages that are modules, msgcat (which `clock` needs)
+        // among them: Tcl looks for them where it was built to, not in its
+        // script library.
+        if (!g_bundled_tcl_library.empty() && Tcl_Eval(interp, "::tcl::tm::path add [file join $tcl_library tcl8]") != TCL_OK)
+        {
+            return TCL_ERROR;
+        }
 
         const std::string load_command = "load {" + g_module_path + "} le_tcl";
         if (Tcl_Eval(interp, load_command.c_str()) != TCL_OK)

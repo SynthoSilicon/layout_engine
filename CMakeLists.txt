@@ -1242,22 +1242,33 @@ if(SWIG_FOUND AND TCL_FOUND)
     # when the host lacks it (or has an older C++ runtime), then starts
     # le_shell.bin (cmake/bundle_runtime.cmake, src/tcl/le_shell_launcher.sh).
     # The script library must be the linked libtcl's own: init.tcl requires
-    # its exact patch level.
+    # its exact patch level. Tcl's own packages that are modules (.tm files)
+    # are outside it, where each distribution chooses, so tclsh says where;
+    # `clock` needs msgcat.
     set(LE_TCL_SCRIPT_LIBRARY "")
+    set(LE_TCL_PACKAGE_FILES "")
     if(TCL_TCLSH)
         file(STRINGS "${TCL_INCLUDE_PATH}/tcl.h" tcl_patch_line REGEX "^#define[ \t]+TCL_PATCH_LEVEL")
         string(REGEX MATCH "\"([^\"]+)\"" _ "${tcl_patch_line}")
         set(tcl_header_patch_level "${CMAKE_MATCH_1}")
-        file(WRITE ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl "puts \"\[info library\]\\n\[info patchlevel\]\"\n")
+        file(WRITE ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl [=[
+puts [info library]
+puts [info patchlevel]
+foreach directory [::tcl::tm::path list] {
+    foreach file [glob -nocomplain -directory $directory msgcat-*.tm http-*.tm tcltest-*.tm platform-*.tm platform/shell-*.tm] {
+        puts $file
+    }
+}
+]=])
         execute_process(COMMAND ${TCL_TCLSH} ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl
             OUTPUT_VARIABLE tcl_query RESULT_VARIABLE tcl_query_result OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         string(REPLACE "\n" ";" tcl_query "${tcl_query}")
         list(LENGTH tcl_query tcl_query_lines)
-        if(tcl_query_result EQUAL 0 AND tcl_query_lines EQUAL 2)
-            list(GET tcl_query 0 tcl_script_library)
-            list(GET tcl_query 1 tcl_patch_level)
+        if(tcl_query_result EQUAL 0 AND tcl_query_lines GREATER_EQUAL 2)
+            list(POP_FRONT tcl_query tcl_script_library tcl_patch_level)
             if(tcl_patch_level STREQUAL tcl_header_patch_level AND IS_DIRECTORY "${tcl_script_library}")
                 set(LE_TCL_SCRIPT_LIBRARY "${tcl_script_library}")
+                set(LE_TCL_PACKAGE_FILES "${tcl_query}")
             endif()
         endif()
     endif()
@@ -1266,6 +1277,7 @@ if(SWIG_FOUND AND TCL_FOUND)
         set(LE_BUNDLE_SHELL \"$<TARGET_FILE:le_shell>\")
         set(LE_BUNDLE_TCL_MODULE \"$<TARGET_FILE:le_tcl>\")
         set(LE_BUNDLE_TCL_LIBRARY \"${LE_TCL_SCRIPT_LIBRARY}\")
+        set(LE_BUNDLE_TCL_PACKAGE_FILES \"${LE_TCL_PACKAGE_FILES}\")
         set(LE_BUNDLE_PACKAGE_LICENSES \"${LE_BUNDLE_PACKAGE_LICENSES}\")
         set(LE_BUNDLE_LICENSES_REQUIRED ${LE_BUNDLE_LICENSES_REQUIRED})" COMPONENT bundle)
     install(SCRIPT cmake/bundle_runtime.cmake COMPONENT bundle)
