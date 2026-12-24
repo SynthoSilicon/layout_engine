@@ -124,7 +124,8 @@ def tcl_reference_token_checks(klass, command: str) -> str:
         example = "<name>" if rf._type_klass.tcl_id_is_name() else "<N>"
         if rf.is_list:
             lines.append(f"    foreach token $opts(-{rf.name}) {{")
-            lines.append(f"        if {{![{snake}_token_resolves $token]}} {{")
+            given = "$token ne {} && " if rf.unset_elements else ""
+            lines.append(f"        if {{{given}![{snake}_token_resolves $token]}} {{")
             lines.append(f"            error \"{command}: unknown {snake} \\\"$token\\\" in -{rf.name} - expected {snake}:{example} tokens\"")
             lines.append("        }")
             lines.append("    }")

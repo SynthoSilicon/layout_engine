@@ -142,7 +142,9 @@ namespace le::edit
                 uint32_t node = 0;
                 double farads = 0;
                 // The other end, in the file being read (a net's index in
-                // the file) or in an object already here.
+                // the file) or in an object already here (unset if its
+                // neighbours aren't known). other_node is kNone for one that
+                // isn't in the file.
                 size_t file_net = kNoNet;
                 NetParasiticsId object;
                 uint32_t other_node = 0;
@@ -344,7 +346,11 @@ namespace le::edit
             for (const SpefNet::Coupling &c : net.couplings)
             {
                 const auto [other, other_node] = owners.at(c.other);
-                part.couplings.push_back({.node = c.node, .farads = c.farads * options.scale_coupling, .file_net = other, .object = {}, .other_node = other_node});
+                part.couplings.push_back({.node = c.node,
+                                          .farads = c.farads * options.scale_coupling,
+                                          .file_net = other,
+                                          .object = {},
+                                          .other_node = other == kNoNet ? kNone : other_node});
             }
             if (net.reduced)
                 part.reduced = SpefNet::Reduced{net.reduced->near * options.scale_cap, net.reduced->r * options.scale_res, net.reduced->far * options.scale_cap};
@@ -629,8 +635,8 @@ namespace le::edit
                         if (c.other_node < targets[other].renumbered.size())
                             other_node = targets[other].renumbered[c.other_node];
                     }
-                    else if (c.object.valid())
-                        other_node = c.other_node; // an object that stays as it is
+                    else
+                        other_node = c.other_node; // an object that stays as it is, or unknown neighbours
                     if (other_node == kNone || other == self)
                     {
                         ++target.grounded;
@@ -1046,7 +1052,7 @@ namespace le::edit
         if (counts.skipped)
             spdlog::warn("write_spef: skipped {} network(s) of nets not in the current design", counts.skipped);
         if (counts.grounded_couplings)
-            spdlog::warn("write_spef: {} coupling capacitance(s) reach nets not written, grounded", counts.grounded_couplings);
+            spdlog::warn("write_spef: {} coupling capacitance(s) reach nets not known or not written, grounded", counts.grounded_couplings);
         spdlog::info("write_spef: {} net(s) of RC corner {} written to '{}'", counts.nets, data->name, path);
         return {};
     }

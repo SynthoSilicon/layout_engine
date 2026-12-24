@@ -77,6 +77,10 @@ namespace le::ext
             cc_farads_.push_back(farads);
         }
 
+        /// @brief A coupling capacitance from `node` to neighbours that aren't
+        /// known, as before routing.
+        void add_coupling(uint32_t node, double farads) { add_coupling(node, NetParasiticsId{}, 0, farads); }
+
         /// @brief A reduced pi model (SPEF *R_NET): near capacitance,
         /// resistance, far capacitance.
         void set_reduced(double c1, double r, double c2)

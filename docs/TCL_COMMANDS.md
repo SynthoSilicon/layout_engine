@@ -2528,7 +2528,7 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-net` | `token` | yes | The net, in the placement it was extracted for |
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement |
-| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance |
+| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; \{\} where the neighbours aren't known, as before routing |
 | `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file |
 | `-source` | `str` | yes | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | yes | How many nodes the network has, numbered from 0 |
@@ -2543,7 +2543,7 @@ Creates a NetParasitics and returns its token. NetParasitics: The RC network of 
 | `-cap_node` | `uint...` | no | The node each ground capacitance is on |
 | `-cap_farads` | `capacitance...` | no | Each ground capacitance (in the session's capacitance unit: report_units) |
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
-| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
+| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on; 0 where that isn't known |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
 | `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
 | `-part_node_start` | `uint...` | no | The first node of each block's part |
@@ -2919,7 +2919,7 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-net` | `token` | no | The net, in the placement it was extracted for |
 | `-node_pins` | `token...` | no | The pins that are nodes, each in its placement; an empty value clears it |
 | `-node_ports` | `token...` | no | The ports that are nodes, each in its placement; an empty value clears it |
-| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; an empty value clears it |
+| `-cc_other` | `token...` | no | The other net's parasitics for each coupling capacitance; \{\} where the neighbours aren't known, as before routing; an empty value clears it |
 | `-part_instances` | `token...` | no | The blocks whose own SPEF files gave a part of the network, outer ones first; nodes and elements are in the same order, after those of the design's own file; an empty value clears it |
 | `-source` | `str` | no | What made it: an extractor's name, spef:<file> or sta_estimate |
 | `-node_count` | `int` | no | How many nodes the network has, numbered from 0 |
@@ -2934,7 +2934,7 @@ Changes the given fields of a NetParasitics; omitted flags leave a field unchang
 | `-cap_node` | `uint...` | no | The node each ground capacitance is on |
 | `-cap_farads` | `capacitance...` | no | Each ground capacitance (in the session's capacitance unit: report_units) |
 | `-cc_node` | `uint...` | no | The node of this net each coupling capacitance is on |
-| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on |
+| `-cc_other_node` | `uint...` | no | The node of the other net each coupling capacitance is on; 0 where that isn't known |
 | `-cc_farads` | `capacitance...` | no | Each coupling capacitance (in the session's capacitance unit: report_units) |
 | `-part_sources` | `str...` | no | What made each block's part, as spef:<file> |
 | `-part_node_start` | `uint...` | no | The first node of each block's part |

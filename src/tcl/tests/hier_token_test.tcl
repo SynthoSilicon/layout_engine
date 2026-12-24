@@ -186,4 +186,20 @@ check "found from its net placement" $rc [get_net_parasitics -of net:u_mid2/n_mi
 check "not from the other placement" {} [get_net_parasitics -of net:u_mid/n_mid]
 check "found from its corner" $rc [get_net_parasitics -of $corner]
 
+# A coupling to neighbours that aren't known has no other net, and one whose
+# net's RC is deleted reads the same: the lists stay in step.
+set other [create_net_parasitics -rc_corner $corner -net net:u_mid/n_mid -source test -node_count 1]
+set coupled [create_net_parasitics -rc_corner $corner -net net:n1 -source test -node_count 2 \
+    -cc_node {0 1 1} -cc_other [list {} $other {}] -cc_other_node {0 0 0} -cc_farads {0.001 0.002 0.003}]
+check "unknown neighbours" [list {} $other {}] [get_properties $coupled .cc_other]
+check "found from a known one" $coupled [get_net_parasitics -of $other]
+update_net_parasitics $coupled -cc_other [list $other {} {}]
+check "changed" [list $other {} {}] [get_properties $coupled .cc_other]
+undo
+check "undone" [list {} $other {}] [get_properties $coupled .cc_other]
+delete_net_parasitics $other
+check "a deleted neighbour" {{} {} {}} [get_properties $coupled .cc_other]
+check_error "a token that names nothing" {update_net_parasitics $coupled -cc_other {{} net_parasitics:99 {}}} "*unknown net_parasitics \"net_parasitics:99\"*"
+check_error "an unset pin" {update_net_parasitics $coupled -node_pins {{}}} "*unknown pin*"
+
 puts "PASS"

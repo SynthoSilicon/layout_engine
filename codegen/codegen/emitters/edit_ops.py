@@ -5,8 +5,9 @@ from typing import List
 
 
 def _exists_lambda(rf) -> str:
-    """A C++ lambda telling whether an id of reference field `rf`'s class names an object."""
-    return f"[&](le::{rf.type}Id ref) {{ return root.get_{rf._type_klass.to_snake_case()}(ref) != nullptr; }}"
+    """A C++ lambda telling whether an id of reference field `rf`'s class names an object, or may be unset."""
+    unset = "!ref.valid() || " if rf.unset_elements else ""
+    return f"[&](le::{rf.type}Id ref) {{ return {unset}root.get_{rf._type_klass.to_snake_case()}(ref) != nullptr; }}"
 
 def create_op_body(klass) -> str:
     """

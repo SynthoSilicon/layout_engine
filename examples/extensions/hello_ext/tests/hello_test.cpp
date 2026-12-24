@@ -478,6 +478,7 @@ TEST(HelloExt, ParasiticsBuiltThroughTheSdk)
         rc.add_capacitor(mid, 1e-15);
         rc.add_capacitor(load, 2e-15);
         rc.add_coupling(load, aggressor, 0, 0.5e-15);
+        rc.add_coupling(mid, 0.25e-15); // to neighbours that aren't known
         victim = rc.create(view, corner, net("net:n1"), "test").value();
 
         le::ext::ParasiticsBuilder bad;
@@ -492,7 +493,8 @@ TEST(HelloExt, ParasiticsBuiltThroughTheSdk)
     EXPECT_EQ(property(".node_pin_index"), "0 2");
     EXPECT_EQ(property(".res_ohms"), "0.01 0.015") << "kohm, the default unit";
     EXPECT_EQ(property(".cap_farads"), "0.001 0.002") << "pF";
-    EXPECT_EQ(property(".cc_other"), view.format_token(aggressor));
+    EXPECT_EQ(property(".cc_other"), view.format_token(aggressor) + " {}");
+    EXPECT_EQ(property(".cc_node"), "2 1");
     EXPECT_EQ(property(".cc_other.net"), "net:z");
     EXPECT_EQ(view.property(victim, ".node_count").value()->int_value, 3);
     EXPECT_EQ(view.get_net_parasitics({.of_net = view.root().get_net_parasitics(victim)->net.id}).value(), std::vector<le::NetParasiticsId>{victim});
@@ -500,6 +502,8 @@ TEST(HelloExt, ParasiticsBuiltThroughTheSdk)
     const le::NetParasiticsData *data = view.root().get_net_parasitics(victim);
     EXPECT_EQ(data->res_ohms[1], 15.0) << "stored in ohms";
     EXPECT_EQ(data->cc_farads[0], 0.5e-15);
+    EXPECT_FALSE(data->cc_other[1].valid());
+    EXPECT_EQ(data->cc_farads[1], 0.25e-15);
 }
 
 // A list of a physical quantity: stored in SI, its property a list in the

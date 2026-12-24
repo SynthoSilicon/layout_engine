@@ -69,6 +69,18 @@ class TestReferenceFields(unittest.TestCase):
         body = edit_ops.create_op_body(_schema().classes[2])
         self.assertIn("le::edit::reference_set(data.placed) && !le::edit::reference_exists(root, data.placed,", body)
 
+    def test_an_element_may_be_unset(self):
+        probe = _schema().classes[2]
+        nets = probe.fields[2]
+        self.assertNotIn("ref.valid()", edit_ops.create_op_body(probe))
+        nets.unset_elements = True
+        allowed = "reference_exists(root, %snets, [&](le::NetId ref) { return !ref.valid() || root.get_net(ref) != nullptr; })"
+        self.assertIn(allowed % "data.", edit_ops.create_op_body(probe))
+        self.assertIn(allowed % "*changes.", edit_ops.update_op_body(probe))
+        checks = tcl_procs.tcl_reference_token_checks(probe, "create_probe")
+        self.assertIn("if {$token ne {} && ![net_token_resolves $token]}", checks)
+        self.assertEqual(checks.count("$token ne {}"), 1)  # not -placed's
+
     def test_a_list_or_occurrence_reference_is_an_of_axis(self):
         schema = _schema()
         scope = compute_search_scope(schema.classes[2], [])
@@ -81,6 +93,12 @@ class TestReferenceFields(unittest.TestCase):
         self.assertEqual(ReferenceFieldsRule("r", "").validate(_schema(persistent=True)), [])
         errors = [e.message for e in ReferenceFieldsRule("r", "").validate(_schema(occurrence_type="Top"))]
         self.assertTrue(any("occurrence=True needs a reference" in e for e in errors), errors)
+        schema = _schema()
+        schema.classes[2].fields[2].unset_elements = True
+        self.assertEqual(ReferenceFieldsRule("r", "").validate(schema), [])
+        schema.classes[2].fields[1].unset_elements = True
+        errors = [e.message for e in ReferenceFieldsRule("r", "").validate(schema)]
+        self.assertEqual(errors, ["Field net in klass Probe: unset_elements=True needs a list of references"])
 
     def test_a_saved_class_describes_each_kind(self):
         probe = next(k for k in build_descriptor(_schema(persistent=True))["classes"] if k["name"] == "Probe")

@@ -1297,7 +1297,10 @@ takes a list of tokens (every one must resolve), and `get_properties`
 reads each back in the occurrence it was set in (`pin:u_mid2/u_leaf/a`,
 however the current Schematic's paths would name it otherwise). A
 reference whose object, or an Instance of whose occurrence, is deleted
-reads as unset (dropped from a list). Such a field is a `-filter` and
+reads as unset (dropped from a list). `unset_elements=True` on a list lets an
+element be unset (`{}` in Tcl, an invalid id in C++), for one that runs beside
+other lists and has entries whose object isn't known: an unset or deleted one
+then reads as `{}`, so that the lists stay in step. Such a field is a `-filter` and
 property path hop (`.pins.name`, `.net.name == n1`), and what a path
 reaches past one is named in the occurrence it stores (`.pins.instance`
 gives `instance:u_mid2/u_leaf`, `.net.full_name` `u_mid2/n_mid`), and an
@@ -1606,7 +1609,9 @@ The first version.
 - Parasitics (added in 0.3, without a version bump: it can't break an
   extension): the core `RcCorner` and `NetParasitics` classes,
   `<le/parasitics.hpp>`'s `ParasiticsBuilder` and
-  `le::edit::check_net_parasitics` (`docs/PARASITICS.md`).
+  `le::edit::check_net_parasitics` (`docs/PARASITICS.md`). A coupling
+  capacitance may have no other net (`NetParasitics.cc_other` unset;
+  `add_coupling(node, farads)`): skip an id that isn't `valid()`.
 - SPEF (added in 0.3, without a version bump: it can't break an
   extension): `WriteView::read_spef` and `write_spef`, with
   `SpefReadOptions` and `SpefReport`; Tcl `read_spef` and `write_spef`.
@@ -1615,7 +1620,8 @@ The first version.
 - Occurrence references and reference lists (added in 0.3, without a
   version bump: it can't break an extension): `Field(occurrence=True)`,
   `is_list=True` on a reference field, `<Type>Query::of_<field>` for
-  each; saved in `.led` files. A property path or `-filter` past one
+  each; saved in `.led` files; `unset_elements=True` for a list with unset
+  elements. A property path or `-filter` past one
   names what it reaches in the occurrence it stores, and `full_name` can
   end a path of hops.
 - Inverse lists (added in 0.3, without a version bump: it can't break an
