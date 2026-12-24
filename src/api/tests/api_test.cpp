@@ -5500,6 +5500,30 @@ TEST_F(ApiFixture, ANetlistReadSurvivesAPinIndexOutOfIntRange)
     EXPECT_EQ(top, 1);
 }
 
+// Each netlist read gets stub modules for the LEF cells there are by then,
+// not the ones an earlier read in the session was given.
+TEST_F(ApiFixture, ANetlistReadKnowsTheCellsReadSinceTheLastOne)
+{
+    const std::string path = le::test::scratch_path("le_later_cells.v");
+    const std::string paths[] = {path};
+    ASSERT_TRUE(read_lef(fixture_path("testcell.lef"), "cells"));
+    std::ofstream(path) << "module FIRST(input n); TESTCELL U1(n); endmodule\n";
+    ASSERT_TRUE(write().read_verilog(paths, true, "first"));
+
+    // A connection by position needs the cell's module for the pin's name.
+    ASSERT_TRUE(read_lef(fixture_path("othercell.lef"), "more_cells"));
+    std::ofstream(path) << "module SECOND(output n); OTHERCELL U2(n); endmodule\n";
+    ASSERT_TRUE(write().read_verilog(paths, true, "second"));
+
+    std::vector<std::string> pins;
+    handle->root.for_each_pin_id([&](le::PinId id)
+    {
+        const le::PinData *pin = handle->root.get_pin(id);
+        pins.push_back(handle->root.get_instance(pin->instance)->name + "/" + pin->name);
+    });
+    EXPECT_EQ(pins, (std::vector<std::string>{"U1/A", "U2/B"}));
+}
+
 // read_verilog -rtl of two modules instantiating each other, then link:
 // one instance stays unresolved and link terminates.
 TEST_F(ApiFixture, LinkingARecursiveRtlHierarchyLeavesTheRecursiveInstanceUnresolved)
