@@ -97,6 +97,22 @@ class TestPersistent(unittest.TestCase):
             files = [(Path(out) / f"native_class_ops_{n}.cpp").read_text() for n in range(2)]
         self.assertEqual("".join(files).count("template struct"), 1)
 
+    def test_a_struct_holding_a_list_of_itself_generates(self):
+        node = [Field(name="value", description="Value", type="int"), Field(name="children", description="Children", type="Node", is_list=True)]
+        schema = Schema(
+            name="t",
+            description="test",
+            namespace="t",
+            version="1.0.0",
+            classes=[
+                Klass(name="Tree", description="A tree", fields=[Field(name="nodes", description="Nodes", type="Node", is_list=True)]),
+                Klass(name="Node", description="A node", has_pool=False, fields=node),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(generate(schema, out, logging.getLogger("test"), split=1), 0)
+            self.assertIn("t::TreeTag", (Path(out) / "native_class_ops_0.cpp").read_text())
+
     def test_a_persistent_class_cant_store_a_non_persistent_one(self):
         errors = SchemaRuleSet().validate(_linked(design_refers_to_note=True))
         self.assertIn("Field note in persistent klass Design has type Note, which is not persistent", [e.message for e in errors])

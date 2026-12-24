@@ -69,7 +69,8 @@ HEADER_ONLY_CLASSES = [
 ]
 
 # How many root_<n>.cpp files Root's per-class members are spread across, and
-# native_class_ops_<n>.cpp files the .led code (--split): enough that each compiles in a fraction of what one file of
+# native_class_ops_<n>.cpp files the .led code (--split): enough that each
+# compiles in a fraction of what one file of
 # every class would need, few enough that root.hpp, which each includes,
 # isn't compiled many more times over.
 DEFAULT_SPLIT = 8
@@ -92,14 +93,14 @@ def write_root(schema: Schema, output_dir: str, split: int) -> None:
             f.write(classes_template.render(schema=schema, emit=emitters, classes=group))
 
 
-def _stored_value_count(schema: Schema, klass: Klass) -> int:
+def _stored_value_count(schema: Schema, klass: Klass, within: frozenset = frozenset()) -> int:
     """How many stored values the .led code of `klass` handles, those of the
-    structs embedded in it included: about what it costs to compile."""
-    count = 1
-    for field in klass.get_struct_fields():
-        embedded = next((k for k in schema.get_non_pool_classes() if k.name == field.type and not k.is_enum), None)
-        count += _stored_value_count(schema, embedded) if embedded else 1
-    return count
+    structs embedded in it included: about what it costs to compile. A
+    struct holding a list of itself is counted once (`within`: the structs
+    being counted)."""
+    within = within | {klass.name}
+    embedded = {k.name: k for k in schema.get_non_pool_classes() if k.name not in within}
+    return 1 + sum(_stored_value_count(schema, embedded[f.type], within) if f.type in embedded else 1 for f in klass.get_struct_fields())
 
 
 def write_native_class_ops(schema: Schema, output_dir: str, split: int) -> None:
