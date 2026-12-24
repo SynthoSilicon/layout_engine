@@ -1956,7 +1956,7 @@ Creates a Track and returns its token. Track: A routing track pattern (DEF TRACK
 
 ### create_wire
 
-`create_wire -route <token> -layer <token> [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`create_wire -route <token> -layer <token> [-taper_rule <token>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-is_taper <bool>] [-help]`
 
 Creates a Wire and returns its token. Wire: A route's wiring and vias on one layer with one status and shape, in a compact form: Manhattan segments and references to defined vias.
 
@@ -1964,10 +1964,12 @@ Creates a Wire and returns its token. Wire: A route's wiring and vias on one lay
 | --- | --- | --- | --- |
 | `-route` | `token` | yes | Parent Route token |
 | `-layer` | `token` | yes | The routing layer, as a layer:<name> token |
+| `-taper_rule` | `token` | no | The non-default rule tapered wiring uses in place of its net's (DEF NETS TAPERRULE) |
 | `-routing_status` | `RoutingStatus` | no | Wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset |
 | `-route_shape` | `RouteShape` | no | What this wiring is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN) |
 | `-shield_index` | `int` | no | For SHIELD wiring: the index into its route's shield_nets of the net it shields |
 | `-is_special` | `bool` | no | Whether this is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
+| `-is_taper` | `bool` | no | Whether this regular wiring is tapered (DEF NETS TAPER/TAPERRULE): it has the default width of taper_rule, or of the layer if there is none, in place of its net's rule's |
 
 ### current_layout
 
@@ -2447,7 +2449,7 @@ Changes the given fields of a Track; omitted flags leave a field unchanged.
 
 ### update_wire
 
-`update_wire <id> [-route <token>] [-layer <token>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`update_wire <id> [-route <token>] [-layer <token>] [-taper_rule <token>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-is_taper <bool>] [-help]`
 
 Changes the given fields of a Wire; omitted flags leave a field unchanged.
 
@@ -2455,10 +2457,12 @@ Changes the given fields of a Wire; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-route` | `token` | no | Move it to this Route (token) |
 | `-layer` | `token` | no | The routing layer, as a layer:<name> token |
+| `-taper_rule` | `token` | no | The non-default rule tapered wiring uses in place of its net's (DEF NETS TAPERRULE); an empty value clears it |
 | `-routing_status` | `RoutingStatus` | no | Wiring status (DEF NETS/SPECIALNETS ROUTED/FIXED/COVER/NOSHIELD/SHIELD) - ROUTED when unset; an empty value clears it |
 | `-route_shape` | `RouteShape` | no | What this wiring is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN); an empty value clears it |
 | `-shield_index` | `int` | no | For SHIELD wiring: the index into its route's shield_nets of the net it shields; an empty value clears it |
 | `-is_special` | `bool` | no | Whether this is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
+| `-is_taper` | `bool` | no | Whether this regular wiring is tapered (DEF NETS TAPER/TAPERRULE): it has the default width of taper_rule, or of the layer if there is none, in place of its net's rule's |
 
 ### write_def
 
@@ -3839,7 +3843,7 @@ Creates a ReportTable and returns its token. ReportTable: A table of check resul
 
 ### create_shape
 
-`create_shape [-terminal_port <token>] [-obstruction <token>] [-physical_port_segment <token>] [-blockage <token>] [-route <token>] [-layout <token>] [-abstract <token>] [-in_abstract <token>] [-in_layout <token>] [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`create_shape [-terminal_port <token>] [-obstruction <token>] [-physical_port_segment <token>] [-blockage <token>] [-route <token>] [-layout <token>] [-abstract <token>] [-in_abstract <token>] [-in_layout <token>] [-layer <token>] [-taper_rule <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-is_taper <bool>] [-help]`
 
 Creates a Shape and returns its token. Shape: A shape on a layer.
 
@@ -3855,6 +3859,7 @@ Creates a Shape and returns its token. Shape: A shape on a layer.
 | `-in_abstract` | `token` | no | Parent Abstract token - give exactly one of the parent flags |
 | `-in_layout` | `token` | no | Parent Layout token - give exactly one of the parent flags |
 | `-layer` | `token` | no | The physical layer this shape is on. Exactly one of layer and purpose is set - a shape with no physical layer (a diearea, an abstract boundary, a placement blockage) uses purpose instead. From TCL, a layer:<name> token; create_shape -layer debug means -purpose DEBUG. |
+| `-taper_rule` | `token` | no | For a route's tapered shape: the non-default rule it uses in place of its net's (DEF NETS TAPERRULE) |
 | `-purpose` | `ShapePurpose` | no | What this shape is, when it isn't on a physical layer - a boundary, a placement blockage or debug geometry. Exactly one of layer and purpose is set. |
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |
@@ -3869,6 +3874,7 @@ Creates a Shape and returns its token. Shape: A shape on a layer.
 | `-route_shape` | `RouteShape` | no | For a route's shape: what it is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN) |
 | `-shield_index` | `int` | no | For a route's SHIELD shape: the index into its route's shield_nets of the net it shields |
 | `-is_special` | `bool` | no | For a route's shape: whether it is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
+| `-is_taper` | `bool` | no | For a route's shape: whether it is tapered regular wiring (DEF NETS TAPER/TAPERRULE), as for a Wire. Its paths keep their own widths |
 
 ### db_info
 
@@ -4290,13 +4296,14 @@ Changes the given fields of a ReportTable; omitted flags leave a field unchanged
 
 ### update_shape
 
-`update_shape <id> [-layer <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-help]`
+`update_shape <id> [-layer <token>] [-taper_rule <token>] [-purpose <ShapePurpose>] [-paths <Path...>] [-polygons <Polygon...>] [-rects <Rect...>] [-rect_masks <int...>] [-polygon_masks <int...>] [-path_masks <int...>] [-spacing <um>] [-design_rule_width <um>] [-except_pg_net <bool>] [-routing_status <RoutingStatus>] [-route_shape <RouteShape>] [-shield_index <int>] [-is_special <bool>] [-is_taper <bool>] [-help]`
 
 Changes the given fields of a Shape; omitted flags leave a field unchanged.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layer` | `token` | no | The physical layer this shape is on. Exactly one of layer and purpose is set - a shape with no physical layer (a diearea, an abstract boundary, a placement blockage) uses purpose instead. From TCL, a layer:<name> token; create_shape -layer debug means -purpose DEBUG.; an empty value clears it |
+| `-taper_rule` | `token` | no | For a route's tapered shape: the non-default rule it uses in place of its net's (DEF NETS TAPERRULE); an empty value clears it |
 | `-purpose` | `ShapePurpose` | no | What this shape is, when it isn't on a physical layer - a boundary, a placement blockage or debug geometry. Exactly one of layer and purpose is set.; an empty value clears it |
 | `-paths` | `Path...` | no | A list of paths |
 | `-polygons` | `Polygon...` | no | A list of polygons |
@@ -4311,6 +4318,7 @@ Changes the given fields of a Shape; omitted flags leave a field unchanged.
 | `-route_shape` | `RouteShape` | no | For a route's shape: what it is part of (DEF SPECIALNETS SHAPE, e.g. RING, STRIPE or FOLLOWPIN); an empty value clears it |
 | `-shield_index` | `int` | no | For a route's SHIELD shape: the index into its route's shield_nets of the net it shields; an empty value clears it |
 | `-is_special` | `bool` | no | For a route's shape: whether it is special wiring (DEF SPECIALNETS) rather than regular wiring (DEF NETS) |
+| `-is_taper` | `bool` | no | For a route's shape: whether it is tapered regular wiring (DEF NETS TAPER/TAPERRULE), as for a Wire. Its paths keep their own widths |
 
 ### write_db
 

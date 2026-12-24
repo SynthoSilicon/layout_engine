@@ -1,5 +1,6 @@
 #pragma once
 #include "database.hpp"
+#include "net_routing.hpp"
 #include <compare>
 #include <cstdint>
 #include <limits>
@@ -27,16 +28,28 @@ namespace le
         friend auto operator<=>(const GeometryId &, const GeometryId &) = default;
     };
 
-    /// @brief The width of a Wire segment or via with `width_index`: the
-    /// layer's default width for 0, else `wire.widths[width_index - 1]`.
-    inline int64_t wire_width(const Root &root, const WireData &wire, unsigned width_index)
+    /// @brief The width of `wire`'s segments and vias with width index 0
+    /// (default_routing_width). It follows the net's rule, so it is looked up
+    /// and never stored.
+    inline int64_t wire_default_width(const Root &root, const WireData &wire)
+    {
+        return default_routing_width(root, wire.route, wire.layer, wire);
+    }
+
+    /// @brief The width of a Wire segment or via with `width_index`:
+    /// `default_width` (the Wire's wire_default_width) for 0, else
+    /// `wire.widths[width_index - 1]`. For a loop over one Wire.
+    inline int64_t wire_width(const WireData &wire, unsigned width_index, int64_t default_width)
     {
         if (width_index == 0)
-        {
-            const LayerData *layer = root.get_layer(wire.layer);
-            return layer ? layer->width.value_or(0) : 0;
-        }
+            return default_width;
         return width_index <= wire.widths.size() ? wire.widths[width_index - 1] : 0;
+    }
+
+    /// @brief The width of a Wire segment or via with `width_index`.
+    inline int64_t wire_width(const Root &root, const WireData &wire, unsigned width_index)
+    {
+        return wire_width(wire, width_index, width_index == 0 ? wire_default_width(root, wire) : 0);
     }
 
     inline Point wire_segment_start(const WireSegment &segment) { return Point{.x = segment.x, .y = segment.y}; }
@@ -76,9 +89,10 @@ namespace le
     }
 
     /// @brief One path of `wire` (segments [first, last)) as a general Path.
-    inline Path wire_path(const Root &root, const WireData &wire, std::size_t first, std::size_t last)
+    /// `default_width` is the Wire's wire_default_width.
+    inline Path wire_path(const WireData &wire, std::size_t first, std::size_t last, int64_t default_width)
     {
-        Path path{.width = wire_width(root, wire, wire.segments[first].width_index)};
+        Path path{.width = wire_width(wire, wire.segments[first].width_index, default_width)};
         path.polygon.points.reserve(last - first + 1);
         path.polygon.points.push_back(wire_segment_start(wire.segments[first]));
         for (std::size_t i = first; i < last; ++i)
@@ -98,12 +112,12 @@ namespace le
     }
 
     /// @brief `via` as a general ShapeVia, as DEF writes it.
-    inline ShapeVia wire_via_to_shape_via(const Root &root, const WireData &wire, const WireVia &via)
+    inline ShapeVia wire_via_to_shape_via(const Root &root, const WireData &wire, const WireVia &via, int64_t default_width)
     {
         ShapeVia out{
             .via_name = wire_via_name(root, via),
             .origin = Point{.x = via.x, .y = via.y},
-            .width = wire_width(root, wire, via.width_index),
+            .width = wire_width(wire, via.width_index, default_width),
         };
         if (via.orientation != Orientation::N)
             out.orientation = via.orientation;
@@ -113,7 +127,7 @@ namespace le
     }
 
     /// @brief Copies what a route's wiring is - routing status, SHAPE,
-    /// shielded net and special or regular - between a Wire and a Shape, in
+    /// shielded net, taper and special or regular - between a Wire and a Shape, in
     /// either direction.
     template <typename From, typename To>
     void copy_route_wiring(const From &from, To &to)
@@ -122,6 +136,8 @@ namespace le
         to.route_shape = from.route_shape;
         to.shield_index = from.shield_index;
         to.is_special = from.is_special;
+        to.is_taper = from.is_taper;
+        to.taper_rule = from.taper_rule;
     }
 
     /// @brief `wire` as a general route Shape on its layer - its paths, in
@@ -132,18 +148,19 @@ namespace le
     {
         ShapeData shape{.layer = wire.layer};
         copy_route_wiring(wire, shape);
+        const int64_t default_width = wire_default_width(root, wire);
         bool any_mask = false;
         std::vector<int> masks;
         for_each_wire_path(wire, [&](std::size_t first, std::size_t last)
                            {
-            shape.paths.push_back(wire_path(root, wire, first, last));
+            shape.paths.push_back(wire_path(wire, first, last, default_width));
             masks.push_back(wire.segments[first].mask);
             any_mask = any_mask || wire.segments[first].mask != 0; });
         if (any_mask)
             shape.path_masks = std::move(masks);
         shape.vias.reserve(wire.vias.size());
         for (const WireVia &via : wire.vias)
-            shape.vias.push_back(wire_via_to_shape_via(root, wire, via));
+            shape.vias.push_back(wire_via_to_shape_via(root, wire, via, default_width));
         return shape;
     }
 
@@ -197,6 +214,12 @@ namespace le
     class WireBuilder
     {
     public:
+        /// @brief `default_width` is what default_routing_width gives the
+        /// Wire being built: a path or via that wide follows the net's rule.
+        WireBuilder(LayerId layer, int64_t default_width) : layer_(layer), default_width_(default_width) {}
+
+        /// @brief For special wiring, or a net with no rule: the layer's
+        /// width is the default.
         WireBuilder(const Root &root, LayerId layer) : layer_(layer)
         {
             if (const LayerData *data = root.get_layer(layer))
@@ -314,7 +337,7 @@ namespace le
             return std::nullopt;
         const RouteData *route_data = root.get_route(route);
         const LayoutId layout = route_data ? route_data->layout : LayoutId{};
-        WireBuilder builder(root, shape.layer);
+        WireBuilder builder(shape.layer, default_routing_width(root, route, shape.layer, shape));
         for (std::size_t i = 0; i < shape.paths.size(); ++i)
             if (!builder.add_path(shape.paths[i], i < shape.path_masks.size() ? shape.path_masks[i] : 0))
                 return std::nullopt;

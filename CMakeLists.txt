@@ -1477,6 +1477,7 @@ add_executable(backend_tests
     src/api/tests/history_test.cpp
     src/api/tests/netlist_ops_test.cpp
     src/api/tests/net_rule_test.cpp
+    src/api/tests/wire_rule_width_test.cpp
     src/api/tests/read_side_test.cpp
     src/api/tests/native_db_api_test.cpp
     src/api/tests/read_rollback_test.cpp

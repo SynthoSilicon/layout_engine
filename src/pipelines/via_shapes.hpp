@@ -353,13 +353,14 @@ namespace le
     inline void append_wire_via_shapes(const Root &root, const WireData &wire, ViewLayerPurpose purpose, const ViewLayerSet &view_layers,
                                        std::unordered_map<ViewLayerId, std::vector<RenderShape>> &shapes_by_layer, OnPush &&on_push = {})
     {
+        const int64_t default_width = wire_default_width(root, wire);
         for (const WireVia &via : wire.vias)
         {
             const detail::ResolvedVia resolved = detail::resolve_via(root, via.layout_via, via.via);
             // Only a definition with neither layers nor rule needs its name (a GENERATE fit).
             const bool needs_name = !resolved.rule && (!resolved.layers || resolved.layers->empty());
             detail::append_one_via(root, purpose, view_layers, shapes_by_layer, on_push, resolved, needs_name ? wire_via_name(root, via) : std::string{},
-                                   Point{.x = via.x, .y = via.y}, via.orientation, wire_width(root, wire, via.width_index));
+                                   Point{.x = via.x, .y = via.y}, via.orientation, wire_width(wire, via.width_index, default_width));
         }
     }
 }

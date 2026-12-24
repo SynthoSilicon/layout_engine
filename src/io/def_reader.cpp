@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <limits>
+#include <set>
 #include <utility>
 
 namespace
@@ -228,13 +230,15 @@ namespace
     }
 
     // What a net's wiring is beyond its geometry: its routing status,
-    // SHAPE and shielded net (an index into the Route's shield_nets).
+    // SHAPE, shielded net (an index into the Route's shield_nets) and taper.
     struct RouteWiring
     {
         std::optional<le::RoutingStatus> routing_status;
         std::optional<le::RouteShape> route_shape;
         std::optional<unsigned char> shield_index;
         bool is_special = false;
+        bool is_taper = false;
+        le::NonDefaultRuleId taper_rule;
 
         bool operator==(const RouteWiring &) const = default;
     };
@@ -245,6 +249,7 @@ namespace
     {
         std::string name;
         RouteWiring wiring;
+        int64_t default_width;
         le::WireBuilder wire;
         le::ShapeData fallback;
     };
@@ -252,7 +257,7 @@ namespace
     // The RoutedLayer for `layer_name` with `wiring`, created on first use.
     // Logs and returns nullptr for a layer name that isn't a Technology
     // Layer; geometry on it is then dropped.
-    RoutedLayer *find_or_create_routed_layer(le::Root &root, std::deque<RoutedLayer> &layers, const std::string &layer_name,
+    RoutedLayer *find_or_create_routed_layer(le::Root &root, le::RouteId route, std::deque<RoutedLayer> &layers, const std::string &layer_name,
                                              const RouteWiring &wiring)
     {
         for (RoutedLayer &layer : layers)
@@ -269,7 +274,10 @@ namespace
         fallback.route_shape = wiring.route_shape;
         fallback.shield_index = wiring.shield_index;
         fallback.is_special = wiring.is_special;
-        return &layers.emplace_back(RoutedLayer{.name = layer_name, .wiring = wiring, .wire = le::WireBuilder(root, layer_id), .fallback = std::move(fallback)});
+        fallback.is_taper = wiring.is_taper;
+        fallback.taper_rule = wiring.taper_rule;
+        const int64_t default_width = le::default_routing_width(root, route, layer_id, wiring);
+        return &layers.emplace_back(RoutedLayer{.name = layer_name, .wiring = wiring, .default_width = default_width, .wire = le::WireBuilder(layer_id, default_width), .fallback = std::move(fallback)});
     }
 
     // A SHAPE keyword as a RouteShape; unset (logged) for an unknown one.
@@ -290,10 +298,11 @@ namespace
     // shield; a SHAPE sets the path's shape. VIAROTATION/VIAMASK/VIADATA
     // are separate stream elements after their VIA (defiPath's getters
     // read only at that element), so a via is pending until a different
-    // element type arrives. Not handled: DEFIPATH_RECT (rare), and TAPER/
-    // TAPERRULE/STYLE (no schema field) - skipped, not erroring.
-    void append_routing_from_path(le::Root &root, le::LayoutId layout_id, std::unordered_map<std::string, le::WireViaTarget> &via_targets,
-                                  std::deque<RoutedLayer> &layers, defiPath *path, RouteWiring wiring, double unit_scale)
+    // element type arrives. `taper_rule_named` looks a TAPERRULE up. Not handled:
+    // DEFIPATH_RECT (rare) and STYLE (no schema field) - skipped, not erroring.
+    void append_routing_from_path(le::Root &root, le::RouteId route, le::LayoutId layout_id, std::unordered_map<std::string, le::WireViaTarget> &via_targets,
+                                  std::deque<RoutedLayer> &layers, defiPath *path, RouteWiring wiring, double unit_scale,
+                                  const std::function<le::NonDefaultRuleId(const char *)> &taper_rule_named)
     {
         std::string current_layer;
         RoutedLayer *current = nullptr;
@@ -376,14 +385,24 @@ namespace
             case DEFIPATH_LAYER:
                 flush_path();
                 current_layer = path->getLayer();
-                current = find_or_create_routed_layer(root, layers, current_layer, wiring);
-                // A LAYER occurrence without its own WIDTH (the common
-                // case) routes at the Layer's LEF WIDTH; a WIDTH token
-                // overrides it until the next LAYER.
-                current_width = 0;
-                if (current)
-                    if (const le::LayerData *layer = root.get_layer(current->fallback.layer))
-                        current_width = layer->width.value_or(0);
+                wiring.is_taper = false; // a taper lasts until the next LAYER
+                wiring.taper_rule = {};
+                current = find_or_create_routed_layer(root, route, layers, current_layer, wiring);
+                // Without a WIDTH, which regular wiring never has, wiring
+                // has its default width until the next LAYER.
+                current_width = current ? current->default_width : 0;
+                break;
+            case DEFIPATH_TAPER:
+            case DEFIPATH_TAPERRULE:
+                // Follows the LAYER, before any point. Special wiring has its
+                // own WIDTH.
+                if (wiring.is_special)
+                    break;
+                wiring.is_taper = true;
+                if (type == DEFIPATH_TAPERRULE)
+                    wiring.taper_rule = taper_rule_named(path->getTaperRule());
+                current = find_or_create_routed_layer(root, route, layers, current_layer, wiring);
+                current_width = current ? current->default_width : 0;
                 break;
             case DEFIPATH_WIDTH:
                 current_width = scale_dbu(path->getWidth(), unit_scale);
@@ -394,7 +413,7 @@ namespace
                 flush_path();
                 wiring.route_shape = route_shape_from_def(path->getShape());
                 if (!current_layer.empty())
-                    current = find_or_create_routed_layer(root, layers, current_layer, wiring);
+                    current = find_or_create_routed_layer(root, route, layers, current_layer, wiring);
                 break;
             case DEFIPATH_POINT:
             {
@@ -1025,12 +1044,17 @@ namespace le
                 log_warning("{} {}: USE {} differs from the other section's USE {} - kept {}.", section, net->name(), net->use(),
                             to_string(*route->use), to_string(*route->use));
         }
-        if (!is_special && net->hasNonDefaultRule())
+        // The rule named, counting this net once against one nothing defines.
+        std::set<std::string> unknown;
+        const auto rule_named = [&](const char *name) -> NonDefaultRuleId
         {
-            route->non_default_rule = root.get_non_default_rule_by_name(net->nonDefaultRule());
-            if (!route->non_default_rule.valid())
-                ++reader->unknown_rules_.try_emplace(net->nonDefaultRule(), UnknownRule{.first_net = net->name()}).first->second.nets;
-        }
+            const NonDefaultRuleId rule = root.get_non_default_rule_by_name(name);
+            if (!rule.valid() && unknown.insert(name).second)
+                ++reader->unknown_rules_.try_emplace(name, UnknownRule{.first_net = net->name()}).first->second.nets;
+            return rule;
+        };
+        if (!is_special && net->hasNonDefaultRule())
+            route->non_default_rule = rule_named(net->nonDefaultRule());
         if (!is_special)
             for (int i = 0; i < net->numShieldNets(); i++)
                 if (std::ranges::find(route->shielded_by, net->shieldNet(i)) == route->shielded_by.end())
@@ -1107,7 +1131,7 @@ namespace le
         {
             defiWire *wire = net->wire(i);
             for (int j = 0; j < wire->numPaths(); j++)
-                append_routing_from_path(root, reader->layout_id_, reader->wire_vias_, layers, wire->path(j), wire_wirings[i], unit_scale);
+                append_routing_from_path(root, route_id, reader->layout_id_, reader->wire_vias_, layers, wire->path(j), wire_wirings[i], unit_scale, rule_named);
         }
 
         // SPECIALNETS RECT/POLYGON/VIA statements (DEF 5.6/5.8). A mask,
@@ -1121,7 +1145,7 @@ namespace le
                 masks.push_back(mask);
         };
         for (int i = 0; i < static_cast<int>(rect_wirings.size()); i++)
-            if (RoutedLayer *layer = find_or_create_routed_layer(root, layers, net->rectName(i), rect_wirings[i]))
+            if (RoutedLayer *layer = find_or_create_routed_layer(root, route_id, layers, net->rectName(i), rect_wirings[i]))
                 push_masked(layer->fallback.rects, layer->fallback.rect_masks,
                             Rect{.ll = scaled(net->xl(i), net->yl(i)), .ur = scaled(net->xh(i), net->yh(i))}, net->rectMask(i));
         for (int i = 0; i < static_cast<int>(polygon_wirings.size()); i++)
@@ -1130,7 +1154,7 @@ namespace le
             Polygon polygon;
             for (int k = 0; k < points.numPoints; k++)
                 polygon.points.push_back(scaled(points.x[k], points.y[k]));
-            if (RoutedLayer *layer = find_or_create_routed_layer(root, layers, net->polygonName(i), polygon_wirings[i]))
+            if (RoutedLayer *layer = find_or_create_routed_layer(root, route_id, layers, net->polygonName(i), polygon_wirings[i]))
                 push_masked(layer->fallback.polygons, layer->fallback.polygon_masks, std::move(polygon), net->polyMask(i));
         }
         for (int i = 0; i < static_cast<int>(via_wirings.size()); i++)
@@ -1142,7 +1166,7 @@ namespace le
                 log_error("NET {}: VIA {} has no routing layer - ignored.", net->name(), via_name);
                 continue;
             }
-            RoutedLayer *layer = find_or_create_routed_layer(root, layers, *layer_name, via_wirings[i]);
+            RoutedLayer *layer = find_or_create_routed_layer(root, route_id, layers, *layer_name, via_wirings[i]);
             if (!layer)
                 continue;
             auto target = reader->wire_vias_.find(via_name);
@@ -1169,6 +1193,8 @@ namespace le
                 wire.route_shape = layer.wiring.route_shape;
                 wire.shield_index = layer.wiring.shield_index;
                 wire.is_special = layer.wiring.is_special;
+                wire.is_taper = layer.wiring.is_taper;
+                wire.taper_rule = layer.wiring.taper_rule;
                 root.create_wire(std::move(wire));
             }
             ShapeData &fallback = layer.fallback;

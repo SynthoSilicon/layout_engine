@@ -823,7 +823,10 @@ namespace le
                 else if ((status = defwNetPathStart(started ? "NEW" : wiring.status.c_str())))
                     return status;
                 started = true;
-                return is_special ? defwSpecialNetPathLayer(layer_name.c_str()) : defwNetPathLayer(layer_name.c_str(), 0, nullptr);
+                if (is_special)
+                    return defwSpecialNetPathLayer(layer_name.c_str());
+                const NonDefaultRuleData *taper_rule = root.get_non_default_rule(shape.taper_rule);
+                return defwNetPathLayer(layer_name.c_str(), is_tapered(shape) && !taper_rule, taper_rule ? taper_rule->name.c_str() : nullptr);
             };
             // SPECIALNETS' WIDTH and SHAPE, after the LAYER. Regular NETS'
             // inline path WIDTH is DEF >= 6.0 syntax (this writer emits
