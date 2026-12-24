@@ -14,8 +14,9 @@ def compiler() -> Optional[str]:
 
 def compile_headers(directory: str) -> subprocess.CompletedProcess:
     """Syntax-checks one translation unit including every header in
-    `directory`, then every source (Root's members)."""
-    files = sorted(p.name for p in Path(directory).glob("*.hpp")) + sorted(p.name for p in Path(directory).glob("*.cpp"))
+    `directory`, then every source of Root's members (the other sources
+    include headers from src/)."""
+    files = sorted(p.name for p in Path(directory).glob("*.hpp")) + sorted(p.name for p in Path(directory).glob("root*.cpp"))
     source = "".join(f'#include "{name}"\n' for name in files)
     return subprocess.run(
         [compiler(), "-std=c++23", "-fsyntax-only", "-x", "c++", "-I", directory, "-"],

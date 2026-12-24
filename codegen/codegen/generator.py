@@ -17,6 +17,7 @@ from codegen.templates import (
     ids_hpp_j2,
     schema_version_hpp_j2,
     native_tables_hpp_j2,
+    native_class_ops_cpp_j2,
     migrations_hpp_j2,
     compact_vector_hpp_j2,
     shared_array_hpp_j2,
@@ -67,8 +68,8 @@ HEADER_ONLY_CLASSES = [
     "native_tables",
 ]
 
-# How many root_<n>.cpp files Root's per-class members are spread across
-# (--split): enough that each compiles in a fraction of what one file of
+# How many root_<n>.cpp files Root's per-class members are spread across, and
+# native_class_ops_<n>.cpp files the .led code (--split): enough that each compiles in a fraction of what one file of
 # every class would need, few enough that root.hpp, which each includes,
 # isn't compiled many more times over.
 DEFAULT_SPLIT = 8
@@ -89,6 +90,28 @@ def write_root(schema: Schema, output_dir: str, split: int) -> None:
     for n, group in enumerate(split_by_size(classes, sizes, split)):
         with open(f"{output_dir}/root_{n}.cpp", "w") as f:
             f.write(classes_template.render(schema=schema, emit=emitters, classes=group))
+
+
+def _stored_value_count(schema: Schema, klass: Klass) -> int:
+    """How many stored values the .led code of `klass` handles, those of the
+    structs embedded in it included: about what it costs to compile."""
+    count = 1
+    for field in klass.get_struct_fields():
+        embedded = next((k for k in schema.get_non_pool_classes() if k.name == field.type and not k.is_enum), None)
+        count += _stored_value_count(schema, embedded) if embedded else 1
+    return count
+
+
+def write_native_class_ops(schema: Schema, output_dir: str, split: int) -> None:
+    """native_class_ops_0.cpp ... native_class_ops_<split - 1>.cpp: each
+    persistent pooled class's .led save and load code in one of them. Every
+    file is written, as write_root's are."""
+    template = jinja2.Template(native_class_ops_cpp_j2.TEMPLATE)
+    classes = schema.get_persistent_pool_classes()
+    sizes = [_stored_value_count(schema, klass) for klass in classes]
+    for n, group in enumerate(split_by_size(classes, sizes, split)):
+        with open(f"{output_dir}/native_class_ops_{n}.cpp", "w") as f:
+            f.write(template.render(schema=schema, classes=group))
 
 
 def make_migration(
@@ -307,6 +330,7 @@ def generate(
         with open(header_file, "w") as f:
             f.write(supplementary_templates[f"{klass}.hpp"].render(schema=schema, emit=emitters))
     write_root(schema, output_dir, split)
+    write_native_class_ops(schema, output_dir, split)
 
     descriptor_json = schema_descriptor.descriptor_json(descriptor)
     delimiter = "LEDESC"

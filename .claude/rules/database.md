@@ -44,7 +44,9 @@ an `XxxId` `{index, generation}` handle and a generational `Pool`, unless
 pool and index: `create_x`/`get_x`/`update_x`/`delete_x`, each `update_x`
 parameter a `std::optional` (present means apply). Its per-class members
 compile once, in `LE_ROOT_SPLIT` `root_<n>.cpp` files, since every
-translation unit includes `root.hpp`: don't make them inline.
+translation unit includes `root.hpp`: don't make them inline. Each class's
+`.led` save and load code is in as many `native_class_ops_<n>.cpp`, which the
+`io` library compiles.
 
 To change the schema, use the `regen-database` skill: codegen fingerprints it
 against `src/database/schema_history/` and fails the build on a change

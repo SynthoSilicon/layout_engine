@@ -618,11 +618,15 @@ set(LE_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated)
 # Root's members are compiled in root.cpp plus LE_ROOT_SPLIT root_<n>.cpp
 # files, each class's in one of them, so no translation unit compiles every
 # class's and none that includes root.hpp compiles any.
+# Each class's .led save and load code is in as many
+# native_class_ops_<n>.cpp, which io compiles.
 set(LE_ROOT_SPLIT 8)
 set(LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root.cpp)
+set(LE_NATIVE_CLASS_OPS_SOURCES "")
 math(EXPR le_root_last "${LE_ROOT_SPLIT} - 1")
 foreach(n RANGE ${le_root_last})
     list(APPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root_${n}.cpp)
+    list(APPEND LE_NATIVE_CLASS_OPS_SOURCES ${LE_GENERATED_DIR}/database/native_class_ops_${n}.cpp)
 endforeach()
 # The classes' le::edit ops and searches likewise, in LE_API_SPLIT
 # edit_ops_<n>.cpp and search_<n>.cpp, and core classes' generated tests
@@ -650,7 +654,7 @@ add_custom_command(
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl --split ${LE_API_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/pipelines --target render ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${CMAKE_COMMAND} -E touch ${LE_GENERATED_DIR}/codegen.stamp
-    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_API_SOURCES}
+    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_NATIVE_CLASS_OPS_SOURCES} ${LE_API_SOURCES}
     DEPENDS ${LE_SCHEMA} ${LE_CODEGEN_SOURCES} ${LE_SCHEMA_HISTORY} ${LE_EXTENSION_SCHEMA_FILES}
     COMMENT "Generating database, C API, Tcl and render code from schema.py"
     VERBATIM
@@ -775,7 +779,7 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 add_library(io STATIC
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
     src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
-    src/io/native_format.cpp src/io/migration_steps.cpp
+    src/io/native_format.cpp src/io/migration_steps.cpp ${LE_NATIVE_CLASS_OPS_SOURCES}
 )
 add_dependencies(io lef_lib def_lib)
 target_include_directories(io
