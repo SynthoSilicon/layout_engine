@@ -146,6 +146,53 @@ TEST(Connectivity, FollowsItsCellsTerminals)
     }
 }
 
+// The other things a leaf pin's direction and use come from, one at a time:
+// the Pin's own name and direction, and with no Terminal of its name, the Port
+// of a leaf Design's Schematic.
+TEST(Connectivity, FollowsItsPinsAndPorts)
+{
+    using enum le::SignalDirection;
+    Design design;
+    le::TerminalId a;
+    le::PinId pin;
+    le::PortId port;
+    {
+        le::WriteView view = design.session.write("setup");
+        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
+        a = view.create_terminal({.abstract = abstract, .name = "A", .direction = INPUT}).value();
+        view.create_terminal({.abstract = abstract, .name = "B", .direction = OUTPUT, .use = le::SignalUse::POWER}).value();
+        // No Instances, so the cell stays a leaf.
+        const le::SchematicId schematic = view.create_schematic({.design = design.cell}).value();
+        port = view.create_port({.schematic = schematic, .name = "A", .direction = INOUT}).value();
+        pin = view.root().get_instance_pins(design.c).front();
+    }
+    const auto expect = [&](le::SignalDirection direction, le::SignalUse use, const char *what)
+    {
+        const auto flat = design.connectivity();
+        const auto at = std::ranges::find_if(flat->pins(), [](const auto &each) { return !each.removed; });
+        ASSERT_NE(at, flat->pins().end()) << what;
+        EXPECT_EQ(at->direction, direction) << what;
+        EXPECT_EQ(at->use, use) << what;
+    };
+    expect(INPUT, le::SignalUse::SIGNAL, "to begin with");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.name = "B"}));
+    expect(OUTPUT, le::SignalUse::POWER, "the Pin's name");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.name = "A"}));
+    expect(INPUT, le::SignalUse::SIGNAL, "the Pin's name put back");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.direction = OUTPUT}));
+    expect(OUTPUT, le::SignalUse::SIGNAL, "the Pin's own direction");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.clear_direction = true}));
+    expect(INPUT, le::SignalUse::SIGNAL, "the Pin's own direction cleared");
+    ASSERT_TRUE(design.session.write().delete_terminal(a));
+    expect(INOUT, le::SignalUse::SIGNAL, "the Terminal gone, so the Port's");
+    ASSERT_TRUE(design.session.write().update_port(port, {.direction = OUTPUT}));
+    expect(OUTPUT, le::SignalUse::SIGNAL, "the Port's direction");
+    ASSERT_TRUE(design.session.write().update_port(port, {.use = le::SignalUse::GROUND}));
+    expect(OUTPUT, le::SignalUse::GROUND, "the Port's use");
+    ASSERT_TRUE(design.session.write().update_port(port, {.name = "B"}));
+    expect(NONE, le::SignalUse::SIGNAL, "the Port's name");
+}
+
 // Every leaf of the cell, in whichever occurrence; a snapshot still held
 // stays as it was; a Terminal of a cell with no leaf changes nothing.
 TEST(Connectivity, ATerminalEditReachesEveryLeafOfItsCell)
