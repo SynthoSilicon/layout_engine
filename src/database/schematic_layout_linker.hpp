@@ -12,10 +12,14 @@
 #include "hierarchical_resolver.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace le
@@ -182,7 +186,7 @@ namespace le
                 if (matches.size() == 1)
                 {
                     if (!root.update_route(route_id, layout_id, std::optional<NetId>(matches[0]), std::nullopt,
-                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt))
+                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt))
                     {
                         report_update_failure(result, "Route", route->name);
                         continue;
@@ -326,5 +330,122 @@ namespace le
                 physical_link_detail::fill_uses(root, layout_id, result);
             });
         return result;
+    }
+
+    /// @brief What moving each linked Route's `Value` (its rule, or the
+    /// nets shielding it) to its Net changes.
+    template <typename Value>
+    struct RoutingMovePlan
+    {
+        std::vector<std::pair<NetId, Value>> nets; ///< Nets that take a value
+        std::vector<RouteId> routes;               ///< Routes whose Net now holds their value
+        /// @brief WARNING:/ERROR: prefixed messages.
+        std::vector<std::string> messages;
+    };
+
+    namespace physical_link_detail
+    {
+        /// @brief Plans moving linked Routes' values to their Nets. A Net
+        /// takes a value only when every Route linked to it has that value;
+        /// otherwise the Routes keep theirs, with a warning. A Net's own
+        /// value is never replaced: a Route with a different one is an
+        /// error. `of_net`/`of_route` give a value, Value{} for none, and
+        /// `text` prints one; `what` and `flag` name it in messages.
+        template <typename Value, typename OfNet, typename OfRoute, typename Text>
+        RoutingMovePlan<Value> plan_routing_moves(const Root &root, const char *what, const char *flag, OfNet &&of_net, OfRoute &&of_route,
+                                                  Text &&text)
+        {
+            struct Linked
+            {
+                std::vector<RouteId> with_value;
+                size_t routes = 0;
+            };
+            const auto for_each_route = [&](auto &&visit)
+            {
+                root.for_each_layout_id([&](LayoutId layout)
+                                        {
+                    for (const RouteId id : root.get_layout_routes(layout))
+                        if (const RouteData *route = root.get_route(id))
+                            visit(id, *route); });
+            };
+            std::vector<NetId> order;
+            std::unordered_map<NetId, Linked> by_net;
+            for_each_route([&](RouteId id, const RouteData &route)
+                           {
+                if (of_route(route) == Value{} || !root.get_net(route.net))
+                    return;
+                const auto [it, added] = by_net.try_emplace(route.net);
+                if (added)
+                    order.push_back(route.net);
+                it->second.with_value.push_back(id); });
+            RoutingMovePlan<Value> plan;
+            if (by_net.empty())
+                return plan;
+            for_each_route([&](RouteId, const RouteData &route)
+                           {
+                if (const auto it = by_net.find(route.net); it != by_net.end())
+                    ++it->second.routes; });
+
+            for (const NetId net_id : order)
+            {
+                const Linked &linked = by_net.at(net_id);
+                const NetData &net = *root.get_net(net_id);
+                if (const Value own = of_net(net); own != Value{})
+                {
+                    for (const RouteId id : linked.with_value)
+                    {
+                        const RouteData &route = *root.get_route(id);
+                        if (const Value value = of_route(route); value == own)
+                            plan.routes.push_back(id);
+                        else
+                            plan.messages.push_back(fmt::format("ERROR: link: Route '{}' has {} {} but its net '{}' has {}, which is used. "
+                                                                "Change the net's with update_net, or clear the route's with update_route {} {{}}.",
+                                                                route.name, what, text(value), net.name, text(own), flag));
+                    }
+                    continue;
+                }
+                const Value value = of_route(*root.get_route(linked.with_value.front()));
+                bool agree = linked.with_value.size() == linked.routes;
+                for (const RouteId id : linked.with_value)
+                    agree = agree && of_route(*root.get_route(id)) == value;
+                if (!agree)
+                {
+                    plan.messages.push_back(fmt::format("WARNING: link: the {} routes of net '{}' don't all have the same {}, so each keeps its "
+                                                        "own and the net has none.",
+                                                        linked.routes, net.name, what));
+                    continue;
+                }
+                plan.nets.emplace_back(net_id, value);
+                plan.routes.insert(plan.routes.end(), linked.with_value.begin(), linked.with_value.end());
+            }
+            return plan;
+        }
+    }
+
+    /// @brief Plans moving DEF NETS NONDEFAULTRULE to the Nets.
+    inline RoutingMovePlan<NonDefaultRuleId> plan_rule_moves(const Root &root)
+    {
+        // A deleted rule is no rule.
+        const auto live = [&](NonDefaultRuleId id) { return root.get_non_default_rule(id) ? id : NonDefaultRuleId{}; };
+        return physical_link_detail::plan_routing_moves<NonDefaultRuleId>(
+            root, "non-default rule", "-non_default_rule", [&](const NetData &net) { return live(net.non_default_rule); },
+            [&](const RouteData &route) { return live(route.non_default_rule); },
+            [&](NonDefaultRuleId id) { return root.get_non_default_rule(id)->name; });
+    }
+
+    /// @brief Plans moving DEF NETS SHIELDNET to the Nets, in name order:
+    /// the order the nets are listed in means nothing.
+    inline RoutingMovePlan<std::vector<std::string>> plan_shield_moves(const Root &root)
+    {
+        const auto sorted = [](const CompactVector<std::string> &names)
+        {
+            std::vector<std::string> out(names.begin(), names.end());
+            std::ranges::sort(out);
+            return out;
+        };
+        return physical_link_detail::plan_routing_moves<std::vector<std::string>>(
+            root, "shield nets", "-shielded_by", [&](const NetData &net) { return sorted(net.shield_nets); },
+            [&](const RouteData &route) { return sorted(route.shielded_by); },
+            [](const std::vector<std::string> &names) { return fmt::format("{}", fmt::join(names, " ")); });
     }
 }

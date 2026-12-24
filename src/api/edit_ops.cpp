@@ -9,6 +9,9 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <span>
+
 namespace le::edit
 {
     std::optional<std::string> check_placement_update(const Root &, const PlacementData &before, const PlacementChanges &changes)
@@ -53,16 +56,43 @@ namespace
         return check_instantiation(root, changes.schematic.value_or(before.schematic), changes.reference_design.value_or(before.reference_design));
     }
 
+    namespace
+    {
+        std::optional<std::string> check_net_join(const Root &root, const NetData &data)
+        {
+            const NetData *joined_to = root.get_net(data.joined_to);
+            if (joined_to && joined_to->schematic != data.schematic)
+                return "a net can only be joined to a net of the same schematic";
+            return std::nullopt;
+        }
+
+        std::optional<std::string> check_shield_nets(const std::string &net, std::span<const std::string> names)
+        {
+            for (size_t i = 0; i < names.size(); ++i)
+            {
+                if (names[i].empty())
+                    return "a shield net's name can't be empty";
+                if (names[i] == net)
+                    return "a net can't shield itself";
+                if (std::ranges::find(names.first(i), names[i]) != names.begin() + i)
+                    return fmt::format("shield net '{}' is given twice", names[i]);
+            }
+            return std::nullopt;
+        }
+    }
+
     std::optional<std::string> check_net_create(const Root &root, const NetData &data)
     {
-        const NetData *joined_to = root.get_net(data.joined_to);
-        if (joined_to && joined_to->schematic != data.schematic)
-            return "a net can only be joined to a net of the same schematic";
-        return std::nullopt;
+        if (std::optional<std::string> error = check_shield_nets(data.name, data.shield_nets))
+            return error;
+        return check_net_join(root, data);
     }
 
     std::optional<std::string> check_net_update(const Root &root, const NetData &before, const NetChanges &changes)
     {
+        if (changes.shield_nets)
+            if (std::optional<std::string> error = check_shield_nets(changes.name.value_or(before.name), *changes.shield_nets))
+                return error;
         if (!changes.joined_to)
             return std::nullopt;
         if (*changes.joined_to == root.get_net_by_name(before.schematic, before.name) && changes.joined_to->valid())
@@ -71,7 +101,7 @@ namespace
         after.joined_to = *changes.joined_to;
         if (changes.schematic)
             after.schematic = *changes.schematic;
-        return check_net_create(root, after);
+        return check_net_join(root, after);
     }
 
     std::optional<double> dbu_per_um(const Root &root)

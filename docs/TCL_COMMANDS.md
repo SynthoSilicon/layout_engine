@@ -1903,7 +1903,7 @@ Creates a Region and returns its token. Region: A placement region (DEF REGIONS)
 
 ### create_route
 
-`create_route -layout <token> [-net <token>] -name <str> [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-help]`
+`create_route -layout <token> [-net <token>] [-non_default_rule <token>] -name <str> [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-shielded_by <str...>] [-help]`
 
 Creates a Route and returns its token. Route: The routing geometry of a net: its regular wiring (DEF NETS) and its special wiring (DEF SPECIALNETS).
 
@@ -1911,11 +1911,13 @@ Creates a Route and returns its token. Route: The routing geometry of a net: its
 | --- | --- | --- | --- |
 | `-layout` | `token` | yes | Parent Layout token |
 | `-net` | `token` | no | The logical Net this routes, resolved by `link` against `name` |
+| `-non_default_rule` | `token` | no | The non-default rule read for this route's net (DEF NETS NONDEFAULTRULE), until `link` moves it to the net. Used only while the net has no rule of its own |
 | `-name` | `str` | yes | The name of the net this routes, as read - unique within its layout. See net for the resolved link |
 | `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only |
 | `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only |
 | `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset |
 | `-shield_nets` | `str...` | no | The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index |
+| `-shielded_by` | `str...` | no | The names of the nets read as shielding this route's net (DEF NETS SHIELDNET), until `link` moves them to the net's shield_nets. Used only while the net has none of its own |
 
 ### create_row
 
@@ -2392,7 +2394,7 @@ Changes the given fields of a Region; omitted flags leave a field unchanged.
 
 ### update_route
 
-`update_route <id> [-layout <token>] [-net <token>] [-name <str>] [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-help]`
+`update_route <id> [-layout <token>] [-net <token>] [-non_default_rule <token>] [-name <str>] [-width <um>] [-voltage <double>] [-use <SignalUse>] [-shield_nets <str...>] [-shielded_by <str...>] [-help]`
 
 Changes the given fields of a Route; omitted flags leave a field unchanged.
 
@@ -2400,11 +2402,13 @@ Changes the given fields of a Route; omitted flags leave a field unchanged.
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
 | `-net` | `token` | no | The logical Net this routes, resolved by `link` against `name`; an empty value clears it |
+| `-non_default_rule` | `token` | no | The non-default rule read for this route's net (DEF NETS NONDEFAULTRULE), until `link` moves it to the net. Used only while the net has no rule of its own; an empty value clears it |
 | `-name` | `str` | no | The name of the net this routes, as read - unique within its layout. See net for the resolved link |
 | `-width` | `um` | no | Routing width override, in microns (DEF SPECIALNETS WIDTH) - SPECIALNETS only; an empty value clears it |
 | `-voltage` | `double` | no | Net voltage (DEF SPECIALNETS VOLTAGE) - SPECIALNETS only; an empty value clears it |
 | `-use` | `SignalUse` | no | What the net carries (DEF NETS/SPECIALNETS USE) - SIGNAL when unset; an empty value clears it |
 | `-shield_nets` | `str...` | no | The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index |
+| `-shielded_by` | `str...` | no | The names of the nets read as shielding this route's net (DEF NETS SHIELDNET), until `link` moves them to the net's shield_nets. Used only while the net has none of its own |
 
 ### update_row
 
@@ -2490,7 +2494,7 @@ Creates a Instance and returns its token. Instance: An instance of another desig
 
 ### create_net
 
-`create_net -schematic <token> [-bus <token>] [-joined_to <token>] -name <str> [-use <SignalUse>] [-bit_index <int>] [-help]`
+`create_net -schematic <token> [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] -name <str> [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-help]`
 
 Creates a Net and returns its token. Net: Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus
 
@@ -2499,9 +2503,11 @@ Creates a Net and returns its token. Net: Logical connectivity net within a Sche
 | `-schematic` | `token` | yes | Parent Schematic token |
 | `-bus` | `token` | no | The NetBus this Net is one bit of, if it is part of a multi-bit net |
 | `-joined_to` | `token` | no | Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a |
+| `-non_default_rule` | `token` | no | The non-default rule this net is routed with (DEF NETS NONDEFAULTRULE) - the layers' default widths and spacings when unset |
 | `-name` | `str` | yes | The name of the net - the DEF-style bracketed form ("address[7]") for one bit of a multi-bit net, plain for a scalar net - unique within its schematic |
 | `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset |
 | `-bit_index` | `int` | no | Which bit of .bus this Net represents |
+| `-shield_nets` | `str...` | no | The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET) |
 
 ### create_net_bus
 
@@ -2832,7 +2838,7 @@ Returns the Schematic objects matching the given names and filters, as tokens. S
 
 `link`
 
-Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. Returns the number of instances newly resolved.
+Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. A linked route's non-default rule and the nets shielding it move to its net, unless the net's routes have different ones. A net that already has others keeps them, and that is reported as an error. Returns the number of instances newly resolved.
 
 ### read_spef
 
@@ -2881,7 +2887,7 @@ Changes the given fields of an instance; omitted flags leave a field unchanged.
 
 ### update_net
 
-`update_net <id> [-schematic <token>] [-bus <token>] [-joined_to <token>] [-name <str>] [-use <SignalUse>] [-bit_index <int>] [-help]`
+`update_net <id> [-schematic <token>] [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] [-name <str>] [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-help]`
 
 Changes the given fields of a net; omitted flags leave a field unchanged.
 
@@ -2890,9 +2896,11 @@ Changes the given fields of a net; omitted flags leave a field unchanged.
 | `-schematic` | `token` | no | Move it to this schematic (token) |
 | `-bus` | `token` | no | The NetBus this Net is one bit of, if it is part of a multi-bit net |
 | `-joined_to` | `token` | no | Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a; an empty value clears it |
+| `-non_default_rule` | `token` | no | The non-default rule this net is routed with, in place of the layers' default widths and spacings (DEF NETS NONDEFAULTRULE); an empty value clears it |
 | `-name` | `str` | no | The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic |
 | `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset; an empty value clears it |
 | `-bit_index` | `int` | no | Which bit of -bus this net is; an empty value clears it |
+| `-shield_nets` | `str...` | no | The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET), e.g. VSS or {VDD VSS}; an empty value clears them |
 
 ### update_net_bus
 

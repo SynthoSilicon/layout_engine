@@ -1036,6 +1036,16 @@ namespace le
                 log_warning("{} {}: USE {} differs from the other section's USE {} - kept {}.", section, net->name(), net->use(),
                             to_string(*route->use), to_string(*route->use));
         }
+        if (!is_special && net->hasNonDefaultRule())
+        {
+            route->non_default_rule = root.get_non_default_rule_by_name(net->nonDefaultRule());
+            if (!route->non_default_rule.valid())
+                ++reader->unknown_rules_.try_emplace(net->nonDefaultRule(), UnknownRule{.first_net = net->name()}).first->second.nets;
+        }
+        if (!is_special)
+            for (int i = 0; i < net->numShieldNets(); i++)
+                if (std::ranges::find(route->shielded_by, net->shieldNet(i)) == route->shielded_by.end())
+                    route->shielded_by.push_back(net->shieldNet(i));
         if (is_special && net->hasVoltage())
             route->voltage = net->voltage();
 
@@ -1321,6 +1331,7 @@ namespace le
         wire_vias_.clear();
         for (auto &nets : nets_read_)
             nets.clear();
+        unknown_rules_.clear();
 
         std::unique_ptr<FILE, int (*)(FILE *)> file(fopen(filename.c_str(), "r"), &fclose);
         if (!file)
@@ -1340,6 +1351,12 @@ namespace le
         catch (const std::exception &error)
         {
             log_error("Reading DEF file {} failed: {}", filename, error.what());
+            result = -1;
+        }
+        for (const auto &[rule, used] : unknown_rules_)
+        {
+            log_error("NONDEFAULTRULE {} of NET {}{} isn't defined in this DEF or an earlier LEF. Define it with create_non_default_rule first.",
+                      rule, used.first_net, used.nets > 1 ? fmt::format(" and {} more", used.nets - 1) : "");
             result = -1;
         }
         messages_ = std::move(le::reader_messages::pending());

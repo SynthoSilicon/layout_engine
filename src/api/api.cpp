@@ -1425,6 +1425,34 @@ namespace le::edit
         // After link_physical, so a use from the layout's DEF comes first.
         infer_signal_uses(handle.root);
         handle.root.bump_mutation_version();
+        // Last, and through the recorded edits, unlike the rest of linking:
+        // a move empties the Route's field, so undoing past an edit of the
+        // Net must give it back.
+        const auto report = [](const std::vector<std::string> &messages)
+        {
+            for (const std::string &message : messages)
+                message.starts_with("ERROR") ? spdlog::error("{}", message) : spdlog::warn("{}", message);
+        };
+        const auto rules = plan_rule_moves(handle.root);
+        const auto shields = plan_shield_moves(handle.root);
+        report(rules.messages);
+        report(shields.messages);
+        std::vector<std::pair<NetId, NetChanges>> nets;
+        for (const auto &[net, rule] : rules.nets)
+            nets.emplace_back(net, NetChanges{.non_default_rule = rule});
+        for (const auto &[net, names] : shields.nets)
+            nets.emplace_back(net, NetChanges{.shield_nets = CompactVector<std::string>(names.begin(), names.end())});
+        std::vector<std::pair<RouteId, RouteChanges>> routes;
+        for (const RouteId route : rules.routes)
+            routes.emplace_back(route, RouteChanges{.non_default_rule = NonDefaultRuleId{}});
+        for (const RouteId route : shields.routes)
+            routes.emplace_back(route, RouteChanges{.shielded_by = CompactVector<std::string>{}});
+        for (auto &[net, changes] : nets)
+            if (std::expected<void, std::string> moved = update_net(handle, net, std::move(changes)); !moved)
+                return std::unexpected("link: " + moved.error());
+        for (auto &[route, changes] : routes)
+            if (std::expected<void, std::string> cleared = update_route(handle, route, std::move(changes)); !cleared)
+                return std::unexpected("link: " + cleared.error());
         clean.commit(&handle);
         return resolved;
     }
@@ -1525,13 +1553,50 @@ namespace le::edit
         editing::Transaction *txn = handle.command_history.current();
 
         const NetData before_net = *existing_net;
-        if (!root.update_net(net_id, SchematicId{}, std::nullopt, std::nullopt, std::optional<std::string>(new_name), std::nullopt, std::nullopt))
+        if (!root.update_net(net_id, SchematicId{}, std::nullopt, std::nullopt, std::nullopt, std::optional<std::string>(new_name), std::nullopt, std::nullopt, std::nullopt))
         {
             step.fail();
             return std::unexpected("a sibling Net with this name already exists");
         }
         if (txn)
             txn->record_update<NetId, NetData>(net_id, before_net, *root.get_net(net_id), &apply_net_snapshot);
+
+        // Shield nets are kept by name: the design's own nets and routes
+        // follow the rename.
+        const auto renamed = [&](const CompactVector<std::string> &names) -> std::optional<CompactVector<std::string>>
+        {
+            if (std::ranges::find(names, before_net.name) == names.end())
+                return std::nullopt;
+            CompactVector<std::string> after = names;
+            std::ranges::replace(after, before_net.name, new_name);
+            return after;
+        };
+        for (const NetId id : root.get_schematic_nets(before_net.schematic))
+            if (NetData *net = root.get_net(id))
+                if (std::optional<CompactVector<std::string>> names = renamed(net->shield_nets))
+                {
+                    const NetData before = *net;
+                    net->shield_nets = std::move(*names);
+                    root.note_net_changed(id);
+                    if (txn)
+                        txn->record_update<NetId, NetData>(id, before, *net, &apply_net_snapshot);
+                }
+        const SchematicData *schematic = root.get_schematic(before_net.schematic);
+        for (const RouteId id : root.get_layout_routes(schematic ? root.get_design_layout(schematic->design) : LayoutId{}))
+            if (RouteData *route = root.get_route(id))
+            {
+                std::optional<CompactVector<std::string>> shielded_by = renamed(route->shielded_by), shields = renamed(route->shield_nets);
+                if (!shielded_by && !shields)
+                    continue;
+                const RouteData before = *route;
+                if (shielded_by)
+                    route->shielded_by = std::move(*shielded_by);
+                if (shields)
+                    route->shield_nets = std::move(*shields);
+                root.note_route_changed(id);
+                if (txn)
+                    txn->record_update<RouteId, RouteData>(id, before, *route, &apply_route_snapshot);
+            }
 
         apply_rename_plan(
             root, plan, [](PlacementId, const PlacementData &, const PlacementData &) {},

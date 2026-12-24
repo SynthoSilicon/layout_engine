@@ -38,7 +38,7 @@ namespace le
     private:
         // Unlike LEFWriter, none of these take a dbu_per_micron - DEF's
         // own defw* API (defwDieArea, defwRow, defwTracks, defwComponent,
-        // defwViaRect, defwNetPathPoint, defwNonDefaultRuleLayer, ...)
+        // defwViaRect, defwNetPathPoint, ...)
         // takes every coordinate as a raw database-unit integer directly
         // (per defwWriter.cpp's own implementation, e.g.
         // printPoints()'s "%.11g" formatting of a whole-number double) -
@@ -58,7 +58,7 @@ namespace le
         static int write_vias(const Root &root, LayoutId layout_id);
         static int write_regions(const Root &root, LayoutId layout_id);
         static int write_routes(FILE *file, const Root &root, LayoutId layout_id);
-        static int write_non_default_rules(const Root &root, TechnologyId technology_id);
+        int write_non_default_rules(FILE *file, const Root &root, TechnologyId technology_id);
         // Shared by write_placements' STATUS and write_physical_ports'
         // STATUS (PhysicalPort and PhysicalPortSegment alike) - returns
         // nullptr for UNPLACED, matching every defw* status parameter's

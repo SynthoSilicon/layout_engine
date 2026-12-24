@@ -541,7 +541,7 @@ namespace
             const std::string net_name = std::format("n{}", below(8)), instance_name = std::format("u{}", below(8));
             const auto done = [](const auto &result) { return result ? std::string() : " (refused: " + result.error() + ")"; };
             std::string what;
-            switch (below(15))
+            switch (below(16))
             {
             case 0:
                 what = "create net " + net_name + done(view.create_net({.schematic = schematic, .name = net_name}));
@@ -584,6 +584,10 @@ namespace
             case 13:
                 what = chance(30) ? "part a net from the one it's joined to" + done(view.update_net(net, {.joined_to = NetId{}}))
                                   : "join two nets" + done(view.update_net(net, {.joined_to = any(nets)}));
+                break;
+            case 14:
+                what = chance(70) ? "shield a net with " + net_name + done(view.update_net(net, {.shield_nets = CompactVector<std::string>{net_name, "VSS"}}))
+                                  : "clear a net's shields" + done(view.update_net(net, {.shield_nets = CompactVector<std::string>{}}));
                 break;
             default:
             {

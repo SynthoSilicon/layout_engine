@@ -141,13 +141,13 @@ namespace
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
                 {
                     const bool ground = chance(0.5);
-                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, std::nullopt, ground ? std::optional(SignalUse::GROUND) : std::nullopt, std::nullopt,
+                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, ground ? std::optional(SignalUse::GROUND) : std::nullopt, std::nullopt, std::nullopt,
                                     /*clear_use=*/!ground);
                 }
                 break;
             case 8:
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
-                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, "r" + std::to_string(fresh++), std::nullopt, std::nullopt);
+                    root.update_net(net, SchematicId{}, std::nullopt, std::nullopt, std::nullopt, "r" + std::to_string(fresh++), std::nullopt, std::nullopt, std::nullopt);
                 break;
             case 9: // a pin added to or removed from an existing cell
                 if (instance.valid() && chance(0.5))
@@ -178,7 +178,7 @@ namespace
             case 12: // one signal with another net, or no longer
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
                     if (const NetId other = any_net(); other != net && other != nets.front())
-                        root.update_net(net, SchematicId{}, std::nullopt, chance(0.4) ? NetId{} : other, std::nullopt, std::nullopt, std::nullopt);
+                        root.update_net(net, SchematicId{}, std::nullopt, chance(0.4) ? NetId{} : other, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 break;
             }
         }

@@ -64,6 +64,13 @@ paths:
   (`unit_scale_`) when the file's UNITS disagree with the Technology's.
   NONDEFAULTRULES LAYER WIDTH/SPACING/... are real microns (the vendored
   int accessors truncate them).
+- A net's NONDEFAULTRULE and SHIELDNETs are read onto its `Route`, and `link`
+  moves them to the `Net` (`database/net_routing.hpp`): a DEF can be read with
+  no netlist, and a Net placed twice can have Routes that differ. The Net's
+  win. A DEF naming a rule nothing defines fails to read. `write_def` also
+  writes a NETS entry for a top-level Net that has either but no Route; a
+  Net below the top with no Route is not written. `Route.shield_nets` is
+  something else: the nets that route's own SHIELD wiring shields.
 - PINS geometry is stored in design coordinates: `DEFReader` applies
   `Geometry::pin_transform`, `DEFWriter` inverts it.
 - `Shape.layer` and `Placement.reference_design` are resolved references:

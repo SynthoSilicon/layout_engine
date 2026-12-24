@@ -251,13 +251,11 @@ Found implementing `DEFWriter` (`src/io/def_writer.cpp`/`.hpp`) against
   `WIREEXT` are written as real **micron decimal** values (confirmed
   against `complete.5.8.def`: `WIDTH 10.1`, not `WIDTH 10100`) — there is
   no way to write a fractional-micron value through this function at all.
-  `DEFWriter::write_non_default_rules` converts back to a truncated
-  micron `int` (dividing by `dbu_per_micron`) as the closest available
-  approximation — real, permanent sub-micron precision loss on write
-  (`10.1` round-trips as `10`), not a bug in this project's own code (see
-  `DEFWriterRoundtripFixture.RoundTripsNonDefaultRuleLayerWidthsToWholeMicronPrecision`
-  in `def_writer_test.cpp`, which locks in the *correct* lossy behavior
-  rather than the unconverted-by-1000x wrong one).
+  `DEFWriter::write_non_default_rules` prints the `LAYER` lines itself.
+- **`defwEndNonDefaultRules`** (and the next `defwNonDefaultRule`) print the
+  closing `;` right after the rule's last word, so a rule with no options
+  comes out as `- RULE1;`, which the reader can't parse. The writer prints a
+  space after each rule's name.
 - Regular NETS' own inline path `WIDTH` (`defwNetPathWidth`) writes a DEF
   grammar construct (`def.y`'s `wire_width: | K_WIDTH NUMBER`) that is
   itself gated `versionNum < 6.0` → `def60NewSyntaxError` — i.e. `[WIDTH

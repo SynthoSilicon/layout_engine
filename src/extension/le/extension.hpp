@@ -9,6 +9,7 @@
 #include "edit_checks.hpp"
 #include "core/session_types.hpp"
 #include "database.hpp"
+#include "database/net_routing.hpp"
 #include "database/wire_helpers.hpp"
 #include "generated/api/edit_types.hpp"
 #include "geometry/shape_op_types.hpp"

@@ -1048,6 +1048,16 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/hier_netlist.v
     )
 
+    # A net's non-default rule (src/tcl/tests/net_rule_test.tcl), its
+    # write_def read back in a second tclsh process.
+    add_test(
+        NAME le_tcl_net_rule
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/net_rule_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+    )
+
     # Native database file commands (src/tcl/tests/native_db_test.tcl) -
     # write_db/db_info in one session,
     # read_db in a second tclsh process (read_db needs an empty session).
@@ -1466,6 +1476,7 @@ add_executable(backend_tests
     src/api/tests/view_options_test.cpp
     src/api/tests/history_test.cpp
     src/api/tests/netlist_ops_test.cpp
+    src/api/tests/net_rule_test.cpp
     src/api/tests/read_side_test.cpp
     src/api/tests/native_db_api_test.cpp
     src/api/tests/read_rollback_test.cpp

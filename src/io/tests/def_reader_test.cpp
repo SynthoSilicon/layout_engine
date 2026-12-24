@@ -55,6 +55,8 @@ namespace le
             const LibraryId library_id = root.create_library(LibraryData{.name = "test_lib"});
             for (const char *name : {"A", "B", "CHK3A"})
                 root.create_design(DesignData{.library = library_id, .name = name});
+            for (const char *name : {"RULE1"})
+                root.create_non_default_rule(NonDefaultRuleData{.technology = technology_id, .name = name});
 
             result = reader.read_def(complete_fixture_path(), root, "test_lib");
         }
@@ -75,6 +77,19 @@ namespace le
         ASSERT_TRUE(design_id.valid());
         const LayoutId layout_id = root.get_design_layout(design_id);
         EXPECT_TRUE(layout_id.valid());
+    }
+
+    TEST_F(DEFReaderCompleteFixture, ReadsANetsRuleAndShieldNets)
+    {
+        const LayoutId layout_id = root.get_design_layout(find_design_by_name(root, "design"));
+        const RouteData *n1 = root.get_route(root.get_route_by_name(layout_id, "N1"));
+        ASSERT_NE(n1, nullptr);
+        EXPECT_EQ(n1->non_default_rule, root.get_non_default_rule_by_name("RULE1"));
+        EXPECT_EQ(std::vector<std::string>(n1->shielded_by.begin(), n1->shielded_by.end()), (std::vector<std::string>{"SN1", "VDD"}));
+        const RouteData *scan = root.get_route(root.get_route_by_name(layout_id, "SCAN"));
+        ASSERT_NE(scan, nullptr);
+        EXPECT_FALSE(scan->non_default_rule.valid());
+        EXPECT_TRUE(scan->shielded_by.empty());
     }
 
     TEST_F(DEFReaderCompleteFixture, DieAreaBecomesABoundaryShapeWithEveryPoint)
