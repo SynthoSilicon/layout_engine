@@ -494,8 +494,7 @@ namespace le
         EXPECT_EQ(original->step_x, reread->step_x);
     }
 
-    // NONDEFAULTRULES LAYER lengths are the one DEF construct in microns:
-    // complete.5.8.def's METAL1 WIDTH is 10.1, 10100 database units.
+    // complete.5.8.def's METAL1 WIDTH of 10.1 is read as 10 database units.
     TEST_F(DEFWriterRoundtripFixture, RoundTripsNonDefaultRuleLayerWidthsExactly)
     {
         const NonDefaultRuleId original_id = original_root.get_non_default_rule_by_name("DEFAULT");
@@ -513,9 +512,9 @@ namespace le
         const NonDefaultRuleLayerData *reread = find_metal1(written_root, reread_id);
         ASSERT_TRUE(original && reread);
         ASSERT_TRUE(original->width.has_value());
-        EXPECT_EQ(*original->width, 10100);
+        EXPECT_EQ(*original->width, 10);
         ASSERT_TRUE(reread->width.has_value());
-        EXPECT_EQ(*reread->width, 10100);
+        EXPECT_EQ(*reread->width, 10);
     }
 
     // Route.width isn't ever set by DEFReader (see RouteData's own schema

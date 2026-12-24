@@ -126,6 +126,8 @@ namespace le
         // The nets read from NETS [0] and SPECIALNETS [1]: a net may be in
         // both sections, but only once in each.
         std::unordered_set<std::string> nets_read_[2];
+        // A rule in this DEF had a width that can't be one, which fails the read.
+        bool invalid_rule_ = false;
         // Rules NETS names that nothing defines, which fail the read once
         // every one is known.
         struct UnknownRule

@@ -502,19 +502,8 @@ namespace le
 
     int DEFReader::defrUnitsCbkFn(defrCallbackType_e /*typ*/, double units, void *user_data)
     {
-        // Most DEF coordinate/dimension values (ROW/TRACKS/GCELLGRID/
-        // DIEAREA/COMPONENTS placement, etc.) are already expressed
-        // directly in database units in the file itself (confirmed
-        // against this project's own complete.5.8.def fixture: UNITS
-        // DISTANCE MICRONS 1000, yet ROW/TRACKS coordinates are plain
-        // integers like 1000/8400, not 1.0/8.4). NONDEFAULTRULES LAYER
-        // WIDTH/SPACING/WIREEXT/DIAGWIDTH are the exception - written in real microns (e.g. "WIDTH
-        // 10.1"), needing this same UNITS-derived factor LEF uses
-        // everywhere - defiNonDefault's own "Val"-suffixed accessors
-        // (layerWidthVal() etc.) just truncate the raw micron double to an
-        // int, *not* convert using UNITS (10.1 comes back as 10, not
-        // 10100) - real conversion needs the plain (non-Val) micron
-        // accessor multiplied by this factor instead, same as LEF.
+        // Every DEF length is in the file's own database units, so only a
+        // difference from the Technology's units needs scaling.
         auto reader = static_cast<DEFReader *>(user_data);
         TechnologyData *technology = reader->root_->get_technology(reader->technology_id_);
         if (!technology)
@@ -1218,19 +1207,15 @@ namespace le
             .hard_spacing = static_cast<bool>(rule->hasHardspacing()),
         };
 
-        // LAYER WIDTH/SPACING/WIREEXT/DIAGWIDTH are written in real
-        // microns (e.g. "WIDTH 10.1") - layerWidthVal() et al (the
-        // "Val"-suffixed accessors) just truncate that double to an int,
-        // they don't convert using UNITS (10.1 comes back as 10, not
-        // 10100 at UNITS DISTANCE MICRONS 1000) - real
-        // conversion needs the plain micron accessor multiplied by the
-        // shared Technology's own database_units_microns, same as every
-        // LEF microns_to_dbu() conversion.
-        const TechnologyData *technology = reader->root_->get_technology(reader->technology_id_);
-        const double dbu_per_micron = (technology && technology->database_units_microns != 0) ? technology->database_units_microns : 1.0;
-        auto microns_to_dbu = [dbu_per_micron](double microns) -> int64_t
+        // Lengths are integer database units, like every other DEF length,
+        // though the parser also accepts decimals.
+        const auto length = [&](const char *keyword, int i, double value) -> int64_t
         {
-            return static_cast<int64_t>(std::llround(microns * dbu_per_micron));
+            const int64_t rounded = std::llround(value);
+            if (static_cast<double>(rounded) != value)
+                log_warning("NONDEFAULTRULE {} LAYER {}: {} {} isn't a whole number of database units - read as {}.", rule->name(),
+                            rule->layerName(i), keyword, value, rounded);
+            return scale_dbu(rounded, reader->unit_scale_);
         };
 
         // Unlike LEF's own inline NONDEFAULTRULE VIA (a full embedded via
@@ -1256,13 +1241,21 @@ namespace le
             // WIDTH has no has*() guard in defiNonDefault's own API -
             // DEF's NONDEFAULTRULES LAYER grammar requires it
             // unconditionally, unlike SPACING/WIREEXT/DIAGWIDTH.
-            NonDefaultRuleLayerData layer{.layer_name = rule->layerName(i), .width = microns_to_dbu(rule->layerWidth(i))};
+            const double width = rule->layerWidth(i);
+            if (width < 1.0 || scale_dbu(std::llround(width), reader->unit_scale_) < 1)
+            {
+                log_error("NONDEFAULTRULE {} LAYER {}: WIDTH {} is less than one database unit. DEF gives rule widths in database units, not microns.",
+                          rule->name(), rule->layerName(i), width);
+                reader->invalid_rule_ = true;
+                continue;
+            }
+            NonDefaultRuleLayerData layer{.layer_name = rule->layerName(i), .width = length("WIDTH", i, width)};
             if (rule->hasLayerSpacing(i))
-                layer.spacing = microns_to_dbu(rule->layerSpacing(i));
+                layer.spacing = length("SPACING", i, rule->layerSpacing(i));
             if (rule->hasLayerWireExt(i))
-                layer.wire_extension = microns_to_dbu(rule->layerWireExt(i));
+                layer.wire_extension = length("WIREEXT", i, rule->layerWireExt(i));
             if (rule->hasLayerDiagWidth(i))
-                layer.diag_width = microns_to_dbu(rule->layerDiagWidth(i));
+                layer.diag_width = length("DIAGWIDTH", i, rule->layerDiagWidth(i));
             pending_layers.push_back(std::move(layer));
         }
 
@@ -1332,6 +1325,7 @@ namespace le
         for (auto &nets : nets_read_)
             nets.clear();
         unknown_rules_.clear();
+        invalid_rule_ = false;
 
         std::unique_ptr<FILE, int (*)(FILE *)> file(fopen(filename.c_str(), "r"), &fclose);
         if (!file)
@@ -1353,6 +1347,8 @@ namespace le
             log_error("Reading DEF file {} failed: {}", filename, error.what());
             result = -1;
         }
+        if (invalid_rule_)
+            result = -1;
         for (const auto &[rule, used] : unknown_rules_)
         {
             log_error("NONDEFAULTRULE {} of NET {}{} isn't defined in this DEF or an earlier LEF. Define it with create_non_default_rule first.",

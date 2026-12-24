@@ -62,8 +62,8 @@ paths:
   carry a Shape or a Wire.
 - DEF values are already in database units; `DEFReader` rescales them
   (`unit_scale_`) when the file's UNITS disagree with the Technology's.
-  NONDEFAULTRULES LAYER WIDTH/SPACING/... are real microns (the vendored
-  int accessors truncate them).
+  That includes NONDEFAULTRULES LAYER WIDTH/SPACING/..., which LEF gives in
+  microns.
 - A net's NONDEFAULTRULE and SHIELDNETs are read onto its `Route`, and `link`
   moves them to the `Net` (`database/net_routing.hpp`): a DEF can be read with
   no netlist, and a Net placed twice can have Routes that differ. The Net's

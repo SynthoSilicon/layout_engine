@@ -747,12 +747,8 @@ namespace le
         EXPECT_TRUE(rule2->hard_spacing);
 
         // Both rules have the same layers/vias/viarules/mincuts - check
-        // DEFAULT in full. WIDTH/DIAGWIDTH/SPACING/WIREEXT are written in
-        // microns (10.1/8.01/2.2/1.1) - layerWidthVal()/etc. (the "Val"
-        // accessors, as opposed to the obsolete plain double ones)
-        // already convert to database units using the file's own UNITS
-        // DISTANCE MICRONS 1000, same convention confirmed for ROW/
-        // TRACKS/GCELLGRID earlier.
+        // DEFAULT in full. Its lengths (10.1/8.01/2.2/1.1) are database
+        // units, rounded to whole ones.
         ASSERT_EQ(default_rule->use_via_names.size(), 2u);
         EXPECT_EQ(default_rule->use_via_names[0], "M1_M2");
         EXPECT_EQ(default_rule->use_via_names[1], "M2_M3");
@@ -776,18 +772,18 @@ namespace le
         const NonDefaultRuleLayerData *metal1 = find_layer("METAL1");
         ASSERT_NE(metal1, nullptr);
         ASSERT_TRUE(metal1->width.has_value());
-        EXPECT_EQ(*metal1->width, 10100);
+        EXPECT_EQ(*metal1->width, 10);
         ASSERT_TRUE(metal1->diag_width.has_value());
-        EXPECT_EQ(*metal1->diag_width, 8010);
+        EXPECT_EQ(*metal1->diag_width, 8);
         ASSERT_TRUE(metal1->spacing.has_value());
-        EXPECT_EQ(*metal1->spacing, 2200);
+        EXPECT_EQ(*metal1->spacing, 2);
         ASSERT_TRUE(metal1->wire_extension.has_value());
-        EXPECT_EQ(*metal1->wire_extension, 1100);
+        EXPECT_EQ(*metal1->wire_extension, 1);
 
         const NonDefaultRuleLayerData *m2 = find_layer("M2");
         ASSERT_NE(m2, nullptr);
         ASSERT_TRUE(m2->width.has_value());
-        EXPECT_EQ(*m2->width, 10100);
+        EXPECT_EQ(*m2->width, 10);
         EXPECT_FALSE(m2->diag_width.has_value());
         EXPECT_FALSE(m2->wire_extension.has_value());
     }

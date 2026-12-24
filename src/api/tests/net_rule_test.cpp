@@ -255,6 +255,73 @@ TEST_F(NetRule, WriteDefKeepsRulesOfNetsWithNoRouteOrOnlySpecialWiring)
     EXPECT_EQ(layer->spacing, 150);
 }
 
+// NONDEFAULTRULES lengths are DEF database units, like every other DEF length.
+TEST_F(NetRule, ReadsAnotherToolsRuleLengthsInDatabaseUnits)
+{
+    // From the ISPD 2014 placement contest's floorplan.def, whose organizers
+    // give metal1's width and spacing as 0.1 um.
+    const auto contest = [&](int units)
+    {
+        const fs::path path = dir / fmt::format("contest_{}.def", units);
+        std::ofstream(path) << "VERSION 5.8 ;\nDIVIDERCHAR \"/\" ;\nBUSBITCHARS \"[]\" ;\nDESIGN top" << units << " ;\nUNITS DISTANCE MICRONS " << units
+                            << " ;\nNONDEFAULTRULES 1 ;\n   - EM_NDR" << units << "\n      + HARDSPACING\n      + LAYER metal1  WIDTH 100  SPACING 100\n"
+                            << "      + LAYER metal2  WIDTH 200  SPACING 150 DIAGWIDTH 250 WIREEXT 50 ;\nEND NONDEFAULTRULES\nEND DESIGN\n";
+        return path.string();
+    };
+    const auto layer = [&](const std::string &rule_name, size_t index)
+    {
+        const ReadView view = read();
+        const Root &root = view.root();
+        return *root.get_non_default_rule_layer(root.get_non_default_rule_layers(root.get_non_default_rule_by_name(rule_name)).at(index));
+    };
+    ASSERT_TRUE(write().read_def(contest(1000), "lib"));
+    EXPECT_EQ(layer("EM_NDR1000", 0).width, 100);
+    EXPECT_EQ(layer("EM_NDR1000", 0).spacing, 100);
+    EXPECT_EQ(layer("EM_NDR1000", 1).width, 200);
+    EXPECT_EQ(layer("EM_NDR1000", 1).spacing, 150);
+
+    // At 2000 units per micron, onto a technology with 1000.
+    ASSERT_TRUE(write().read_def(contest(2000), "lib"));
+    EXPECT_EQ(layer("EM_NDR2000", 0).width, 50);
+    EXPECT_EQ(layer("EM_NDR2000", 1).width, 100);
+    EXPECT_EQ(layer("EM_NDR2000", 1).spacing, 75);
+    EXPECT_EQ(layer("EM_NDR2000", 1).diag_width, 125);
+    EXPECT_EQ(layer("EM_NDR2000", 1).wire_extension, 25);
+
+    const std::string def = written_def("top1000");
+    EXPECT_NE(def.find("+ LAYER metal2  WIDTH 200  DIAGWIDTH 250  SPACING 150  WIREEXT 50 "), std::string::npos) << def;
+}
+
+TEST_F(NetRule, ADefRuleWidthBelowOneDatabaseUnitFails)
+{
+    const auto read_width = [&](const std::string &width)
+    {
+        const fs::path path = dir / "width.def";
+        std::ofstream(path) << "VERSION 5.8 ;\nDIVIDERCHAR \"/\" ;\nBUSBITCHARS \"[]\" ;\nDESIGN top ;\nUNITS DISTANCE MICRONS 1000 ;\n"
+                            << "NONDEFAULTRULES 1 ;\n- NEW + LAYER M1 WIDTH " << width << " ;\nEND NONDEFAULTRULES\nEND DESIGN\n";
+        return write().read_def(path.string(), "lib");
+    };
+    for (const char *width : {"0.21", "0.6", "0"})
+    {
+        const auto failed = read_width(width);
+        ASSERT_FALSE(failed) << width;
+        EXPECT_NE(failed.error().find("database units, not microns"), std::string::npos) << failed.error();
+        EXPECT_FALSE(read().root().get_non_default_rule_by_name("NEW").valid()) << width;
+    }
+    EXPECT_TRUE(read_width("210"));
+}
+
+TEST_F(NetRule, WriteDefRefusesARuleWidthOfZero)
+{
+    ASSERT_TRUE(read_def_nets("top", "- a ;\n", 1));
+    {
+        WriteView view = write();
+        rule(view, "NOTHING", 0);
+    }
+    const LayoutId id = layout("top");
+    EXPECT_FALSE(write().write_def((dir / "zero.def").string(), id));
+}
+
 TEST_F(NetRule, WriteDefGivesARuleLayerWithNoWidthTheLayersDefault)
 {
     ASSERT_TRUE(read_def_nets("top", "- a ;\n", 1));
@@ -266,7 +333,7 @@ TEST_F(NetRule, WriteDefGivesARuleLayerWithNoWidthTheLayersDefault)
     };
     spacing_only("APART", "M1");
     const std::string def = written_def("top");
-    EXPECT_NE(def.find("LAYER M1 WIDTH 0.1 SPACING 0.2"), std::string::npos) << def;
+    EXPECT_NE(def.find("LAYER M1  WIDTH 100  SPACING 200"), std::string::npos) << def;
     spacing_only("NOWHERE", "M9");
     const LayoutId id = layout("top");
     EXPECT_FALSE(write().write_def((dir / "bad.def").string(), id));

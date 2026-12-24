@@ -243,15 +243,12 @@ Found implementing `DEFWriter` (`src/io/def_writer.cpp`/`.hpp`) against
   any `defVersionNum >= 5.6`, so `NAMESCASESENSITIVE` (present in real 5.8
   files like `complete.5.8.def`) has no write site at all through this
   API at the version this writer targets.
-- **`defwNonDefaultRuleLayer`**'s `width`/`diagWidth`/`spacing`/`wireExt`
-  parameters are plain `int`, printed with a bare `"%d"` (confirmed in
-  `defwWriter.cpp` — no decimal point, no unit-scale awareness). But
-  unlike every other DEF geometry statement (raw database-unit integers),
-  DEF's own NONDEFAULTRULES `LAYER` `WIDTH`/`DIAGWIDTH`/`SPACING`/
-  `WIREEXT` are written as real **micron decimal** values (confirmed
-  against `complete.5.8.def`: `WIDTH 10.1`, not `WIDTH 10100`) — there is
-  no way to write a fractional-micron value through this function at all.
-  `DEFWriter::write_non_default_rules` prints the `LAYER` lines itself.
+- **`complete.5.8.def` gives NONDEFAULTRULES lengths as decimals** (`WIDTH
+  10.1`), which the parser accepts. The LEF/DEF reference (5.7, "Nondefault
+  Rules") says `WIDTH`, `DIAGWIDTH`, `SPACING` and `WIREEXT` are each an
+  "Integer, specified in DEF database units", as `defwNonDefaultRuleLayer`'s
+  `int` parameters are. `DEFReader` rounds a decimal with a warning, and
+  refuses a width below one unit.
 - **`defwEndNonDefaultRules`** (and the next `defwNonDefaultRule`) print the
   closing `;` right after the rule's last word, so a rule with no options
   comes out as `- RULE1;`, which the reader can't parse. The writer prints a

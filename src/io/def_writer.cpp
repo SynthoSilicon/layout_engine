@@ -369,20 +369,6 @@ namespace le
         if (rule_ids.empty())
             return 0;
 
-        // LAYER WIDTH/DIAGWIDTH/SPACING/WIREEXT are real microns, unlike
-        // every other DEF length, and defwNonDefaultRuleLayer takes them as
-        // int, so the LAYER lines are printed here.
-        const TechnologyData *technology = root.get_technology(technology_id);
-        const double dbu_per_micron = (technology && technology->database_units_microns != 0) ? technology->database_units_microns : 1.0;
-        const auto microns = [&](int64_t dbu)
-        {
-            std::string text = fmt::format("{:.6f}", static_cast<double>(dbu) / dbu_per_micron);
-            text.erase(text.find_last_not_of('0') + 1);
-            if (text.back() == '.')
-                text.pop_back();
-            return text;
-        };
-
         int status = defwStartNonDefaultRules(static_cast<int>(rule_ids.size()));
         if (status)
             return status;
@@ -410,22 +396,20 @@ namespace le
                 if (!width)
                     if (const LayerData *defaults = root.get_layer(root.get_layer_by_name(layer->layer_name)))
                         width = defaults->width;
-                if (!width)
+                if (!width || *width < 1)
                 {
-                    messages_.push_back(fmt::format("ERROR: Non-default rule {} has no width for layer {}, and the layer has no default width.",
-                                                    rule->name, layer->layer_name));
+                    messages_.push_back(width ? fmt::format("ERROR: Non-default rule {} has a width of {} database units for layer {}, which DEF can't hold.",
+                                                            rule->name, *width, layer->layer_name)
+                                              : fmt::format("ERROR: Non-default rule {} has no width for layer {}, and the layer has no default width.",
+                                                            rule->name, layer->layer_name));
                     spdlog::error("{}", messages_.back());
                     return 1;
                 }
-                std::string line = fmt::format("\n      + LAYER {} WIDTH {}", layer->layer_name, microns(*width));
-                if (layer->diag_width)
-                    line += " DIAGWIDTH " + microns(*layer->diag_width);
-                if (layer->spacing)
-                    line += " SPACING " + microns(*layer->spacing);
-                if (layer->wire_extension)
-                    line += " WIREEXT " + microns(*layer->wire_extension);
-                line += ' '; // keeps the closing ';' a word of its own
-                fputs(line.c_str(), file);
+                // 0 leaves the other keywords out, which DEF reads as 0.
+                status = defwNonDefaultRuleLayer(layer->layer_name.c_str(), static_cast<int>(*width), static_cast<int>(layer->diag_width.value_or(0)),
+                                                 static_cast<int>(layer->spacing.value_or(0)), static_cast<int>(layer->wire_extension.value_or(0)));
+                if (status)
+                    return status;
             }
 
             // Unlike LEF's own inline NONDEFAULTRULE VIA (a full embedded
