@@ -18,8 +18,7 @@ namespace le
             if (!data)
                 return pin;
             // A cell has no Schematic: its LEF Terminals say what its pins
-            // are. A cell's Abstract is fixed, so only a change of
-            // reference_design (an Instance edit) changes them.
+            // are. FlatConnectivityPatcher follows everything read here.
             const TerminalData *terminal = nullptr;
             const PortData *port = nullptr;
             if (design.valid())
@@ -408,6 +407,7 @@ namespace le
                     if ((root_.get_instance(instance) != nullptr) == alive && !patch_leaf(instance, hier))
                         return false;
             }
+            refresh_cells();
             for (Index net : supply_dirty_)
                 recompute_supply(net);
             if (changed_)
@@ -487,6 +487,17 @@ namespace le
             case ChangeKlass::Pin:
                 if (entry.parent.klass == ChangeKlass::Instance)
                     pin_instances_.insert(InstanceId{entry.parent.index, entry.parent.generation});
+                return true;
+            // A move to another parent logs an entry for each.
+            case ChangeKlass::Abstract:
+                if (entry.parent.klass == ChangeKlass::Design)
+                    cells_.insert(DesignId{entry.parent.index, entry.parent.generation});
+                return true;
+            case ChangeKlass::Terminal:
+                // An Abstract already gone has an entry of its own.
+                if (entry.parent.klass == ChangeKlass::Abstract)
+                    if (const AbstractData *abstract = root_.get_abstract(AbstractId{entry.parent.index, entry.parent.generation}))
+                        cells_.insert(abstract->design);
                 return true;
             default:
                 return true;
@@ -647,6 +658,19 @@ namespace le
             return true;
         }
 
+        // The pins of every leaf of a Design whose Abstract or Terminals
+        // changed, in one pass over the leaves.
+        void refresh_cells()
+        {
+            std::erase_if(cells_, [&](DesignId design) { return !is_leaf_design(design); });
+            if (cells_.empty())
+                return;
+            for (const FlatConnectivity::Leaf &leaf : out_.leaves_)
+                if (!leaf.removed && cells_.contains(leaf.design))
+                    for (Index pin = leaf.first_pin; pin < leaf.first_pin + leaf.pin_count; ++pin)
+                        refresh_pin(pin);
+        }
+
         void count_leaf(DesignId design, int delta)
         {
             Index &count = out_.design_leaves_[design];
@@ -794,6 +818,7 @@ namespace le
         std::unordered_map<NetId, Index> nets_;
         std::unordered_map<InstanceId, Index> instances_;
         std::unordered_set<InstanceId> pin_instances_;
+        std::unordered_set<DesignId> cells_; // whose Abstract or Terminals changed
         std::unordered_set<Index> supply_dirty_;
     };
 

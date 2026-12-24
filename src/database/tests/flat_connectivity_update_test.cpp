@@ -112,7 +112,7 @@ namespace
         {
             const InstanceId instance = any_instance();
             const auto &pins = instance.valid() ? root.get_instance_pins(instance) : std::vector<PinId>{};
-            switch (std::uniform_int_distribution<int>(0, joins ? 12 : 11)(rng))
+            switch (std::uniform_int_distribution<int>(0, joins ? 14 : 13)(rng))
             {
             case 0: // resize, or a cell whose pin directions differ
                 if (instance.valid())
@@ -175,7 +175,42 @@ namespace
                         root.restore(it->first, it->second);
                 }
                 break;
-            case 12: // one signal with another net, or no longer
+            case 12: // what a cell's pins are
+            {
+                const AbstractId abstract = root.get_design_abstract(pick(cells));
+                if (!abstract.valid())
+                    break;
+                const std::vector<TerminalId> terminals = root.get_abstract_terminals(abstract);
+                const std::string name = pick(std::vector<std::string>{"A", "Z", "VDD", "Q"});
+                const SignalDirection direction = pick(std::vector{SignalDirection::INPUT, SignalDirection::OUTPUT, SignalDirection::INOUT});
+                if (terminals.empty() || chance(0.3))
+                    root.create_terminal(TerminalData{.abstract = abstract, .name = name, .direction = direction});
+                else if (chance(0.3))
+                    root.delete_terminal(pick(terminals));
+                else // renamed, unless that name is taken
+                    root.update_terminal(pick(terminals), chance(0.2) ? root.get_design_abstract(pick(cells)) : AbstractId{}, chance(0.5) ? std::optional(name) : std::nullopt,
+                                         direction, std::nullopt, chance(0.3) ? std::optional(SignalUse::POWER) : std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                         std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                break;
+            }
+            case 13: // its Abstract replaced, or gone until the next one of these
+            {
+                const DesignId cell = pick(cells);
+                if (const AbstractId abstract = root.get_design_abstract(cell); abstract.valid())
+                {
+                    for (TerminalId terminal : std::vector<TerminalId>(root.get_abstract_terminals(abstract)))
+                        root.delete_terminal(terminal);
+                    root.delete_abstract(abstract);
+                }
+                if (chance(0.7) && !root.get_design_abstract(cell).valid())
+                {
+                    const AbstractId abstract = root.create_abstract(AbstractData{.design = cell});
+                    root.create_terminal(TerminalData{.abstract = abstract, .name = "A", .direction = SignalDirection::INPUT});
+                    root.create_terminal(TerminalData{.abstract = abstract, .name = "Z", .direction = SignalDirection::OUTPUT});
+                }
+                break;
+            }
+            case 14: // one signal with another net, or no longer
                 if (const NetId net = any_net(); net.valid() && net != nets.front())
                     if (const NetId other = any_net(); other != net && other != nets.front())
                         root.update_net(net, SchematicId{}, std::nullopt, chance(0.4) ? NetId{} : other, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);

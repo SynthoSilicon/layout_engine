@@ -727,10 +727,8 @@ namespace le
 
 namespace
 {
-    // The classes FlatConnectivity::build reads that edits change: a
-    // Schematic and its children. It also reads cells' Abstracts and
-    // Terminals, which are fixed (a read replacing them saturates the log),
-    // and an Instance's new reference_design is an Instance change.
+    // The classes FlatConnectivity::build reads: a Schematic and its
+    // children, and cells' Abstracts and Terminals.
     bool connectivity_reads(le::ChangeKlass klass)
     {
         using enum le::ChangeKlass;
@@ -741,6 +739,8 @@ namespace
         case Pin:
         case Net:
         case Port:
+        case Abstract:
+        case Terminal:
             return true;
         default:
             return false;
