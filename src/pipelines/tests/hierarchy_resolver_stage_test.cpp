@@ -743,8 +743,9 @@ TEST_F(IncrementalFixture, AWireDrawsOnItsLayersRouteRowAndAnEditToItRebuildsOnl
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
 }
 
-// What each saved route tile depends on for a wire's width: its net's rule,
-// the rule itself and the wire's own taper.
+// What each saved route tile depends on for a wire's width, changed one at a
+// time: the layer, the route's net, the net's and the route's rule, the rule
+// itself and the wire's taper and taper rule.
 TEST_F(IncrementalFixture, AWireIsRedrawnWhenItsNetsRuleOrTaperChanges)
 {
     const DesignId top = root.get_layout(top_layout)->design;
@@ -790,10 +791,34 @@ TEST_F(IncrementalFixture, AWireIsRedrawnWhenItsNetsRuleOrTaperChanges)
     root.note_wire_changed(wire);
     EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
 
+    const NonDefaultRuleId other = root.create_non_default_rule(NonDefaultRuleData{.technology = technology_id, .name = "OTHER"});
+    root.create_non_default_rule_layer(NonDefaultRuleLayerData{.non_default_rule = other, .layer_name = "M1", .width = 80});
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
+    root.get_wire(wire)->taper_rule = other;
+    root.note_wire_changed(wire);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 80);
+    root.get_wire(wire)->taper_rule = NonDefaultRuleId{};
+    root.note_wire_changed(wire);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
+
+    // Moved to a net with no rule, the route's own applies.
+    const NetId plain = root.create_net(NetData{.schematic = schematic, .name = "plain"});
+    ASSERT_TRUE(root.update_route(route, top_layout, plain, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    EXPECT_EQ(drawn_width(rerun_and_compare()), layer_width);
+    ASSERT_TRUE(root.update_route(route, top_layout, std::nullopt, other, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 80);
+    ASSERT_TRUE(root.update_route(route, top_layout, net, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    EXPECT_EQ(drawn_width(rerun_and_compare()), 60);
+    ASSERT_TRUE(root.update_route(route, top_layout, std::nullopt, NonDefaultRuleId{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+
     // The route still names the deleted net, which gives no rule.
     ASSERT_TRUE(root.delete_net(net));
     EXPECT_EQ(drawn_width(rerun_and_compare()), layer_width);
     EXPECT_TRUE(runner.stage().last_compute_was_incremental());
+
+    root.get_layer(m1)->width = layer_width + 2;
+    root.note_layer_changed(m1);
+    EXPECT_EQ(drawn_width(rerun_and_compare()), layer_width + 2);
 }
 
 TEST_F(IncrementalFixture, EditingACellsTerminalRebuildsOnlyThatCell)
