@@ -55,6 +55,8 @@ namespace le
             const LibraryId library_id = root.create_library(LibraryData{.name = "test_lib"});
             for (const char *name : {"A", "B", "CHK3A"})
                 root.create_design(DesignData{.library = library_id, .name = name});
+            for (const char *name : {"RULE1"})
+                root.create_non_default_rule(NonDefaultRuleData{.technology = technology_id, .name = name});
 
             result = reader.read_def(complete_fixture_path(), root, "test_lib");
         }
@@ -75,6 +77,19 @@ namespace le
         ASSERT_TRUE(design_id.valid());
         const LayoutId layout_id = root.get_design_layout(design_id);
         EXPECT_TRUE(layout_id.valid());
+    }
+
+    TEST_F(DEFReaderCompleteFixture, ReadsANetsRuleAndShieldNets)
+    {
+        const LayoutId layout_id = root.get_design_layout(find_design_by_name(root, "design"));
+        const RouteData *n1 = root.get_route(root.get_route_by_name(layout_id, "N1"));
+        ASSERT_NE(n1, nullptr);
+        EXPECT_EQ(n1->non_default_rule, root.get_non_default_rule_by_name("RULE1"));
+        EXPECT_EQ(std::vector<std::string>(n1->shielded_by.begin(), n1->shielded_by.end()), (std::vector<std::string>{"SN1", "VDD"}));
+        const RouteData *scan = root.get_route(root.get_route_by_name(layout_id, "SCAN"));
+        ASSERT_NE(scan, nullptr);
+        EXPECT_FALSE(scan->non_default_rule.valid());
+        EXPECT_TRUE(scan->shielded_by.empty());
     }
 
     TEST_F(DEFReaderCompleteFixture, DieAreaBecomesABoundaryShapeWithEveryPoint)
@@ -732,12 +747,8 @@ namespace le
         EXPECT_TRUE(rule2->hard_spacing);
 
         // Both rules have the same layers/vias/viarules/mincuts - check
-        // DEFAULT in full. WIDTH/DIAGWIDTH/SPACING/WIREEXT are written in
-        // microns (10.1/8.01/2.2/1.1) - layerWidthVal()/etc. (the "Val"
-        // accessors, as opposed to the obsolete plain double ones)
-        // already convert to database units using the file's own UNITS
-        // DISTANCE MICRONS 1000, same convention confirmed for ROW/
-        // TRACKS/GCELLGRID earlier.
+        // DEFAULT in full. Its lengths (10.1/8.01/2.2/1.1) are database
+        // units, rounded to whole ones.
         ASSERT_EQ(default_rule->use_via_names.size(), 2u);
         EXPECT_EQ(default_rule->use_via_names[0], "M1_M2");
         EXPECT_EQ(default_rule->use_via_names[1], "M2_M3");
@@ -761,18 +772,18 @@ namespace le
         const NonDefaultRuleLayerData *metal1 = find_layer("METAL1");
         ASSERT_NE(metal1, nullptr);
         ASSERT_TRUE(metal1->width.has_value());
-        EXPECT_EQ(*metal1->width, 10100);
+        EXPECT_EQ(*metal1->width, 10);
         ASSERT_TRUE(metal1->diag_width.has_value());
-        EXPECT_EQ(*metal1->diag_width, 8010);
+        EXPECT_EQ(*metal1->diag_width, 8);
         ASSERT_TRUE(metal1->spacing.has_value());
-        EXPECT_EQ(*metal1->spacing, 2200);
+        EXPECT_EQ(*metal1->spacing, 2);
         ASSERT_TRUE(metal1->wire_extension.has_value());
-        EXPECT_EQ(*metal1->wire_extension, 1100);
+        EXPECT_EQ(*metal1->wire_extension, 1);
 
         const NonDefaultRuleLayerData *m2 = find_layer("M2");
         ASSERT_NE(m2, nullptr);
         ASSERT_TRUE(m2->width.has_value());
-        EXPECT_EQ(*m2->width, 10100);
+        EXPECT_EQ(*m2->width, 10);
         EXPECT_FALSE(m2->diag_width.has_value());
         EXPECT_FALSE(m2->wire_extension.has_value());
     }

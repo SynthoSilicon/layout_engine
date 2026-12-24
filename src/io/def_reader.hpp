@@ -7,6 +7,7 @@
 #include "../database/database.hpp"
 #include "../database/wire_helpers.hpp"
 #include "spdlog/spdlog.h"
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -125,6 +126,16 @@ namespace le
         // The nets read from NETS [0] and SPECIALNETS [1]: a net may be in
         // both sections, but only once in each.
         std::unordered_set<std::string> nets_read_[2];
+        // A rule in this DEF had a width that can't be one, which fails the read.
+        bool invalid_rule_ = false;
+        // Rules NETS names that nothing defines, which fail the read once
+        // every one is known.
+        struct UnknownRule
+        {
+            std::string first_net;
+            size_t nets = 0;
+        };
+        std::map<std::string, UnknownRule> unknown_rules_;
         std::vector<std::string> messages_;
         // read_component_placements' state: the units to rescale onto,
         // what it has read, and whether COMPONENTS ended (it then stops

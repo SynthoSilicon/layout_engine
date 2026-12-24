@@ -2,13 +2,18 @@
 #include "lefdef_lock.hpp"
 #include "../lefdef/def/include/defwWriter.hpp"
 #include "../geometry/geometry.hpp"
+#include "../database/hierarchical_resolver.hpp"
+#include "../database/net_routing.hpp"
 #include "../database/wire_helpers.hpp"
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <cstdio>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 // See lef_writer.cpp's own USE_LEFDEF_PARSER_NAMESPACE comment - same
@@ -45,6 +50,64 @@ namespace
         default:
             return nullptr; // NONE - DIRECTION is optional
         }
+    }
+}
+
+namespace
+{
+    // Which of the design's own Nets with a rule or shield nets its linked
+    // Routes don't lead to.
+    struct UnlinkedNets
+    {
+        std::unordered_map<le::RouteId, const le::NetData *> by_route; ///< a Route named as the Net, but not linked to it yet
+        std::vector<const le::NetData *> without_route;
+    };
+
+    UnlinkedNets unlinked_nets(const le::Root &root, le::LayoutId layout_id)
+    {
+        UnlinkedNets out;
+        std::vector<le::NetId> nets;
+        if (const le::LayoutData *layout = root.get_layout(layout_id))
+            for (const le::NetId id : root.get_schematic_nets(root.get_design_schematic(layout->design)))
+                if (const le::NetData *net = root.get_net(id);
+                    net && (root.get_non_default_rule(net->non_default_rule) || !net->shield_nets.empty()))
+                    nets.push_back(id);
+        if (nets.empty())
+            return out;
+
+        std::unordered_set<le::NetId> linked;
+        std::unordered_map<std::string, le::RouteId> unlinked;
+        for (const le::RouteId id : root.get_layout_routes(layout_id))
+            if (const le::RouteData *route = root.get_route(id))
+            {
+                if (root.get_net(route->net))
+                    linked.insert(route->net);
+                else
+                    unlinked.emplace(le::hierarchy::canonical_path(route->name), id);
+            }
+        for (const le::NetId id : nets)
+        {
+            if (linked.contains(id))
+                continue;
+            const le::NetData *net = root.get_net(id);
+            if (const auto route = unlinked.find(le::hierarchy::escape_segment(net->name)); route != unlinked.end())
+                out.by_route.emplace(route->second, net);
+            else
+                out.without_route.push_back(net);
+        }
+        return out;
+    }
+
+    // DEF NETS NONDEFAULTRULE and SHIELDNET.
+    int write_net_routing(const le::Root &root, le::NonDefaultRuleId rule_id, const le::CompactVector<std::string> &shield_nets)
+    {
+        if (const le::NonDefaultRuleData *rule = root.get_non_default_rule(rule_id))
+            if (const int status = defwNetNondefaultRule(rule->name.c_str()))
+                return status;
+        for (const std::string &name : shield_nets)
+            if (const int status = defwNetShieldnet(name.c_str()))
+                return status;
+        return 0;
     }
 }
 
@@ -300,32 +363,11 @@ namespace le
         return defwEndVias();
     }
 
-    int DEFWriter::write_non_default_rules(const Root &root, TechnologyId technology_id)
+    int DEFWriter::write_non_default_rules(FILE *file, const Root &root, TechnologyId technology_id)
     {
         const auto &rule_ids = root.get_technology_non_default_rules(technology_id);
         if (rule_ids.empty())
             return 0;
-
-        // Vendored-writer gap: unlike every
-        // other DEF geometry statement (raw database-unit integers - see
-        // def_writer.hpp's own class comment), NONDEFAULTRULES LAYER
-        // WIDTH/DIAGWIDTH/SPACING/WIREEXT are written as real MICRON
-        // decimal values (e.g. "WIDTH 10.1" in complete.5.8.def - matches DEFReader::defrNonDefaultCbkFn's
-        // own comment: "WIDTH/SPACING/WIREEXT/DIAGWIDTH are written in
-        // real microns"). But defwNonDefaultRuleLayer's own width/
-        // diagWidth/spacing/wireExt params are plain `int`, printed with
-        // a bare "%d" (defwWriter.cpp - no decimal point,
-        // no unit-scale awareness at all) - there is no way to write a
-        // fractional micron value through this function. Converting back
-        // to a truncated micron int (dividing by dbu_per_micron) is the
-        // closest available approximation - it loses sub-micron
-        // precision (10.1 microns round-trips as a bare "10") but is at
-        // least in the right unit, unlike passing the raw dbu value
-        // through unconverted (which would print as "10100").
-        const TechnologyData *technology = root.get_technology(technology_id);
-        const double dbu_per_micron = (technology && technology->database_units_microns != 0) ? technology->database_units_microns : 1.0;
-        auto to_micron_int = [&](const std::optional<int64_t> &v) -> int
-        { return v ? static_cast<int>(static_cast<double>(*v) / dbu_per_micron) : 0; };
 
         int status = defwStartNonDefaultRules(static_cast<int>(rule_ids.size()));
         if (status)
@@ -341,16 +383,31 @@ namespace le
             if (status)
                 return status;
 
+            fputs(" ", file); // a rule with no options still needs a space before its ';'
+
             for (NonDefaultRuleLayerId layer_id : root.get_non_default_rule_layers(rule_id))
             {
                 const NonDefaultRuleLayerData *layer = root.get_non_default_rule_layer(layer_id);
                 if (!layer)
                     continue;
-                status = defwNonDefaultRuleLayer(layer->layer_name.c_str(),
-                                                  to_micron_int(layer->width),
-                                                  to_micron_int(layer->diag_width),
-                                                  to_micron_int(layer->spacing),
-                                                  to_micron_int(layer->wire_extension));
+                // DEF requires WIDTH: a rule that leaves it alone uses the
+                // layer's default.
+                std::optional<int64_t> width = layer->width;
+                if (!width)
+                    if (const LayerData *defaults = root.get_layer(root.get_layer_by_name(layer->layer_name)))
+                        width = defaults->width;
+                if (!width || *width < 1)
+                {
+                    messages_.push_back(width ? fmt::format("ERROR: Non-default rule {} has a width of {} database units for layer {}, which DEF can't hold.",
+                                                            rule->name, *width, layer->layer_name)
+                                              : fmt::format("ERROR: Non-default rule {} has no width for layer {}, and the layer has no default width.",
+                                                            rule->name, layer->layer_name));
+                    spdlog::error("{}", messages_.back());
+                    return 1;
+                }
+                // 0 leaves the other keywords out, which DEF reads as 0.
+                status = defwNonDefaultRuleLayer(layer->layer_name.c_str(), static_cast<int>(*width), static_cast<int>(layer->diag_width.value_or(0)),
+                                                 static_cast<int>(layer->spacing.value_or(0)), static_cast<int>(layer->wire_extension.value_or(0)));
                 if (status)
                     return status;
             }
@@ -983,9 +1040,26 @@ namespace le
     {
         const auto &route_ids = root.get_layout_routes(layout_id);
 
+        const UnlinkedNets unlinked = unlinked_nets(root, layout_id);
+        const auto net_named_by = [&](RouteId id) -> const NetData *
+        {
+            const auto it = unlinked.by_route.find(id);
+            return it != unlinked.by_route.end() ? it->second : nullptr;
+        };
+        const auto rule_of = [&](RouteId id, const RouteData &route)
+        {
+            const NetData *net = net_named_by(id);
+            return net && root.get_non_default_rule(net->non_default_rule) ? net->non_default_rule : routing_rule(root, route);
+        };
+        const auto shield_nets_of = [&](RouteId id, const RouteData &route) -> const CompactVector<std::string> &
+        {
+            const NetData *net = net_named_by(id);
+            return net && !net->shield_nets.empty() ? net->shield_nets : routing_shield_nets(root, route);
+        };
         // A Route is in SPECIALNETS if it has special wiring or sets a field
-        // only SPECIALNETS has, and in NETS if it has regular wiring or
-        // nothing at all - possibly both.
+        // only SPECIALNETS has, and in NETS if it has regular wiring, a
+        // non-default rule or shield nets (which only NETS has) or nothing
+        // at all - possibly both.
         std::vector<RouteId> net_ids, special_net_ids;
         for (RouteId route_id : route_ids)
         {
@@ -1002,7 +1076,7 @@ namespace le
                     (shape->is_special ? special : regular) = true;
             if (special)
                 special_net_ids.push_back(route_id);
-            if (regular || !special)
+            if (regular || !special || rule_of(route_id, *route).valid() || !shield_nets_of(route_id, *route).empty())
                 net_ids.push_back(route_id);
         }
 
@@ -1064,9 +1138,9 @@ namespace le
                 return status;
         }
 
-        if (!net_ids.empty())
+        if (!net_ids.empty() || !unlinked.without_route.empty())
         {
-            int status = defwStartNets(static_cast<int>(net_ids.size()));
+            int status = defwStartNets(static_cast<int>(net_ids.size() + unlinked.without_route.size()));
             if (status)
                 return status;
             for (RouteId route_id : net_ids)
@@ -1082,6 +1156,9 @@ namespace le
                         return status;
                 }
 
+                if ((status = write_net_routing(root, rule_of(route_id, *route), shield_nets_of(route_id, *route))))
+                    return status;
+
                 status = write_net_path(file, root, route_id, false);
                 if (status)
                     return status;
@@ -1090,6 +1167,10 @@ namespace le
                 if (status)
                     return status;
             }
+            for (const NetData *net : unlinked.without_route)
+                if ((status = defwNet(hierarchy::escape_segment(net->name).c_str())) ||
+                    (status = write_net_routing(root, net->non_default_rule, net->shield_nets)) || (status = defwNetEndOneNet()))
+                    return status;
             status = defwEndNets();
             if (status)
                 return status;
@@ -1175,7 +1256,7 @@ namespace le
             {"Writing TRACKS", [&] { return write_tracks(root, layout_id); }},
             {"Writing GCELLGRID", [&] { return write_gcell_grids(root, layout_id); }},
             {"Writing VIAS", [&] { return write_vias(root, layout_id); }},
-            {"Writing NONDEFAULTRULES", [&] { return technology_id.valid() ? write_non_default_rules(root, technology_id) : 0; }},
+            {"Writing NONDEFAULTRULES", [&] { return technology_id.valid() ? write_non_default_rules(file.get(), root, technology_id) : 0; }},
             {"Writing REGIONS", [&] { return write_regions(root, layout_id); }},
             {"Writing COMPONENTS", [&] { return write_placements(root, layout_id); }},
             {"Writing PINS", [&] { return write_physical_ports(root, layout_id); }},

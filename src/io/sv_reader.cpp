@@ -337,8 +337,8 @@ namespace le
             const NetId id = get_or_create_net(root, schematic_id, name);
             const NetData *data = root.get_net(id);
             if (data && !data->bus.valid())
-                root.update_net(id, schematic_id, std::optional<NetBusId>(bus_id), std::nullopt, std::nullopt, std::nullopt,
-                                std::optional<int>(bit));
+                root.update_net(id, schematic_id, std::optional<NetBusId>(bus_id), std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                std::optional<int>(bit), std::nullopt);
             return id;
         }
 
@@ -1435,7 +1435,7 @@ namespace le
                 const NetId from = last(net), to = last(source);
                 if (from == to)
                     return;
-                root_.update_net(from, schematic_id_, std::nullopt, std::optional<NetId>(source), std::nullopt, std::nullopt, std::nullopt);
+                root_.update_net(from, schematic_id_, std::nullopt, std::optional<NetId>(source), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 last_.insert_or_assign(from.index, to);
             }
 

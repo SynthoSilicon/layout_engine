@@ -593,6 +593,13 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   set is a separate snapshot.
 - **Joined nets:** Verilog's `assign y = a` keeps both Nets and sets
   `y`'s `joined_to` to `a`; they are segments of one net.
+- **Non-default rules and shields:** a Net's `non_default_rule` is the rule it
+  is routed with, and `shield_nets` names the nets to shield it with. They
+  belong to that Net alone, so check every segment of a merged net. A Route
+  read from a DEF holds both (the names in `shielded_by`) until `link` moves
+  them to the Net, and keeps them if the Net's Routes have different ones:
+  `le::routing_rule(root, route)` and `le::routing_shield_nets(root, route)`
+  give what applies.
 - **Canonical segment:** the highest one. Among several in one Schematic,
   a Port's Net, then the first by Net name. Name a net this way wherever two tools must
   agree, as `NetParasitics.net` does (`docs/PARASITICS.md`).
@@ -1465,6 +1472,8 @@ The first version.
   `GuiWindow`, `Dock`, `GuiMenuItem`, `GuiToolbarButton`, `ToolbarModes`,
   `GuiKeyBinding`, `ExtGuiContext` (with `font`), `register_all_gui()`.
 - Overlays: `Registry::add_overlay`, `OverlayContext`, `request_redraw()`.
+- A net's non-default rule and shield nets: `Net.non_default_rule`,
+  `Net.shield_nets`, `le::routing_rule` and `le::routing_shield_nets`.
 - `with_data<T>()` on `ExtensionContext`, `OverlayContext` and
   `ExtGuiContext` (added in 0.3, without a version bump: it can't break an
   extension).

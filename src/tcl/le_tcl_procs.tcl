@@ -1909,7 +1909,7 @@ proc link {} {
 }
 register_command_help link \
     "link - Re-resolves unlinked Instance references" \
-    "Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. Returns the number of instances newly resolved." \
+    "Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. A linked route's non-default rule and the nets shielding it move to its net, unless the net's routes have different ones. A net that already has others keeps them, and that is reported as an error. Returns the number of instances newly resolved." \
     {}
 
 # write_lef/write_def - no `rename` dance
@@ -3667,10 +3667,13 @@ proc update_net {id args} {
     if {[llength $args] == 0} {
         error "update_net: at least one -flag is required"
     }
-    array set opts [_parse_options update_net {-schematic {} -bus {} -joined_to {} -name {} -use {} -bit_index {}} $args]
+    array set opts [_parse_options update_net {-schematic {} -bus {} -joined_to {} -non_default_rule {} -name {} -use {} -bit_index {} -shield_nets {}} $args]
 
     if {$opts(-joined_to) ne {} && ![net_token_resolves $opts(-joined_to)]} {
         error "update_net: unknown net \"$opts(-joined_to)\" - expected a net:<name> token"
+    }
+    if {$opts(-non_default_rule) ne {} && ![non_default_rule_token_resolves $opts(-non_default_rule)]} {
+        error "update_net: unknown non_default_rule \"$opts(-non_default_rule)\" - expected a non_default_rule:<name> token"
     }
 
     if {[llength $args] == 2 && $opts(-name) ne {}} {
@@ -3681,13 +3684,13 @@ proc update_net {id args} {
         return $new_id
     }
 
-    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) [_flag_given $args -joined_to] $opts(-joined_to) $opts(-name) [_clearable_flag $args -use $opts(-use)] $opts(-use) [_clearable_flag $args -bit_index $opts(-bit_index)] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}]]
+    set new_id [update_net_cmd $id [expr {$opts(-schematic) ne {} ? 1 : 0}] $opts(-schematic) [expr {$opts(-bus) ne {} ? 1 : 0}] $opts(-bus) [_flag_given $args -joined_to] $opts(-joined_to) [_flag_given $args -non_default_rule] $opts(-non_default_rule) $opts(-name) [_clearable_flag $args -use $opts(-use)] $opts(-use) [_clearable_flag $args -bit_index $opts(-bit_index)] [expr {$opts(-bit_index) ne {} ? $opts(-bit_index) : 0}] [_flag_given $args -shield_nets] $opts(-shield_nets)]
     if {$new_id eq {}} {
         error [last_error_cmd]
     }
     return $new_id
 }
-register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-joined_to <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-joined_to {type token required 0 description {Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a; an empty value clears it}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset; an empty value clears it}}} {-bit_index {type int required 0 description {Which bit of -bus this net is; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+register_command_help update_net "update_net <id> \[-schematic <token>\] \[-bus <token>\] \[-joined_to <token>\] \[-non_default_rule <token>\] \[-name <str>\] \[-use <SignalUse>\] \[-bit_index <int>\] \[-shield_nets <str...>\] \[-help\] - Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus" "Changes the given fields of a net; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-bus {type token required 0 description {The NetBus this Net is one bit of, if it is part of a multi-bit net}}} {-joined_to {type token required 0 description {Another net of the same schematic that is the same signal as this one, e.g. a after Verilog's assign this = a; an empty value clears it}}} {-non_default_rule {type token required 0 description {The non-default rule this net is routed with, in place of the layers' default widths and spacings (DEF NETS NONDEFAULTRULE); an empty value clears it}}} {-name {type str required 0 description {The net's name - bracketed ("address[7]") for one bit of a bus, plain otherwise; unique within its schematic}}} {-use {type SignalUse required 0 description {What the net carries - SIGNAL when unset; an empty value clears it}}} {-bit_index {type int required 0 description {Which bit of -bus this net is; an empty value clears it}}} {-shield_nets {type str... required 0 description {The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET), e.g. VSS or {VDD VSS}; an empty value clears them}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
 proc update_instance {id args} {
     _return_usage_if_help update_instance [list $id {*}$args]

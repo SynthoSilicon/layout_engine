@@ -33,6 +33,8 @@ namespace le
             const LibraryId library_id = root.create_library(LibraryData{.name = "test_lib"});
             for (const char *name : {"A", "B", "CHK3A"})
                 root.create_design(DesignData{.library = library_id, .name = name});
+            for (const char *name : {"RULE1"})
+                root.create_non_default_rule(NonDefaultRuleData{.technology = technology_id, .name = name});
         }
     }
 
@@ -492,17 +494,8 @@ namespace le
         EXPECT_EQ(original->step_x, reread->step_x);
     }
 
-    // Locks in DEFWriter::write_non_default_rules' own micron-conversion
-    // fix - NONDEFAULTRULES LAYER WIDTH/SPACING/etc are the one DEF
-    // construct written as real micron decimals rather than raw database
-    // units (see that function's own comment), and defwNonDefaultRuleLayer
-    // has no way to write a fractional micron value at all (a `%d`, not
-    // `%g`). complete.5.8.def's own METAL1 WIDTH is 10.1 microns (10100
-    // dbu) - this asserts the conversion lands in the right unit (10100,
-    // not the un-converted-would-be 10100100) and truncates the way that
-    // gap predicts (10000, the whole-micron part only), not some other
-    // wrong value - a real, permanent precision loss, not a bug to chase.
-    TEST_F(DEFWriterRoundtripFixture, RoundTripsNonDefaultRuleLayerWidthsToWholeMicronPrecision)
+    // complete.5.8.def's METAL1 WIDTH of 10.1 is read as 10 database units.
+    TEST_F(DEFWriterRoundtripFixture, RoundTripsNonDefaultRuleLayerWidthsExactly)
     {
         const NonDefaultRuleId original_id = original_root.get_non_default_rule_by_name("DEFAULT");
         const NonDefaultRuleId reread_id = written_root.get_non_default_rule_by_name("DEFAULT");
@@ -519,9 +512,9 @@ namespace le
         const NonDefaultRuleLayerData *reread = find_metal1(written_root, reread_id);
         ASSERT_TRUE(original && reread);
         ASSERT_TRUE(original->width.has_value());
-        EXPECT_EQ(*original->width, 10100);
+        EXPECT_EQ(*original->width, 10);
         ASSERT_TRUE(reread->width.has_value());
-        EXPECT_EQ(*reread->width, 10000);
+        EXPECT_EQ(*reread->width, 10);
     }
 
     // Route.width isn't ever set by DEFReader (see RouteData's own schema
@@ -571,7 +564,7 @@ namespace le
     // complete.5.8.def exercises - net *connectivity*, PROPERTY/
     // PROPERTYDEFINITIONS, GROUPS/SLOTS/FILLS/PINPROPERTIES/SCANCHAINS,
     // COMPONENTMASKSHIFT, Placement's HALO/ROUTEHALO/EEQMASTER/GENERATE/
-    // REGION and VPIN/SUBNET/SHIELDNET are all real, deliberately
+    // REGION and VPIN/SUBNET are all real, deliberately
     // out-of-scope gaps, not bugs -
     // the per-construct RoundTrips* tests above are this file's real
     // fidelity gate for what DEFWriter actually claims to cover.

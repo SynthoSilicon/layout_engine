@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.58.0",
+    version="0.59.0",
     classes=[
         Klass(
             name="Technology",
@@ -2598,6 +2598,7 @@ schema = Schema(
             name="Net",
             tcl_category="Schematic",
             description="Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus",
+            compact_lists=True,
             create_check="check_net_create",
             update_check="check_net_update",
             fields=[
@@ -2643,6 +2644,20 @@ schema = Schema(
                     type="Net",
                     is_optional=True,
                     inverse="joined_nets",
+                ),
+                Field(
+                    name="non_default_rule",
+                    description="The non-default rule this net is routed with (DEF NETS NONDEFAULTRULE) - the layers' default widths and spacings when unset",
+                    type="NonDefaultRule",
+                    is_optional=True,
+                ),
+                # Names, not references: a netlist often has no supply nets.
+                Field(
+                    name="shield_nets",
+                    description="The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET)",
+                    type="str",
+                    example="VSS",
+                    is_list=True,
                 ),
             ],
         ),
@@ -3021,6 +3036,8 @@ schema = Schema(
                 Field(name="wires", description="Routed wiring and vias, one Wire per layer (DEF NETS/SPECIALNETS ROUTED/NEW)", type="Wire", is_list=True, is_child=True),
                 Field(name="shapes", description="Routed geometry a Wire can't hold: non-Manhattan or out-of-range segments, via arrays, vias that don't name a known via, and SPECIALNETS RECT and POLYGON shapes", type="Shape", is_list=True, is_child=True),
                 Field(name="shield_nets", description="The nets this route's SHIELD wiring shields (DEF SPECIALNETS SHIELD), indexed by a wire's or shape's shield_index", type="str", example="VSS", is_list=True),
+                Field(name="non_default_rule", description="The non-default rule read for this route's net (DEF NETS NONDEFAULTRULE), until `link` moves it to the net. Used only while the net has no rule of its own", type="NonDefaultRule", is_optional=True),
+                Field(name="shielded_by", description="The names of the nets read as shielding this route's net (DEF NETS SHIELDNET), until `link` moves them to the net's shield_nets. Used only while the net has none of its own", type="str", example="VSS", is_list=True),
             ],
         ),
         Klass(
