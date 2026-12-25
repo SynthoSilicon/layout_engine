@@ -773,8 +773,9 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
 # database file (.led, walking codegen's native_tables.hpp). ---
 add_library(io STATIC
+    src/io/leaf_instances.cpp
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
-    src/io/sv_reader.cpp src/io/leaf_instances.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
+    src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
     src/io/native_format.cpp src/io/migration_steps.cpp
 )
 add_dependencies(io lef_lib def_lib)
