@@ -1,7 +1,9 @@
 #include "views.hpp"
-#include "../../core/saved_value_check.hpp"
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <functional>
 
 namespace
 {
@@ -71,28 +73,153 @@ TEST(Connectivity, TheSameSnapshotUntilTheNetlistChanges)
     EXPECT_EQ(std::ranges::count_if(undone->nets(), [](const le::FlatConnectivity::Net &net) { return !net.removed; }), first->nets().size());
 }
 
-// A cell's Abstract is taken as fixed once read, so editing one by hand
-// leaves the saved connectivity as it was: the one stale value that is meant
-// to be, so read with the saved-value checks off.
-TEST(Connectivity, ACellsAbstractIsNotWatched)
+// A leaf pin with no direction of its own takes the direction and use of the
+// same-named Terminal of its cell's Abstract: each edit that changes which
+// Terminal that is, or what it says, is seen by the next read, and so is its
+// undo.
+TEST(Connectivity, FollowsItsCellsTerminals)
 {
-#ifndef NDEBUG
-    struct ChecksOff
+    using enum le::SignalDirection;
+    struct Cell
     {
-        bool before = le::saved_values::enabled();
-        ChecksOff() { le::saved_values::set_enabled(false); }
-        ~ChecksOff() { le::saved_values::set_enabled(before); }
-    } checks_off;
-#endif
+        le::DesignId cell, other;
+        le::AbstractId abstract, other_abstract;
+        le::TerminalId a, b;
+    };
+    const struct
+    {
+        const char *what;
+        std::function<bool(le::WriteView &, const Cell &)> edit;
+        le::SignalDirection direction;
+        le::SignalUse use = le::SignalUse::SIGNAL;
+    } cases[] = {
+        {"rename", [](le::WriteView &view, const Cell &cell) { return view.update_terminal(cell.a, {.name = "C"}).has_value(); }, NONE},
+        {"rename another to it", [](le::WriteView &view, const Cell &cell)
+         { return view.update_terminal(cell.a, {.name = "C"}).has_value() && view.update_terminal(cell.b, {.name = "A"}).has_value(); }, OUTPUT},
+        {"direction", [](le::WriteView &view, const Cell &cell) { return view.update_terminal(cell.a, {.direction = INOUT}).has_value(); }, INOUT},
+        {"use", [](le::WriteView &view, const Cell &cell) { return view.update_terminal(cell.a, {.use = le::SignalUse::POWER}).has_value(); }, INPUT, le::SignalUse::POWER},
+        {"delete", [](le::WriteView &view, const Cell &cell) { return view.delete_terminal(cell.a).has_value(); }, NONE},
+        {"delete and create", [](le::WriteView &view, const Cell &cell)
+         { return view.delete_terminal(cell.a).has_value() && view.create_terminal({.abstract = cell.abstract, .name = "A", .direction = OUTPUT}).has_value(); }, OUTPUT},
+        {"move to another Abstract", [](le::WriteView &view, const Cell &cell) { return view.update_terminal(cell.a, {.abstract = cell.other_abstract}).has_value(); }, NONE},
+        {"delete the Abstract", [](le::WriteView &view, const Cell &cell) { return view.delete_abstract(cell.abstract).has_value(); }, NONE},
+        {"another Abstract", [](le::WriteView &view, const Cell &cell)
+         {
+             const bool deleted = view.delete_abstract(cell.abstract).has_value();
+             const auto abstract = view.create_abstract({.design = cell.cell});
+             return deleted && abstract && view.create_terminal({.abstract = *abstract, .name = "A", .direction = INOUT}).has_value();
+         }, INOUT},
+    };
+    for (const auto &[what, edit, direction, use] : cases)
+    {
+        SCOPED_TRACE(what);
+        Design design;
+        Cell cell{.cell = design.cell};
+        {
+            le::WriteView view = design.session.write("setup");
+            cell.abstract = view.create_abstract({.design = design.cell}).value();
+            cell.a = view.create_terminal({.abstract = cell.abstract, .name = "A", .direction = INPUT}).value();
+            cell.b = view.create_terminal({.abstract = cell.abstract, .name = "B", .direction = OUTPUT}).value();
+            cell.other = view.create_design({.library = design.library, .name = "OTHER"}).value();
+            cell.other_abstract = view.create_abstract({.design = cell.other}).value();
+        }
+        const auto expect = [&](le::SignalDirection pin_direction, le::SignalUse pin_use)
+        {
+            const auto flat = design.connectivity();
+            ASSERT_NE(flat, nullptr);
+            const auto pin = std::ranges::find_if(flat->pins(), [](const auto &each) { return !each.removed; });
+            ASSERT_NE(pin, flat->pins().end());
+            EXPECT_EQ(pin->direction, pin_direction);
+            EXPECT_EQ(pin->use, pin_use);
+            EXPECT_EQ(flat->nets()[pin->net].supply, pin_use == le::SignalUse::POWER);
+        };
+        expect(INPUT, le::SignalUse::SIGNAL);
+        {
+            le::WriteView view = design.session.write("edit");
+            ASSERT_TRUE(edit(view, cell));
+        }
+        expect(direction, use);
+        ASSERT_TRUE(design.session.write().undo().value());
+        expect(INPUT, le::SignalUse::SIGNAL);
+        ASSERT_TRUE(design.session.write().redo().value());
+        expect(direction, use);
+    }
+}
+
+// The other things a leaf pin's direction and use come from, one at a time:
+// the Pin's own name and direction, and with no Terminal of its name, the Port
+// of a leaf Design's Schematic.
+TEST(Connectivity, FollowsItsPinsAndPorts)
+{
+    using enum le::SignalDirection;
     Design design;
-    const auto first = design.connectivity();
-    ASSERT_NE(first, nullptr);
+    le::TerminalId a;
+    le::PinId pin;
+    le::PortId port;
+    {
+        le::WriteView view = design.session.write("setup");
+        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
+        a = view.create_terminal({.abstract = abstract, .name = "A", .direction = INPUT}).value();
+        view.create_terminal({.abstract = abstract, .name = "B", .direction = OUTPUT, .use = le::SignalUse::POWER}).value();
+        // No Instances, so the cell stays a leaf.
+        const le::SchematicId schematic = view.create_schematic({.design = design.cell}).value();
+        port = view.create_port({.schematic = schematic, .name = "A", .direction = INOUT}).value();
+        pin = view.root().get_instance_pins(design.c).front();
+    }
+    const auto expect = [&](le::SignalDirection direction, le::SignalUse use, const char *what)
+    {
+        const auto flat = design.connectivity();
+        const auto at = std::ranges::find_if(flat->pins(), [](const auto &each) { return !each.removed; });
+        ASSERT_NE(at, flat->pins().end()) << what;
+        EXPECT_EQ(at->direction, direction) << what;
+        EXPECT_EQ(at->use, use) << what;
+    };
+    expect(INPUT, le::SignalUse::SIGNAL, "to begin with");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.name = "B"}));
+    expect(OUTPUT, le::SignalUse::POWER, "the Pin's name");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.name = "A"}));
+    expect(INPUT, le::SignalUse::SIGNAL, "the Pin's name put back");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.direction = OUTPUT}));
+    expect(OUTPUT, le::SignalUse::SIGNAL, "the Pin's own direction");
+    ASSERT_TRUE(design.session.write().update_pin(pin, {.clear_direction = true}));
+    expect(INPUT, le::SignalUse::SIGNAL, "the Pin's own direction cleared");
+    ASSERT_TRUE(design.session.write().delete_terminal(a));
+    expect(INOUT, le::SignalUse::SIGNAL, "the Terminal gone, so the Port's");
+    ASSERT_TRUE(design.session.write().update_port(port, {.direction = OUTPUT}));
+    expect(OUTPUT, le::SignalUse::SIGNAL, "the Port's direction");
+    ASSERT_TRUE(design.session.write().update_port(port, {.use = le::SignalUse::GROUND}));
+    expect(OUTPUT, le::SignalUse::GROUND, "the Port's use");
+    ASSERT_TRUE(design.session.write().update_port(port, {.name = "B"}));
+    expect(NONE, le::SignalUse::SIGNAL, "the Port's name");
+}
+
+// Every leaf of the cell, in whichever occurrence; a snapshot still held
+// stays as it was; a Terminal of a cell with no leaf changes nothing.
+TEST(Connectivity, ATerminalEditReachesEveryLeafOfItsCell)
+{
+    Design design;
+    le::TerminalId a, unused;
     {
         le::WriteView view = design.session.write();
-        const le::AbstractId abstract = view.create_abstract({.design = design.cell}).value();
-        view.create_terminal({.abstract = abstract, .name = "A", .direction = le::SignalDirection::INPUT}).value();
+        a = view.create_terminal({.abstract = view.create_abstract({.design = design.cell}).value(), .name = "A", .direction = le::SignalDirection::INPUT}).value();
+        const le::DesignId other = view.create_design({.library = design.library, .name = "OTHER"}).value();
+        unused = view.create_terminal({.abstract = view.create_abstract({.design = other}).value(), .name = "A", .direction = le::SignalDirection::INPUT}).value();
+        view.create_instance({.schematic = design.top_s, .name = "u2", .reference_design = design.mid}).value();
+        const le::InstanceId direct = view.create_instance({.schematic = design.top_s, .name = "c", .reference_design = design.cell}).value();
+        view.create_pin({.instance = direct, .name = "A", .net = design.w}).value();
     }
-    EXPECT_EQ(design.connectivity(), first);
+    const auto all = [](const le::FlatConnectivity &flat, le::SignalDirection direction)
+    { return flat.pins().size() == 3 && std::ranges::all_of(flat.pins(), [&](const auto &pin) { return pin.direction == direction; }); };
+    const auto held = design.connectivity();
+    EXPECT_TRUE(all(*held, le::SignalDirection::INPUT));
+    design.session.write().update_terminal(a, {.direction = le::SignalDirection::OUTPUT}).value();
+    const std::uint64_t version = design.connectivity()->version();
+    EXPECT_TRUE(all(*design.connectivity(), le::SignalDirection::OUTPUT));
+    EXPECT_EQ(design.connectivity()->changes_since(held->version()).pins.size(), 3u);
+    EXPECT_TRUE(all(*held, le::SignalDirection::INPUT));
+
+    design.session.write().update_terminal(unused, {.direction = le::SignalDirection::OUTPUT}).value();
+    EXPECT_EQ(design.connectivity()->version(), version);
 }
 
 TEST(Connectivity, AResizeReadsTheNewCellsTerminals)
