@@ -213,6 +213,9 @@ write one from.
   are on each `Net` segment; for a Route, use `le::routing_rule` and
   `le::routing_shield_nets`. A wire's width is `le::wire_width`, which
   follows the rule: never keep it.
+- **Routed wires** ("Shape operations"): store a route's horizontal and
+  vertical paths and its vias as Wires, not Shapes: `le::shape_to_wire`, then
+  `create_wire`, or `set_wire_shape` to change one.
 - **GUI** ("GUI", "Modes", "Your own icons"): `GUI_SOURCES` define
   `void le_ext_xyz_ext_register_gui(le::ext::GuiRegistry &registry)`:
   `add_window`, `add_menu_item`, `add_toolbar_button`, `add_key_binding`,

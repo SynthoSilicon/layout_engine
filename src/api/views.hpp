@@ -437,6 +437,11 @@ namespace le
         /// `shape` (a Wire has paths only), with its mask; later pieces'
         /// indexes shift down by one.
         std::expected<void, std::string> remove_shape_piece(GeometryId shape, PieceKind kind, size_t index);
+        /// @brief Stores `shape` as Wire `wire`: its layer, paths, vias and
+        /// wiring (status, SHAPE, taper), as le::wire_to_shape reads them
+        /// back. The Wire keeps its Route. An error, changing nothing, if a
+        /// Wire can't hold it (le::shape_to_wire).
+        std::expected<void, std::string> set_wire_shape(WireId wire, const ShapeData &shape);
 
         // Session state beyond the database: the selection, the design view
         // and rulers. Not undoable, and not a database change.

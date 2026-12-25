@@ -76,6 +76,16 @@ TEST_F(WireHelpers, AWireConvertsToItsPathsAndViasAndBack)
     EXPECT_EQ(again.vias[0].via_name, "VIA1");
 }
 
+TEST_F(WireHelpers, AViaWithNoWidthHasTheWiresDefault)
+{
+    const ShapeData shape{.layer = m1, .vias = {ShapeVia{.via_name = "VIA1", .origin = {5, 6}}}};
+    const std::optional<WireData> wire = shape_to_wire(root, shape, route);
+    ASSERT_TRUE(wire.has_value());
+    ASSERT_EQ(wire->vias.size(), 1u);
+    EXPECT_EQ(wire->vias[0].width_index, 0);
+    EXPECT_TRUE(wire->widths.empty());
+}
+
 TEST_F(WireHelpers, AShapeAWireCantHoldIsRefused)
 {
     ShapeData with_rect{.layer = m1, .rects = {Rect{.ll = {0, 0}, .ur = {1, 1}}}};
