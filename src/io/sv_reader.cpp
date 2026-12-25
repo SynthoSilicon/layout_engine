@@ -1,4 +1,5 @@
 #include "sv_reader.hpp"
+#include "leaf_instances.hpp"
 #include "read_rollback.hpp"
 
 #include "../database/hierarchical_resolver.hpp"
@@ -81,15 +82,18 @@ namespace le
 
         // Logs `diagnostics` and keeps each line in `messages`: the first
         // kDiagnosticsPerKind of each kind in full, then one line per kind
-        // saying how many more there were.
+        // saying how many more there were. `counts` starts as how many there
+        // are of each kind besides `diagnostics`, which must then include
+        // kDiagnosticsPerKind of it to show.
         void report_diagnostics(const slang::SourceManager &source_manager, const slang::Diagnostics &diagnostics,
-                                std::vector<std::string> &messages)
+                                std::vector<std::string> &messages, std::map<slang::DiagCode, size_t> counts = {})
         {
-            std::map<slang::DiagCode, size_t> counts;
+            std::map<slang::DiagCode, size_t> seen;
             slang::Diagnostics shown;
             for (const slang::Diagnostic &diagnostic : diagnostics)
             {
-                if (++counts[diagnostic.code] <= kDiagnosticsPerKind)
+                ++counts[diagnostic.code];
+                if (++seen[diagnostic.code] <= kDiagnosticsPerKind)
                     shown.push_back(diagnostic);
             }
             const std::string report = slang::DiagnosticEngine::reportAll(source_manager, shown);
@@ -1132,6 +1136,30 @@ namespace le
             }
         }
 
+        // A leaf cell as its taken instances (leaf_instances.hpp) see it.
+        struct LeafCell
+        {
+            DesignId design;
+            std::vector<std::string> ports;
+            std::vector<SignalDirection> directions;
+        };
+
+        // populate_pins for a taken instance.
+        void populate_leaf_pins(Root &root, InstanceId instance_id, SchematicId parent_schematic_id, const LeafCell &cell,
+                                const slang::syntax::HierarchicalInstanceSyntax &instance)
+        {
+            for (size_t i = 0; i < cell.ports.size(); ++i)
+            {
+                PinData pin_data{.instance = instance_id, .name = cell.ports[i], .direction = cell.directions[i]};
+                if (const auto *connection = find_connection(instance, cell.ports[i]))
+                {
+                    const LeafConnection to = read_leaf_connection(*connection);
+                    set_pin_connection(root, parent_schematic_id, pin_data, {.net = to.net, .constant = to.constant});
+                }
+                create_pin_or_warn(root, pin_data);
+            }
+        }
+
         bool is_identifier_char(char c, bool first)
         {
             return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$' ||
@@ -1610,6 +1638,9 @@ namespace le
         library_id_ = le::get_or_create_library(root, library_name);
         read_designs_.clear();
 
+        const LeafInstances leaf_instances = take_leaf_instances(trees, kDiagnosticsPerKind);
+        std::map<slang::DiagCode, size_t> leaf_warnings;
+
         // Netlists connect a net above its declaration, which other tools take.
         slang::ast::CompilationOptions compilation_options;
         compilation_options.flags |= slang::ast::CompilationFlags::AllowUseBeforeDeclare;
@@ -1670,6 +1701,110 @@ namespace le
             return it->second;
         };
 
+        std::function<void(const slang::ast::InstanceSymbol &, const std::string &, SchematicId)> visit_instance;
+        std::function<void(const slang::syntax::HierarchicalInstanceSyntax &, SchematicId)> visit_leaf;
+        std::unordered_set<const slang::syntax::ModuleDeclarationSyntax *> warned_modules;
+
+        // Fills in a Design's Schematic, once.
+        const auto populate_design = [&](const std::string &design_name, SchematicId own_schematic_id, const slang::ast::InstanceBodySymbol &body)
+        {
+            if (!processed_designs.insert(design_name).second)
+                return;
+            populate_ports(root, own_schematic_id, body, connection_errors);
+            set_supply_net_uses(root, own_schematic_id, body);
+
+            std::vector<const slang::ast::InstanceSymbol *> children;
+            std::vector<const slang::ast::UninstantiatedDefSymbol *> undefined_children;
+            for_each_member(body, [&](const slang::ast::Symbol &member)
+                            {
+                if (const auto *child = member.as_if<slang::ast::InstanceSymbol>())
+                    children.push_back(child);
+                else if (const auto *undefined = member.as_if<slang::ast::UninstantiatedDefSymbol>())
+                    undefined_children.push_back(undefined);
+                const std::string_view unreadable = unreadable_array(member);
+                if (!unreadable.empty())
+                    connection_errors.add(member.location, fmt::format("instance array {} can't be read: {}", name_in_module(member), unreadable)); });
+
+            // The instances taken from the module's text go back among the
+            // others in the order the file has them. A macro's instances are
+            // where it is used.
+            auto child = children.begin();
+            const auto visit_children_before = [&](std::optional<slang::SourceLocation> location)
+            {
+                for (; child != children.end() && (!location || source_manager.getFullyExpandedLoc((*child)->location) < *location); ++child)
+                    visit_instance(**child, name_in_module(**child), own_schematic_id);
+            };
+            const auto *syntax = body.getDefinition().getSyntax()->as_if<slang::syntax::ModuleDeclarationSyntax>();
+            if (const auto leaves = leaf_instances.find(syntax); leaves != leaf_instances.end())
+            {
+                for (const auto *leaf : leaves->second.instances)
+                {
+                    visit_children_before(source_manager.getFullyExpandedLoc(leaf->decl->name.location()));
+                    visit_leaf(*leaf, own_schematic_id);
+                }
+                // slang reports a warning once however many bodies have it.
+                if (warned_modules.insert(syntax).second)
+                    for (const auto &[code, count] : leaves->second.warnings)
+                        leaf_warnings[code] += count;
+            }
+            visit_children_before(std::nullopt);
+
+            // Undefined leaf cells (the common case for real gate-
+            // level netlists referencing standard cells never
+            // defined in `filenames`): create the Instance with
+            // reference_name set, reference_design left unresolved -
+            // link_unresolved_instances() is solely responsible for
+            // resolving it later (e.g. once the corresponding LEF is
+            // read). Pins ARE populated here (see
+            // populate_pins_for_uninstantiated) - this
+            // is the only place any Net gets created for a real
+            // synthesized netlist's internal wires, since a leaf
+            // standard cell instance is the norm, not the exception,
+            // in one.
+            for (const auto *undefined : undefined_children)
+            {
+                const InstanceId instance_id = root.create_instance(InstanceData{
+                    .schematic = own_schematic_id,
+                    .name = name_in_module(*undefined),
+                    .reference_name = std::string(undefined->definitionName),
+                });
+                populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *undefined, connection_errors);
+            }
+            // After the instances, which say whether it's a cell.
+            populate_assigns(root, own_schematic_id, body, design_name, source_manager, assign_report);
+        };
+
+        std::unordered_map<std::string_view, LeafCell> leaf_cells;
+        visit_leaf = [&](const slang::syntax::HierarchicalInstanceSyntax &instance, SchematicId parent_schematic_id)
+        {
+            const std::string_view name = instance.parent->as<slang::syntax::HierarchyInstantiationSyntax>().type.valueText();
+            const auto [it, inserted] = leaf_cells.try_emplace(name);
+            LeafCell &cell = it->second;
+            const slang::ast::InstanceBodySymbol *body = nullptr;
+            if (inserted)
+            {
+                // take_leaf_instances takes only instances of a module it has seen.
+                const slang::ast::Symbol *definition = compilation.tryGetDefinition(name, design_root).definition;
+                body = &slang::ast::InstanceSymbol::createDefault(compilation, definition->as<slang::ast::DefinitionSymbol>()).body;
+                cell.design = design_for(root, std::string(name));
+                for (const slang::ast::Symbol *port : body->getPortList()) // each a scalar
+                {
+                    cell.ports.emplace_back(port->name);
+                    cell.directions.push_back(signal_direction_from_parser(port->as<slang::ast::PortSymbol>().direction));
+                }
+            }
+            const SchematicId schematic_id = inserted ? get_or_create_schematic(root, cell.design) : SchematicId{};
+            const InstanceId instance_id = root.create_instance(InstanceData{
+                .schematic = parent_schematic_id,
+                .name = std::string(instance.decl->name.valueText()),
+                .reference_name = std::string(name),
+                .reference_design = cell.design,
+            });
+            populate_leaf_pins(root, instance_id, parent_schematic_id, cell, instance);
+            if (inserted)
+                populate_design(std::string(name), schematic_id, *body);
+        };
+
         // A recursive walk over the elaborated hierarchy: an Instance
         // record is created under `parent_schematic_id` for every
         // InstanceSymbol *except* the synthetic top-level call (an
@@ -1678,7 +1813,7 @@ namespace le
         // with its own populated Schematic). A Design's ports/children
         // are populated once, from the first body with its parameter
         // values (design_name_for).
-        std::function<void(const slang::ast::InstanceSymbol &, const std::string &, SchematicId)> visit_instance =
+        visit_instance =
             [&](const slang::ast::InstanceSymbol &instance, const std::string &qualified_name,
                 SchematicId parent_schematic_id)
         {
@@ -1707,55 +1842,13 @@ namespace le
                 populate_pins(root, instance_id, parent_schematic_id, instance, connection_errors);
             }
 
-            if (processed_designs.insert(design_name).second)
-            {
-                populate_ports(root, own_schematic_id, instance.body, connection_errors);
-                set_supply_net_uses(root, own_schematic_id, instance.body);
-
-                std::vector<const slang::ast::InstanceSymbol *> children;
-                std::vector<const slang::ast::UninstantiatedDefSymbol *> undefined_children;
-                for_each_member(instance.body, [&](const slang::ast::Symbol &member)
-                                {
-                    if (const auto *child = member.as_if<slang::ast::InstanceSymbol>())
-                        children.push_back(child);
-                    else if (const auto *undefined = member.as_if<slang::ast::UninstantiatedDefSymbol>())
-                        undefined_children.push_back(undefined);
-                    const std::string_view unreadable = unreadable_array(member);
-                    if (!unreadable.empty())
-                        connection_errors.add(member.location, fmt::format("instance array {} can't be read: {}", name_in_module(member), unreadable)); });
-                for (const auto *child : children)
-                    visit_instance(*child, name_in_module(*child), own_schematic_id);
-
-                // Undefined leaf cells (the common case for real gate-
-                // level netlists referencing standard cells never
-                // defined in `filenames`): create the Instance with
-                // reference_name set, reference_design left unresolved -
-                // link_unresolved_instances() is solely responsible for
-                // resolving it later (e.g. once the corresponding LEF is
-                // read). Pins ARE populated here (see
-                // populate_pins_for_uninstantiated) - this
-                // is the only place any Net gets created for a real
-                // synthesized netlist's internal wires, since a leaf
-                // standard cell instance is the norm, not the exception,
-                // in one.
-                for (const auto *child : undefined_children)
-                {
-                    const InstanceId instance_id = root.create_instance(InstanceData{
-                        .schematic = own_schematic_id,
-                        .name = name_in_module(*child),
-                        .reference_name = std::string(child->definitionName),
-                    });
-                    populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *child, connection_errors);
-                }
-                // After the instances, which say whether it's a cell.
-                populate_assigns(root, own_schematic_id, instance.body, design_name, source_manager, assign_report);
-            }
+            populate_design(design_name, own_schematic_id, instance.body);
         };
 
         for (const auto *top_instance : design_root.topInstances)
             visit_instance(*top_instance, std::string(top_instance->name), SchematicId{});
 
-        report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_);
+        report_diagnostics(source_manager, compilation.getAllDiagnostics(), messages_, leaf_warnings);
         if (connection_errors.report(messages_))
             return 1;
         assign_report.warn(root.get_instance_size() > instance_before, messages_);
