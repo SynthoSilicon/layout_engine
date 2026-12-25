@@ -323,32 +323,80 @@ proc _token_list {value} {
     return $value
 }
 
-# `help ?pattern?` - one line per registered command whose name matches
+# `text` as lines of at most `width` characters, broken at spaces. A longer
+# word gets a line of its own. The text's own line breaks are kept.
+proc _wrap_text {text width} {
+    set lines {}
+    foreach paragraph [split $text "\n"] {
+        set line ""
+        foreach word [regexp -all -inline {\S+} $paragraph] {
+            if {$line ne "" && [string length $line] + 1 + [string length $word] > $width} {
+                lappend lines $line
+                set line ""
+            }
+            append line [expr {$line eq "" ? "" : " "}] $word
+        }
+        lappend lines $line
+    }
+    return $lines
+}
+
+# {label text} pairs as two columns, for a terminal `columns` wide: one
+# string for each pair, its text wrapped beside its label or, where that
+# leaves too little room, below it. With `columns` 0 (output to a file or
+# pipe) each pair is a single line, which a script can search.
+proc _two_columns {pairs columns {indent ""}} {
+    set label_width 0
+    foreach pair $pairs {
+        set label_width [expr {max($label_width, [string length [lindex $pair 0]])}]
+    }
+    set margin [expr {[string length $indent] + $label_width + 2}]
+    # The last column stays empty: some terminals wrap a line that fills it.
+    set room [expr {$columns - 1 - $margin}]
+    set entries {}
+    foreach pair $pairs {
+        lassign $pair label text
+        if {$columns <= 0} {
+            lappend entries [format "%s%-*s  %s" $indent $label_width $label $text]
+        } elseif {$room >= 30} {
+            set lines [_wrap_text $text $room]
+            set entry [format "%s%-*s  %s" $indent $label_width $label [lindex $lines 0]]
+            foreach line [lrange $lines 1 end] {
+                append entry "\n" [string repeat " " $margin] $line
+            }
+            lappend entries $entry
+        } else {
+            set entry $indent$label
+            foreach line [_wrap_text $text [expr {max(1, $columns - 5 - [string length $indent])}]] {
+                append entry "\n$indent    " $line
+            }
+            lappend entries $entry
+        }
+    }
+    return $entries
+}
+
+# `help ?pattern?` - one entry per registered command whose name matches
 # `pattern` (Tcl `string match` glob syntax, default `*` - every
 # command), e.g. `help get_*` lists every search command. Just the bare
 # command name (no argument/flag syntax - see `man <name>` for that) and
 # its own description, names padded to the longest match so every
-# description column lines up. Returns the joined text (not puts - see
-# le_tcl_procs.tcl's own get_properties for why: usable both
-# interactively and captured into a variable).
+# description column lines up. On a terminal, descriptions are wrapped to its
+# width with an empty line between commands (_two_columns). Returns the
+# joined text (not puts - see le_tcl_procs.tcl's own get_properties for
+# why: usable both interactively and captured into a variable).
 proc help {{pattern *}} {
     set names [lsort [dict keys $::command_help]]
     set matches [lsearch -all -inline -glob $names $pattern]
     if {[llength $matches] == 0} {
         return "help: no commands match \"$pattern\""
     }
-    set max_len 0
+    set pairs {}
     foreach name $matches {
-        if {[string length $name] > $max_len} {
-            set max_len [string length $name]
-        }
+        lappend pairs [list $name [dict get $::command_help $name description]]
     }
-    set lines {}
-    foreach name $matches {
-        set description [dict get $::command_help $name description]
-        lappend lines [format "%-*s  %s" $max_len $name $description]
-    }
-    return [join $lines "\n"]
+    set columns [terminal_columns_cmd]
+    return [join [_two_columns $pairs $columns] [expr {$columns > 0 ? "\n\n" : "\n"}]]
 }
 
 # The `<command> <args...>` portion of a registered usage string, with
@@ -377,35 +425,26 @@ proc man {name} {
         error "man: no such command \"$name\" - see \[help\] for the full list"
     }
     set info [dict get $::command_help $name]
+    set columns [terminal_columns_cmd]
     set lines {}
     lappend lines [_usage_syntax [dict get $info usage]]
     lappend lines ""
-    lappend lines [dict get $info description]
+    if {$columns > 0} {
+        lappend lines {*}[_wrap_text [dict get $info description] [expr {$columns - 1}]]
+    } else {
+        lappend lines [dict get $info description]
+    }
     set options [dict get $info options]
     if {[llength $options] > 0} {
         lappend lines ""
         lappend lines "Options:"
-        # Each option's own "<flag> <type> (required/optional)" label
-        # varies in length, so build them all first and pad every one to
-        # the longest before appending its description - otherwise the
-        # description column starts at a different place on every line.
-        set labels {}
+        set pairs {}
         foreach opt $options {
             lassign $opt flag meta
-            set type [dict get $meta type]
             set required [expr {[dict get $meta required] ? "required" : "optional"}]
-            lappend labels "$flag <$type> ($required)"
+            lappend pairs [list "$flag <[dict get $meta type]> ($required)" [dict get $meta description]]
         }
-        set max_len 0
-        foreach label $labels {
-            if {[string length $label] > $max_len} {
-                set max_len [string length $label]
-            }
-        }
-        foreach opt $options label $labels {
-            set desc [dict get [lindex $opt 1] description]
-            lappend lines [format "  %-*s  %s" $max_len $label $desc]
-        }
+        lappend lines {*}[_two_columns $pairs $columns "  "]
     }
     return [join $lines "\n"]
 }
