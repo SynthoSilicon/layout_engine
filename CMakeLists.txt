@@ -531,15 +531,19 @@ le_fetch_declare(
     URL_HASH SHA256=3db03aba739bc96f3da3133b9615ccc43246ba2c3628b403b00a470abd3b6a8d
 )
 FetchContent_MakeAvailable(linenoise)
-# The copy compiled here changes three things. Its raw-mode switches use
+# The copy compiled here changes five things. Its raw-mode switches use
 # TCSAFLUSH, which discards input that has arrived but not been read, so
 # a line typed ahead or pasted with others would be lost at the next
 # prompt: it uses TCSADRAIN. It accepts a line on a newline as well as
 # a carriage return, since raw mode passes a pasted or piped newline
-# through unmapped. And Tab goes to a callback given the editing state
+# through unmapped. Tab goes to a callback given the editing state
 # (linenoiseSetTabCallback), which le_shell uses to list every candidate
 # at once: linenoise's own completion only cycles through them, and
-# handles every key while it does.
+# handles every key while it does. Pasted and recalled text is never
+# folded into a "[... N pasted lines ...]" marker. And multi-line mode's
+# drawing goes to a callback (linenoiseSetRefreshCallback), since
+# linenoise's own can't draw the newlines and tabs that unfolded text has;
+# src/tcl/line_display.hpp does, using linenoise's character widths.
 file(READ ${linenoise_SOURCE_DIR}/linenoise.c le_linenoise_source)
 string(REPLACE "TCSAFLUSH" "TCSADRAIN" le_linenoise_patched "${le_linenoise_source}")
 string(REPLACE "    case ENTER:    /* enter */\n" "    case ENTER:    /* enter */\n    case 10:       /* newline */\n"
@@ -550,10 +554,16 @@ string(REPLACE "char *linenoiseEditFeed(struct linenoiseState *l) {\n"
 string(REPLACE "    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
     "    if (c == 9 && leTabCallback != NULL) {\n        leTabCallback(l);\n        return linenoiseEditMore;\n    }\n    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {\n"
     le_linenoise_patched "${le_linenoise_patched}")
-string(REGEX MATCHALL "TCSADRAIN|case 10:|leTabCallback = fn|leTabCallback\\(l\\)" le_linenoise_changes "${le_linenoise_patched}")
+string(REPLACE "    return memchr(buf, '\\n', len) != NULL || len >= PASTE_FOLD_THRESHOLD;\n"
+    "    (void)buf; (void)len;\n    return 0; /* never fold */\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REPLACE "static void refreshMultiLine(struct linenoiseState *l, int flags) {\n"
+    "static void (*leRefreshCallback)(struct linenoiseState *, int, int) = NULL;\nvoid linenoiseSetRefreshCallback(void (*fn)(struct linenoiseState *, int, int)) { leRefreshCallback = fn; }\nsize_t linenoiseCharLength(const char *buf, size_t pos, size_t len) { return utf8NextCharLen(buf, pos, len); }\nint linenoiseCharWidth(const char *s, size_t len) { return utf8SingleCharWidth(s, len); }\n\nstatic void refreshMultiLine(struct linenoiseState *l, int flags) {\n    if (leRefreshCallback != NULL) {\n        leRefreshCallback(l, (flags & REFRESH_CLEAN) != 0, (flags & REFRESH_WRITE) != 0);\n        return;\n    }\n"
+    le_linenoise_patched "${le_linenoise_patched}")
+string(REGEX MATCHALL "TCSADRAIN|case 10:|leTabCallback = fn|leTabCallback\\(l\\)|never fold|leRefreshCallback = fn" le_linenoise_changes "${le_linenoise_patched}")
 list(LENGTH le_linenoise_changes le_linenoise_change_count)
-if(NOT le_linenoise_change_count EQUAL 5)
-    message(FATAL_ERROR "linenoise.c changed: its TCSAFLUSH calls, Enter case or Tab handling no longer match what CMakeLists.txt patches")
+if(NOT le_linenoise_change_count EQUAL 7)
+    message(FATAL_ERROR "linenoise.c changed: its TCSAFLUSH calls, Enter case, Tab handling, folding or multi-line drawing no longer match what CMakeLists.txt patches")
 endif()
 file(CONFIGURE OUTPUT ${PROJECT_BINARY_DIR}/linenoise/linenoise.c CONTENT "${le_linenoise_patched}" @ONLY)
 add_library(linenoise STATIC ${PROJECT_BINARY_DIR}/linenoise/linenoise.c)
@@ -1395,7 +1405,7 @@ foreach directory [::tcl::tm::path list] {
 
     # Line editing on a pseudo-terminal: a command a GUI action queues runs
     # at the prompt without losing a half-typed line; Tab completion,
-    # history recall and Ctrl-C.
+    # history recall, pasted lines and Ctrl-C.
     set(shell_gui_command_test
         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/shell_gui_command_test.py
         $<TARGET_FILE:le_shell> $<TARGET_FILE:le_tcl>
@@ -1412,9 +1422,10 @@ foreach directory [::tcl::tm::path list] {
     # owned LeHandle*, the mechanism le_shell relies on. Kept out of
     # backend_tests (unconditional, built even without SWIG/TCL) since
     # this needs both.
-    add_executable(le_tcl_session_test src/tcl/tests/session_handle_test.cpp src/tcl/tests/extension_index_test.cpp)
+    add_executable(le_tcl_session_test src/tcl/tests/session_handle_test.cpp src/tcl/tests/extension_index_test.cpp
+        src/tcl/tests/line_display_test.cpp)
     target_include_directories(le_tcl_session_test PRIVATE src/api ${TCL_INCLUDE_PATH} ${nlohmann_json_header_SOURCE_DIR})
-    target_link_libraries(le_tcl_session_test PRIVATE api ${TCL_LIBRARY} GTest::gtest_main)
+    target_link_libraries(le_tcl_session_test PRIVATE api linenoise ${TCL_LIBRARY} GTest::gtest_main)
     target_compile_definitions(le_tcl_session_test PRIVATE
         API_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/api/tests/fixtures"
         LE_TCL_MODULE_PATH="$<TARGET_FILE:le_tcl>"

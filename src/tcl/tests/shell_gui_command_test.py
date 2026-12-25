@@ -4,7 +4,8 @@ The test queues a command with `le_shell_enqueue_tcl_command`, as a GUI
 action does, while a half-typed line sits at the prompt: the command must
 run, the shell must survive, and the half-typed line must still be there
 to finish. Then Up recalls the last line, Tab completes a command name,
-Ctrl-C drops a half-typed line, and `help` fits the terminal's width as it
+Ctrl-C drops a half-typed line, pasted lines are shown and recalled as
+they are, and `help` fits the terminal's width as it
 is when the command runs. HOME points at the work directory so
 the user's saved settings are neither read nor written.
 
@@ -91,6 +92,36 @@ def main() -> int:
         return fail("the line after Ctrl-C didn't run")
     if b"never_RUN" in output:
         return fail("Ctrl-C didn't drop the line")
+    # Two pasted lines, as a terminal marks a paste, are shown as they are,
+    # run on Enter, and come back the same with Up, past a later command.
+    shown = b"le_shell > puts first_[string toupper paste]\r\nputs second_[string toupper paste]"
+    del output[:]
+    os.write(primary, b"\x1b[200~puts first_[string toupper paste]\nputs second_[string toupper paste]\n\x1b[201~")
+    if not read_until(shown + b"\r\n", 10):
+        return fail("pasted lines not shown as they are")
+    if b"first_PASTE" in output:
+        return fail("pasted lines ran before Enter")
+    os.write(primary, b"\n")
+    if not read_until(b"first_PASTE\r\nsecond_PASTE", 10):
+        return fail("pasted lines didn't run")
+    os.write(primary, b"puts later_[string toupper command]\n")
+    if not read_until(b"later_COMMAND", 10):
+        return fail("the command after the paste didn't run")
+    del output[:]
+    os.write(primary, b"\x1b[A\x1b[A")
+    if not read_until(shown, 10):
+        return fail("Up didn't show the pasted lines")
+    # Down, then Up again: each redraw starts on the first line's row.
+    del output[:]
+    os.write(primary, b"\x1b[B\x1b[A")
+    if not read_until(b"\x1b[1A\r\x1b[Jle_shell > puts later_", 10) or not read_until(shown, 10):
+        return fail("Down and Up didn't redraw the pasted lines in place")
+    del output[:]
+    os.write(primary, b"\n")
+    if not read_until(b"first_PASTE\r\nsecond_PASTE", 10):
+        return fail("the recalled lines didn't run")
+    if b"pasted" in output:
+        return fail("a pasted-lines marker was shown")
     for columns in (70, 110):
         fcntl.ioctl(primary, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
         del output[:]
