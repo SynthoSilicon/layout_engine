@@ -117,9 +117,11 @@ namespace le::ext
         /// a batch created. Empty when `everything`. Valid only during the
         /// call.
         std::span<const ChangeLogEntry> changes;
-        /// @brief The changes are an undo or redo. Edits made in response
-        /// to the original change are part of its undo step and replayed
-        /// with it, so update only your own state: don't edit.
+        /// @brief The changes are an undo or a redo, or what a command or
+        /// Transaction that failed did and its rollback undid. Edits made
+        /// in response to the original change are part of its undo step
+        /// and replayed or rolled back with it, so update only your own
+        /// state: don't edit.
         bool replay = false;
     };
 
@@ -145,15 +147,21 @@ namespace le::ext
         /// @brief Every overlay: (extension name, draw), in registration order.
         const std::vector<std::pair<std::string, void (*)(OverlayContext &)>> &overlays() const { return overlays_; }
 
-        /// @brief Calls `on_mutation` after the database changes: once per
-        /// typed Tcl command, GUI edit or WriteView, after its lock is
-        /// released - so it may read() and write(). It runs on
+        /// @brief Calls `on_mutation` after the database changes, with no
+        /// lock held - so it may read() and write(). A GUI edit or a
+        /// WriteView is one call. A typed Tcl line or a Transaction is one
+        /// call when it ends, or more: edits still waiting are delivered
+        /// before an extension's command runs, an ExtensionContext opens a
+        /// view, a Transaction opens, or Tcl reads a property an extension
+        /// computes. So state a listener keeps is up to date in every view
+        /// its extension opens, except on another thread than the command's
+        /// while the command runs. It runs on
         /// the thread that made the change, one call at a time per session.
         /// Changes it (or another listener) makes during the call aren't
         /// reported back to listeners; ones another thread makes meanwhile
         /// are, in a following call. Its edits join the undo step that
-        /// made the change, so one undo reverts both; an undo or redo is
-        /// reported with MutationEvent::replay set. Edits made through a
+        /// made the change, so one undo reverts both; an undo, a redo or a
+        /// failed step's rollback is reported with MutationEvent::replay set. Edits made through a
         /// mutable Root pointer are reported only if their maker calls
         /// note_<type>_changed().
         void add_mutation_listener(void (*on_mutation)(ExtensionContext &ctx, const MutationEvent &event));
@@ -256,6 +264,9 @@ namespace le::ext
             return add_property_(variant_index<IdT>(), std::move(info), /*uses_occurrence=*/false, nullptr);
         }
 
+        /// @brief Whether an extension computes a property (add_property).
+        bool computes_properties() const { return computes_properties_; }
+
         /// @brief Records where an extension's files are (le_shell does,
         /// from extensions.json).
         void set_directory(const std::string &extension, std::string directory);
@@ -276,6 +287,7 @@ namespace le::ext
         using PropertyGetter = std::function<ComputedValue(ExtensionContext &, const ReadView &, const ObjectId &, const Occurrence &)>;
         bool add_property_(size_t kind, PropertyInfo info, bool uses_occurrence, PropertyGetter get);
 
+        bool computes_properties_ = false;
         std::vector<ExtensionInfo> extensions_;
         std::map<std::string, SettingsSection> settings_;
         std::vector<std::pair<std::string, void (*)(OverlayContext &)>> overlays_;
@@ -286,6 +298,13 @@ namespace le::ext
     /// @brief This process's registry. Filled once by register_all() at
     /// startup and read-only afterwards.
     Registry &registry();
+
+    /// @brief Tells mutation listeners of the edits the command or
+    /// Transaction open on this thread has made so far, if any are waiting.
+    /// ExtensionContext does it for you before it opens a view; a front end
+    /// calls it before running an extension's command. Call with no view
+    /// open.
+    void deliver_waiting_edits(LeHandle *handle);
 
     // The core's C++ API (views.hpp), under the names extensions have
     // always used.
@@ -305,10 +324,15 @@ namespace le::ext
     public:
         ExtensionContext(LeHandle *handle, std::string_view extension_name);
 
-        ReadView read() const { return ReadView(handle_); }
-        WriteView write() { return WriteView(handle_); }
+        // Opening a view first tells mutation listeners of every edit this
+        // thread's command or Transaction has made so far, so state they
+        // keep is up to date when the view opens. So don't open one inside
+        // with_data<T>() if a listener uses that T: it would wait for
+        // itself.
+        ReadView read() const;
+        WriteView write();
         /// @brief A WriteView whose edits are one undo step labelled `label`.
-        WriteView write(const std::string &label) { return WriteView(handle_, label); }
+        WriteView write(const std::string &label);
         Transaction transaction(const std::string &label) { return Transaction(handle_, label); }
         // These take the session's lock for the read: inside a read() or
         // write(), use the view's own accessors instead.
@@ -339,7 +363,8 @@ namespace le::ext
         /// @brief Calls `fn(T &)` on data<T>() with it locked against every
         /// other with_data<T>() for this extension and session, on any
         /// thread, and returns what `fn` returns. Don't call with_data<T>()
-        /// for the same T inside `fn`.
+        /// for the same T inside `fn`, nor open a view if a mutation
+        /// listener uses T.
         template <class T, class Fn>
         decltype(auto) with_data(Fn &&fn)
         {

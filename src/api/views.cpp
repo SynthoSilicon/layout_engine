@@ -4,6 +4,7 @@
 #include "api_internal.hpp"
 #include "edit_ops.hpp"
 #include "le_handle.hpp"
+#include "le/extension.hpp"
 #include "lock_check.hpp"
 #include "object_tokens.hpp"
 #include "shape_ops.hpp"
@@ -621,6 +622,9 @@ namespace le
 
     Transaction::Transaction(LeHandle *handle, const std::string &label) : handle_(handle)
     {
+        // Before the step's savepoint: what listeners edit in response to
+        // earlier edits must outlive this Transaction failing.
+        ext::deliver_waiting_edits(handle_);
         HandleWriteLock lock(handle_, "a Transaction");
         scope_ = api_detail::open_step_scope(*handle_, label, /*recalled=*/true);
     }
@@ -654,6 +658,12 @@ namespace le
             handle_ = std::exchange(other.handle_, nullptr);
         }
         return *this;
+    }
+
+    ReadView Session::read() const
+    {
+        ext::deliver_waiting_edits(handle_);
+        return ReadView(handle_);
     }
 
     LeHandle *Session::release() { return std::exchange(handle_, nullptr); }

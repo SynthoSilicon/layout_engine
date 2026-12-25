@@ -92,6 +92,7 @@ namespace le::ext
             spdlog::warn("extension {}: property \"{}\" is ignored - {}", extension.name, name, added.error());
             return false;
         }
+        computes_properties_ = true;
         return true;
     }
 
@@ -150,6 +151,24 @@ namespace le::ext
     }
 
     ExtensionContext::ExtensionContext(LeHandle *handle, std::string_view extension_name) : handle_(handle), extension_name_(extension_name) {}
+
+    ReadView ExtensionContext::read() const
+    {
+        deliver_waiting_edits(handle_);
+        return ReadView(handle_);
+    }
+
+    WriteView ExtensionContext::write()
+    {
+        deliver_waiting_edits(handle_);
+        return WriteView(handle_);
+    }
+
+    WriteView ExtensionContext::write(const std::string &label)
+    {
+        deliver_waiting_edits(handle_);
+        return WriteView(handle_, label);
+    }
 
     std::expected<ExtensionContext, std::string> ExtensionContext::other(std::string_view extension) const
     {
@@ -230,31 +249,28 @@ namespace
     }
 }
 
-void dispatch_mutation_listeners(LeHandle *handle)
+namespace
 {
-    if (le::ext::registry().mutation_listeners().empty())
-        return;
-    LeHandle::MutationDispatch &dispatch = handle->mutation_dispatch;
-    if (dispatch.thread.load() == std::this_thread::get_id())
-        return; // a listener's own change, left out when it returns
-    dispatch.pending.store(true);
-    // A thread that finds another dispatching leaves its change to it: the
-    // dispatcher loops until nothing is pending, then checks once more
-    // after letting go of the mutex.
-    while (dispatch.pending.load() && dispatch.mutex.try_lock())
+    // Tells listeners of every change up to now, until none is pending. The
+    // caller holds dispatch.mutex.
+    void dispatch_pending(LeHandle *handle)
     {
-        std::lock_guard<std::mutex> guard(dispatch.mutex, std::adopt_lock);
+        LeHandle::MutationDispatch &dispatch = handle->mutation_dispatch;
         while (dispatch.pending.exchange(false))
         {
             std::vector<ListenerCall> calls;
             bool resumed = false;
+            uint64_t end = 0;
             {
                 const le::lock_check::Scope check(handle, "mutation listener dispatch");
                 std::unique_lock<std::shared_mutex> lock(handle->mutex_);
                 const le::ChangeLog &log = handle->root.change_log();
-                const uint64_t end = log.end_sequence();
+                end = log.end_sequence();
                 if (end == dispatch.delivered)
+                {
+                    dispatch.told.store(end);
                     continue;
+                }
                 const SequenceRanges own = std::exchange(dispatch.own_changes, {});
                 const SequenceRanges replays = std::exchange(dispatch.replays, {});
                 if (!log.covers(dispatch.delivered))
@@ -275,7 +291,7 @@ void dispatch_mutation_listeners(LeHandle *handle)
                 }
                 dispatch.delivered = end;
                 // Listeners' edits join the step these changes ended, if
-                // nothing has changed since it did.
+                // nothing has changed since it did, or the one still open.
                 if (std::ranges::any_of(calls, [](const ListenerCall &call)
                                         { return !call.replay; }))
                     resumed = handle->command_history.resume_last();
@@ -290,6 +306,43 @@ void dispatch_mutation_listeners(LeHandle *handle)
                 std::unique_lock<std::shared_mutex> lock(handle->mutex_);
                 handle->command_history.end(/*succeeded=*/true);
             }
+            dispatch.told.store(end);
         }
     }
+}
+
+void dispatch_mutation_listeners(LeHandle *handle)
+{
+    if (le::ext::registry().mutation_listeners().empty())
+        return;
+    LeHandle::MutationDispatch &dispatch = handle->mutation_dispatch;
+    if (dispatch.thread.load() == std::this_thread::get_id())
+        return; // a listener's own change, left out when it returns
+    dispatch.pending.store(true);
+    // A thread that finds another dispatching leaves its change to it: the
+    // dispatcher loops until nothing is pending, then checks once more
+    // after letting go of the mutex.
+    while (dispatch.pending.load() && dispatch.mutex.try_lock())
+    {
+        std::lock_guard<std::mutex> guard(dispatch.mutex, std::adopt_lock);
+        dispatch_pending(handle);
+    }
+}
+
+void le::ext::deliver_waiting_edits(LeHandle *handle)
+{
+    LeHandle::MutationDispatch &dispatch = handle->mutation_dispatch;
+    if (dispatch.edited.load() <= dispatch.told.load() || !handle->renders_held_by_this_thread() ||
+        dispatch.thread.load() == std::this_thread::get_id() || le::ext::registry().mutation_listeners().empty())
+        return;
+    dispatch.pending.store(true);
+    {
+        // Waits for a thread already dispatching, whose listeners may not
+        // have returned.
+        std::lock_guard<std::mutex> guard(dispatch.mutex);
+        dispatch_pending(handle);
+    }
+    // For a change another thread left to this one as it finished.
+    if (dispatch.pending.load())
+        dispatch_mutation_listeners(handle);
 }

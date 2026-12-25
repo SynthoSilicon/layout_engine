@@ -865,7 +865,10 @@ namespace le
         /// null once moved from or released.
         LeHandle *handle() const { return handle_; }
 
-        ReadView read() const { return ReadView(handle_); }
+        /// @brief A view of the database, once extensions have been told of
+        /// every edit made so far: inside a Transaction they are otherwise
+        /// told when it ends, and a property one computes would be old.
+        ReadView read() const;
         /// @brief Doesn't wait: invalid if the lock isn't free right now.
         ReadView try_read() const { return ReadView(handle_, std::try_to_lock); }
         WriteView write() { return WriteView(handle_); }

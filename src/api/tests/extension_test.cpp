@@ -823,6 +823,279 @@ TEST(MutationListeners, AnotherThreadsEditDuringACallComesInTheNextCall)
 
 namespace
 {
+    // The names of a session's Libraries as its listener keeps them, brought
+    // up to date by the changes alone.
+    struct LibrariesKept
+    {
+        std::map<uint32_t, std::string> by_index;
+        int calls = 0;
+    };
+
+    void keep_libraries(le::ext::ExtensionContext &ctx, const le::ext::MutationEvent &event)
+    {
+        const le::ext::ReadView view = ctx.read();
+        ctx.with_data<LibrariesKept>(
+            [&](LibrariesKept &kept)
+            {
+                ++kept.calls;
+                if (event.everything)
+                {
+                    kept.by_index.clear();
+                    for (const le::LibraryId id : view.root().get_library_ids())
+                        kept.by_index[id.index] = view.root().get_library(id)->name;
+                    return;
+                }
+                for (const le::ChangeLogEntry &change : event.changes)
+                    if (change.klass == le::ChangeKlass::Library)
+                    {
+                        const le::LibraryData *library = view.root().get_library({change.index, change.generation});
+                        if (library)
+                            kept.by_index[change.index] = library->name;
+                        else
+                            kept.by_index.erase(change.index);
+                    }
+            });
+    }
+
+    class WaitingEdits : public ::testing::Test
+    {
+    protected:
+        WaitingEdits() : session(watched_session()), handle(session.handle()), ctx(handle, "waiting_edits_test")
+        {
+            static const bool registered = []
+            {
+                le::ext::registry().add(le::ext::ExtensionInfo{.name = "waiting_edits_test", .version = "1"});
+                le::ext::registry().add_mutation_listener(&keep_libraries);
+                return true;
+            }();
+            (void)registered;
+        }
+
+        le::LibraryId create(const std::string &name) { return le::WriteView(handle).create_library({.name = name}).value(); }
+
+        // What the listener keeps, as an extension reads it: with a view
+        // open.
+        std::vector<std::string> kept()
+        {
+            const le::ext::ReadView view = ctx.read();
+            return kept_now();
+        }
+        std::vector<std::string> kept_now()
+        {
+            return ctx.with_data<LibrariesKept>(
+                [](const LibrariesKept &kept)
+                {
+                    std::vector<std::string> names;
+                    for (const auto &[index, name] : kept.by_index)
+                        names.push_back(name);
+                    std::ranges::sort(names);
+                    return names;
+                });
+        }
+        int calls()
+        {
+            return ctx.with_data<LibrariesKept>([](const LibrariesKept &kept) { return kept.calls; });
+        }
+
+        le::Session session;
+        LeHandle *handle;
+        le::ext::ExtensionContext ctx;
+    };
+
+    using Names = std::vector<std::string>;
+}
+
+TEST_F(WaitingEdits, ReachListenersBeforeAReadInTheSameCommand)
+{
+    le::WriteView(handle).begin_command("line");
+    const le::LibraryId a = create("a");
+    EXPECT_EQ(kept(), (Names{"a"}));
+    ASSERT_TRUE(le::WriteView(handle).update_library(a, {.name = "b"}).has_value());
+    EXPECT_EQ(kept(), (Names{"b"}));
+    ASSERT_TRUE(le::WriteView(handle).delete_library(a).has_value());
+    EXPECT_EQ(kept(), Names{});
+    const int before = calls();
+    EXPECT_EQ(kept(), Names{});
+    le::WriteView(handle).end_command(true);
+    EXPECT_EQ(calls(), before) << "told twice, or of nothing";
+}
+
+TEST_F(WaitingEdits, ReachListenersBeforeEachWayToOpenAView)
+{
+    le::ext::Transaction step = ctx.transaction("step");
+    create("a");
+    {
+        const le::ext::WriteView view = ctx.write();
+        EXPECT_EQ(kept_now(), (Names{"a"}));
+    }
+    create("b");
+    {
+        const le::ext::WriteView view = ctx.write("labelled");
+        EXPECT_EQ(kept_now(), (Names{"a", "b"}));
+    }
+    create("c");
+    ctx.current_layout();
+    EXPECT_EQ(kept_now(), (Names{"a", "b", "c"}));
+    create("d");
+    {
+        const le::ReadView view = session.read();
+        EXPECT_EQ(kept_now(), (Names{"a", "b", "c", "d"}));
+    }
+    create("e");
+    const le::ext::Transaction inner = ctx.transaction("inner");
+    EXPECT_EQ(kept_now(), (Names{"a", "b", "c", "d", "e"}));
+}
+
+TEST_F(WaitingEdits, AFileReadAndAnUndoInTheSameCommandAreSeenToo)
+{
+    create("a");
+    le::WriteView(handle).begin_command("line");
+    ASSERT_TRUE(le::WriteView(handle).read_lef((std::string(API_TEST_FIXTURES_DIR) + "/testcell.lef"), "testcell").has_value());
+    EXPECT_EQ(kept(), library_names(handle));
+    EXPECT_EQ(kept().size(), 2u);
+    le::WriteView(handle).end_command(true);
+    ctx.write("make c").create_library({.name = "c"});
+
+    le::WriteView(handle).begin_command("undo; redo");
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    listener_log() = ListenerLog{};
+    EXPECT_EQ(kept(), library_names(handle));
+    le::WriteView(handle).redo().value();
+    EXPECT_EQ(kept(), library_names(handle));
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_TRUE(listener_log().events[0].replay);
+    EXPECT_TRUE(listener_log().events[1].replay);
+    le::WriteView(handle).end_command(true);
+}
+
+TEST_F(WaitingEdits, ADatabaseReadInTheSameCommandIsSeenToo)
+{
+    const std::string path = le::test::scratch_path("waiting_edits.led");
+    {
+        le::Session saved;
+        saved.write().create_library({.name = "saved"}).value();
+        ASSERT_TRUE(saved.write().write_db(path).has_value());
+    }
+    le::WriteView(handle).begin_command("line");
+    EXPECT_EQ(kept(), Names{});
+    ASSERT_TRUE(le::WriteView(handle).read_db(path).has_value());
+    EXPECT_EQ(kept(), (Names{"saved"}));
+    create("later");
+    EXPECT_EQ(kept(), (Names{"later", "saved"}));
+    le::WriteView(handle).end_command(true);
+    EXPECT_EQ(kept(), (Names{"later", "saved"}));
+}
+
+TEST_F(WaitingEdits, AListenersEditsMidCommandJoinItsOneUndoStep)
+{
+    listener_log().respond = &derive_a_library;
+    le::WriteView(handle).begin_command("line");
+    create("a");
+    ctx.read();
+    listener_log().respond = nullptr;
+    EXPECT_EQ(library_names(handle), (Names{"a", "derived"}));
+    create("b");
+    le::WriteView(handle).end_command(true);
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_EQ(listener_log().changes[1].size(), 1u) << "b alone: not a again, nor the listener's own edit";
+
+    ASSERT_EQ(le::WriteView(handle).undo(), true);
+    EXPECT_TRUE(library_names(handle).empty());
+    EXPECT_FALSE(le::ReadView(handle).can_undo());
+    ASSERT_EQ(le::WriteView(handle).redo(), true);
+    EXPECT_EQ(library_names(handle), (Names{"a", "b", "derived"}));
+}
+
+TEST_F(WaitingEdits, ARollbackTakesTheListenersEditsWithItAndIsAReplay)
+{
+    listener_log().respond = &derive_a_library;
+    {
+        le::ext::Transaction step = ctx.transaction("fails");
+        create("a");
+        EXPECT_EQ(ctx.read().root().get_library_ids().size(), 2u);
+        create("b");
+        step.fail();
+    }
+    EXPECT_TRUE(library_names(handle).empty()) << "nothing derived from an edit that was undone";
+    EXPECT_EQ(kept(), Names{});
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_FALSE(listener_log().events[0].replay);
+    EXPECT_TRUE(listener_log().events[1].replay);
+    EXPECT_FALSE(le::ReadView(handle).can_undo());
+}
+
+TEST_F(WaitingEdits, AnUndeliveredRollbackIsOneReplay)
+{
+    listener_log().respond = &derive_a_library;
+    le::WriteView(handle).begin_command("line");
+    create("kept");
+    {
+        le::WriteView view(handle);
+        const le::editing::StepScope scope = view.begin_command_scope("fails");
+        view.create_library({.name = "gone"}).value();
+        view.end_command_scope(scope, /*succeeded=*/false);
+    }
+    le::WriteView(handle).end_command(true);
+    ASSERT_EQ(listener_log().events.size(), 2u);
+    EXPECT_FALSE(listener_log().events[0].replay);
+    EXPECT_EQ(listener_log().changes[0].size(), 1u);
+    EXPECT_TRUE(listener_log().events[1].replay);
+    EXPECT_EQ(library_names(handle), (Names{"derived", "kept"}));
+    EXPECT_EQ(kept(), (Names{"kept"})) << "a listener isn't told of another's edits";
+}
+
+TEST_F(WaitingEdits, AFailedTransactionKeepsWhatListenersDidForEarlierEdits)
+{
+    listener_log().respond = &derive_a_library;
+    le::WriteView(handle).begin_command("line");
+    create("a");
+    {
+        le::ext::Transaction step = ctx.transaction("fails");
+        listener_log().respond = nullptr;
+        ctx.read();
+        create("b");
+        step.fail();
+    }
+    le::WriteView(handle).end_command(true);
+    EXPECT_EQ(library_names(handle), (Names{"a", "derived"}));
+}
+
+TEST_F(WaitingEdits, AnotherThreadsReadLeavesThemForTheCommand)
+{
+    le::WriteView(handle).begin_command("line");
+    create("a");
+    const auto outcome = within_timeout([&]
+                                        { ctx.read(); return calls(); });
+    ASSERT_TRUE(outcome.has_value()) << "deadlocked";
+    EXPECT_EQ(*outcome, 0);
+    EXPECT_EQ(kept(), (Names{"a"}));
+    EXPECT_EQ(listener_log().thread, std::this_thread::get_id());
+    le::WriteView(handle).end_command(true);
+}
+
+TEST_F(WaitingEdits, AReadWaitsForListenersAnotherThreadIsCalling)
+{
+    std::promise<void> called;
+    std::atomic<bool> returned{false};
+    listener_log().respond = [&](le::ext::ExtensionContext &)
+    {
+        listener_log().respond = nullptr;
+        called.set_value();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        returned = true;
+    };
+    std::thread other([&] { create("other"); });
+    called.get_future().wait();
+    le::WriteView(handle).begin_command("line");
+    create("a");
+    EXPECT_EQ(kept(), (Names{"a", "other"}));
+    EXPECT_TRUE(returned);
+    le::WriteView(handle).end_command(true);
+    other.join();
+}
+
+namespace
+{
     // Extension A's state, which its listener keeps and extension B reads.
     struct LibrariesSeen
     {

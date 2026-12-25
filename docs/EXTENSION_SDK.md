@@ -557,11 +557,22 @@ void le_ext_my_ext_register(le::ext::Registry &registry)
 }
 ```
 
-- **When it's called:** after a change's lock is released, once per typed
-  Tcl command (when it ends), GUI edit or `WriteView`. It runs on the
-  thread that made the change, with no lock held, so it may `read()` and
-  `write()`. Changes that don't touch the database
+- **When it's called:** after a change's lock is released, once per GUI
+  edit or `WriteView`. A typed Tcl line or a `Transaction` is one call when
+  it ends, however many edits it makes, unless something in it needs to
+  know sooner: edits still waiting are delivered before an extension's
+  command runs, before an `ExtensionContext` opens a view
+  (`read()`, `write()`, `transaction()`, `current_*()`), and before Tcl
+  reads a property an extension computes. So state your listener keeps is
+  up to date in every view you open, even in the middle of a line. The
+  exception is another thread (the GUI, the render thread, a thread you
+  started) while a line runs: it isn't told of that line's edits until the
+  console thread delivers them.
+- **Where it runs:** on the thread that made the change, with no lock held,
+  so it may `read()` and `write()`. Changes that don't touch the database
   (selection, the view, visibility) aren't reported.
+- **Don't open a view inside `with_data<T>()`** if your listener uses the
+  same `T`: delivering the edits would wait for the lock you hold.
 - **What it gets:** `event.changes` lists each create, update and delete in
   order, as `le::ChangeLogEntry`: the class (`klass`), what happened (`op`),
   the object's `index`/`generation`, and its owner at the time (`parent`).
@@ -575,13 +586,34 @@ void le_ext_my_ext_register(le::ext::Registry &registry)
   about, through `write()`, `write(label)` or `transaction(label)` alike,
   so one `undo` reverts both and one `redo` replays both. A failed
   `write(label)` or `transaction(label)` rolls back only your edits. An
-  undo or redo is reported with `event.replay` set: update your own state
-  (`data<T>()`), but don't edit the database, since your edits are already
-  replayed with it. A change that wasn't recorded (a `write()` with no
+  undo or redo is reported with `event.replay` set, and so is what a
+  failed command or `Transaction` did and had rolled back: update your own
+  state (`data<T>()`), but don't edit the database, since your edits are
+  already replayed or rolled back with it. A change that wasn't recorded (a `write()` with no
   step open) has no step to join, so your edits aren't recorded either.
 - **Edits through a mutable `Root` pointer:** these are reported only if
   you call `root.note_<type>_changed(id)`; the generated
   `create_`/`update_`/`delete_` calls always are.
+- **Or read the change log yourself.** A listener suits state that must
+  follow every edit, and is the place to start: mark what a change makes
+  stale, or update it. An extension that works only when asked, and needs
+  what changed since its last run, can keep a sequence number instead and
+  register nothing:
+
+  ```cpp
+  const le::ext::ReadView view = ctx.read();
+  const le::ChangeLog &log = view.root().change_log();
+  if (!log.covers(state.seen))   // too much has changed since to list
+      start_again(state, view);
+  else
+      log.for_each_since(state.seen, [&](const le::ChangeLogEntry &change) { note(state, change); });
+  state.seen = log.end_sequence();
+  ```
+
+  It costs nothing between runs, and can't miss an edit on any thread, as
+  it reads the log under the view it answers from. But it sees every change
+  alike: its own edits, other listeners', and undos, with no `replay` to
+  tell them apart.
 - Connectivity across hierarchy: `ReadView::connectivity`,
   `le::FlatConnectivity`, `le::ConnectivityOptions` (added in 0.3, without
   a version bump: it can't break an extension).
@@ -1519,7 +1551,7 @@ The first version.
 - Mutation listeners: `Registry::add_mutation_listener`, `MutationEvent`
   (added in 0.3, without a version bump: it can't break an extension).
   A listener's edits join the undo step of the change it was told about,
-  and `MutationEvent::replay` marks an undo or redo (changed in 0.3,
+  and `MutationEvent::replay` marks an undo, a redo or a rollback (changed in 0.3,
   without a version bump).
 - Session state on the views (added in 0.3, without a version bump: it
   can't break an extension): the selection (`selection`,

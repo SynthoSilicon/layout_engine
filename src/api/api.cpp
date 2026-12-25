@@ -558,6 +558,13 @@ namespace le::api_detail
             spdlog::warn("{}: {} step(s) couldn't be rolled back", verb, failed);
     }
 
+    // Has mutation listeners told of a rollback's changes as a replay's.
+    void note_rollback(LeHandle &handle)
+    {
+        if (const auto range = handle.command_history.take_rolled_back(); range && !le::ext::registry().mutation_listeners().empty())
+            handle.mutation_dispatch.replays.push_back(*range);
+    }
+
     editing::StepScope open_step_scope(LeHandle &handle, const std::string &label, bool recalled)
     {
         const editing::StepScope scope = handle.command_history.open_scope(label, recalled);
@@ -569,6 +576,7 @@ namespace le::api_detail
     void close_step_scope(LeHandle &handle, const editing::StepScope &scope, bool succeeded, std::string_view verb)
     {
         warn_unrolled(verb, handle.command_history.close_scope(scope, succeeded));
+        note_rollback(handle);
         if (!succeeded)
             refresh_armed_move_geometry_unlocked(&handle);
         if (scope.owns)
@@ -578,6 +586,7 @@ namespace le::api_detail
     void OwnStep::close()
     {
         warn_unrolled(label_, handle_.command_history.close_scope(scope_, succeeded_));
+        note_rollback(handle_);
         if (!succeeded_)
             refresh_armed_move_geometry_unlocked(&handle_);
     }
@@ -1749,6 +1758,7 @@ namespace le::edit
     void end_command(LeHandle &handle, bool succeeded)
     {
         api_detail::warn_unrolled("command", handle.command_history.end(succeeded));
+        api_detail::note_rollback(handle);
         handle.release_renders();
     }
 
