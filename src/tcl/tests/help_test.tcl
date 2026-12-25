@@ -265,6 +265,21 @@ check_contains "man read_lef documents its own <path> argument" [man read_lef] "
 # pre-fix behavior - a genuinely wrong, non-obvious failure mode, not
 # just a missing nicety).
 
+# Whatever an extension or a test registers itself comes later, so these are
+# all commands le_shell provides.
+foreach command [lsort [dict keys $::command_help]] {
+    set usage [dict get $::command_help $command usage]
+    check_contains "the usage of $command ends with a summary" $usage " - "
+    if {[catch {$command -help} result]} {
+        puts stderr "FAIL: $command -help raised an error: $result"
+        exit 1
+    }
+    check "$command -help returns its registered usage" $usage $result
+}
+
+check_contains "link takes no arguments" [catch {link extra} message]$message "1link: expected no arguments"
+check_contains "set_layer_color without a color" [catch {set_layer_color M1} message]$message "1set_layer_color: expected exactly 2 arguments"
+
 foreach {cmd expect_substr} {
     set_layer_visible          "set_layer_visible <layer_name> <visible>"
     get_layer_visible          "get_layer_visible <layer_name>"
