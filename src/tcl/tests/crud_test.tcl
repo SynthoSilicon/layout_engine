@@ -716,6 +716,24 @@ le_repl_eval "delete_abstract $order_abstract"
 check "delete_abstract removes the abstract" {} [get_abstracts -of $order_design]
 undo
 check "undo restores the terminals in their order" $order_before [get_terminals -of $order_abstract]
+
+# A Design's Schematic, Layout and Abstract go with it, and with its Library.
+set views_layout [le_repl_eval "create_layout -design $order_design"]
+set views_schematic [le_repl_eval "create_schematic -design $order_design"]
+foreach doomed [list "delete_design $order_design" "delete_library library:UNDO_LIB"] {
+    foreach view [list $views_layout $views_schematic $order_abstract] {
+        check "$view is there before $doomed" 0 [catch {get_properties $view}]
+    }
+    le_repl_eval $doomed
+    foreach view [list $views_layout $views_schematic $order_abstract] {
+        check "$doomed deletes $view" 1 [catch {get_properties $view}]
+    }
+    undo
+    foreach view [list $views_layout $views_schematic $order_abstract] {
+        check "undoing $doomed restores $view" 0 [catch {get_properties $view}]
+    }
+    check "undoing $doomed restores its Terminals" $order_before [get_terminals -of $order_abstract]
+}
 current_abstract $scratch_abstract
 
 # A deliberately-errored command is still added to command_history -

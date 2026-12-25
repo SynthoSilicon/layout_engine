@@ -193,6 +193,29 @@ TEST(Connectivity, FollowsItsPinsAndPorts)
     expect(NONE, le::SignalUse::SIGNAL, "the Port's name");
 }
 
+// Deleting a cell's or a block's Design takes the Abstract or Schematic that
+// said what its pins, or what is below it, are.
+TEST(Connectivity, DeletingAnInstantiatedDesignIsSeenByTheNextRead)
+{
+    Design design;
+    {
+        le::WriteView view = design.session.write();
+        view.create_terminal({.abstract = view.create_abstract({.design = design.cell}).value(), .name = "A", .direction = le::SignalDirection::INPUT}).value();
+    }
+    EXPECT_EQ(design.connectivity()->pins()[0].direction, le::SignalDirection::INPUT);
+    ASSERT_TRUE(design.session.write("delete the cell").delete_design(design.cell));
+    EXPECT_EQ(design.connectivity()->pins()[0].direction, le::SignalDirection::NONE);
+    ASSERT_TRUE(design.session.write().undo().value());
+    EXPECT_EQ(design.connectivity()->pins()[0].direction, le::SignalDirection::INPUT);
+
+    EXPECT_EQ(design.connectivity()->hiers().size(), 2u);
+    ASSERT_TRUE(design.session.write("delete the block").delete_design(design.mid));
+    EXPECT_EQ(design.connectivity()->hiers().size(), 1u); // a leaf now
+    ASSERT_TRUE(design.session.write().undo().value());
+    EXPECT_EQ(design.connectivity()->hiers().size(), 2u);
+    EXPECT_EQ(design.connectivity()->pins()[0].direction, le::SignalDirection::INPUT);
+}
+
 // Every leaf of the cell, in whichever occurrence; a snapshot still held
 // stays as it was; a Terminal of a cell with no leaf changes nothing.
 TEST(Connectivity, ATerminalEditReachesEveryLeafOfItsCell)
