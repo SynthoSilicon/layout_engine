@@ -11,6 +11,11 @@ into one in-memory database, and you view and edit it from a Tcl shell and
 a GUI. It's built for hierarchical designs with millions of objects, on
 machines with plenty of CPU and memory and little or no GPU.
 
+**Status: alpha.** Layout Engine is under active development. Commands and
+the extension SDK can still change between releases, and there will be bugs,
+so check its results before you rely on them. Newer versions keep loading
+`.led` files saved by older ones.
+
 ![A routed AES core in Layout Engine's GUI](docs/images/layout_engine.png)
 
 ## Features
@@ -71,6 +76,12 @@ le_shell > show_gui
 - [tools/le/README.md](tools/le/README.md): the `le` package manager.
 - [docs/RELEASING.md](docs/RELEASING.md): making and verifying signed
   releases.
+
+## Contributing
+
+Bug reports and pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
