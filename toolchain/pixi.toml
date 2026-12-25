@@ -21,7 +21,6 @@ swig = ">=4.2"
 libboost-headers = "1.86.*"  # 1.92 clashes with slang v11's vendored boost_unordered.hpp
 tbb-devel = "*"
 tk = "8.6.*"  # bundles Tcl 8.6; conda-forge's tcl package is 9.x only
-readline = "*"
 xorg-libx11 = "*"
 xorg-libxrandr = "*"
 xorg-libxinerama = "*"
