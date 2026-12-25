@@ -141,6 +141,21 @@ namespace le::hierarchy
         return out;
     }
 
+    /// @brief `text` with its backslash escapes undone, whatever '/' it
+    /// holds: escape_segment's inverse.
+    inline std::string unescape_segment(std::string_view text)
+    {
+        std::string out;
+        out.reserve(text.size());
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] == '\\' && i + 1 < text.size())
+                ++i;
+            out.push_back(text[i]);
+        }
+        return out;
+    }
+
     /// @brief `path` spelled the way create_default_placements names a
     /// Placement: its segments (split_path, so DEF's per-character
     /// escaping such as `blk\[0\]` is undone) joined by "/", each

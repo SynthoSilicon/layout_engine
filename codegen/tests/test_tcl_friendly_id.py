@@ -108,7 +108,10 @@ class TestTclFriendlyId(unittest.TestCase):
         self.assertEqual(self.classes["Note"].tcl_id_parent_field().name, "library")
         self.assertIn('const std::string parent = format_library_id(lk, data->library);', self.shim)
         self.assertIn('resolve_library_id(lk, ("library:" + value->substr(0, slash)).c_str())', self.shim)
-        self.assertIn("lk.root.get_note_by_name(parent, value->substr(slash + 1))", self.shim)
+        self.assertIn("lk.root.get_note_by_name(parent, leaf)", self.shim)
+        # Only a name under a Schematic's object is a path segment, escaped.
+        self.assertIn('parent.substr(parent_prefix.size()) + "/" + data->name;', self.shim)
+        self.assertNotIn("escape_segment", self.shim)
         # A numeric token still resolves.
         self.assertIn("return resolve_numeric_token<le::NoteId>(s, kNotePrefix);", self.shim)
         # Library has no current object, so a bare NAME doesn't resolve.

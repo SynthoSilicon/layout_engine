@@ -58,6 +58,8 @@ le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
 {%- set name_field = klass.tcl_friendly_id_field() %}
 {%- set parent_klass = parent_field._type_klass %}
 {%- set parent_snake = parent_klass.to_snake_case() %}
+{%- set parent_scope = parent_klass.tcl_id_scope_field() %}
+{%- set in_path = parent_scope and parent_scope.type == "Schematic" %}
 // {{klass.name}}: `{{snake}}:PARENT/NAME`, PARENT being its {{parent_klass.name}}'s
 // own token text{% if parent_klass.has_current_access %}; `{{snake}}:NAME` within the current {{parent_klass.name}}{% endif %}.
 // A numeric token still resolves.
@@ -68,7 +70,7 @@ std::string format_{{snake}}_id(const Lookup &lk, le::{{klass.name}}Id id)
         return std::string(k{{klass.name}}Prefix);
     constexpr std::string_view parent_prefix = "{{parent_snake}}:";
     const std::string parent = format_{{parent_snake}}_id(lk, data->{{parent_field.name}});
-    return std::string(k{{klass.name}}Prefix) + parent.substr(parent_prefix.size()) + "/" + data->{{name_field.name}};
+    return std::string(k{{klass.name}}Prefix) + parent.substr(parent_prefix.size()) + "/" + {% if in_path %}hierarchy::escape_segment(data->{{name_field.name}}){% else %}data->{{name_field.name}}{% endif %};
 }
 
 le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
@@ -84,10 +86,15 @@ le::{{klass.name}}Id resolve_{{snake}}_id(const Lookup &lk, const char *s)
     // token text may hold '/' (its parent's name, or a Design's library).
     for (size_t slash = value->rfind('/'); slash != std::string::npos && slash > 0; slash = value->rfind('/', slash - 1))
     {
+{% if in_path %}
+        const std::string leaf = hierarchy::unescape_segment(std::string_view(*value).substr(slash + 1));
+{% else %}
+        const std::string leaf = value->substr(slash + 1);
+{% endif %}
         const le::{{parent_klass.name}}Id parent = resolve_{{parent_snake}}_id(lk, ("{{parent_snake}}:" + value->substr(0, slash)).c_str());
         if (!parent.valid())
             continue;
-        if (const le::{{klass.name}}Id id = lk.root.get_{{snake}}_by_{{name_field.name}}(parent, value->substr(slash + 1)); id.valid())
+        if (const le::{{klass.name}}Id id = lk.root.get_{{snake}}_by_{{name_field.name}}(parent, leaf); id.valid())
             return id;
     }
     return resolve_numeric_token<le::{{klass.name}}Id>(s, k{{klass.name}}Prefix);

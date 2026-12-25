@@ -1267,7 +1267,10 @@ the placement its path named: `get_instances u_mid2/u_leaf` returns
 `instance:u_mid2/u_leaf`, `get_instances **` one token per placement, and
 what that object references is named in the same placement (the `.net`
 of `pin:u_mid2/u_leaf/y` is `net:u_mid2/n_mid`; a Pin's token is its
-Instance's plus its name). In C++ an `le::Occurrence` is the Instances
+Instance's plus its name). A `/` or `\` that is part of a name has a `\` before
+it: `instance:u\/slash` is one Instance named `u/slash`, and `instance:u/slash`
+is `slash` inside `u`. The second also finds the first when no path reads that
+way. In C++ an `le::Occurrence` is the Instances
 walked from the current Schematic, outermost first, and
 `le::OccurrenceOf<IdT>` an object with one:
 

@@ -72,13 +72,15 @@ check "-of a schematic below the current one" \
 
 # Tokens are relative to the current schematic.
 current_schematic $mid
-check "a name with a slash is its own token" instance:u/slash [get_instances *slash]
+check "a slash in a name is escaped" [list {instance:u\/slash}] [get_instances *slash]
 foreach token {{instance:u/slash} {instance:u\/slash}} {
     check "$token .name" u/slash [get_properties $token .name]
-    check "-of $token" [list pin:u/slash/a pin:u/slash/y] [get_pins -of $token]
-    check "-of a list holding $token" [list pin:u/slash/a pin:u/slash/y] [get_pins -of [list $token]]
+    check "-of $token" [list {pin:u\/slash/a} {pin:u\/slash/y}] [get_pins -of $token]
+    check "-of a list holding $token" [list {pin:u\/slash/a} {pin:u\/slash/y}] [get_pins -of [list $token]]
 }
 check "an escaped pin path" a [get_properties {pin:u\/slash/a} .name]
+check "its .full_name" {u\/slash/a} [get_properties {pin:u\/slash/a} .full_name]
+check "typed without the escape" a [get_properties pin:u/slash/a .name]
 check_error "an escaped name of nothing" {get_pins -of {instance:u\/nope}} {*names no object*}
 check "token within the current schematic" instance:u_leaf [get_instances u_leaf]
 check "nested token after current_schematic" leaf \
