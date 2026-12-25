@@ -2840,7 +2840,7 @@ Returns the Schematic objects matching the given names and filters, as tokens. S
 
 ### link
 
-`link`
+`link [-help]`
 
 Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. A linked route's non-default rule and the nets shielding it move to its net, unless the net's routes have different ones. A net that already has others keeps them, and that is reported as an error. Returns the number of instances newly resolved.
 
@@ -3961,7 +3961,7 @@ Returns the Library objects matching the given names and filters, as tokens. Lib
 
 ### get_properties
 
-`get_properties <tokens> ?property_names?`
+`get_properties <tokens> ?property_names? [-help]`
 
 Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer); a field after them gives its value on each of those objects, in order (e.g. .wires.width), a list field a list per object. One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties.
 
@@ -4075,7 +4075,7 @@ Creates a table of check results and returns its token, first deleting the repor
 
 ### report_properties
 
-`report_properties <tokens>`
+`report_properties <tokens> [-help]`
 
 Prints every property of each object, one aligned block per object; a list of more than ten numbers shows its first ten and its length. For a value a script can use, see get_properties.
 
