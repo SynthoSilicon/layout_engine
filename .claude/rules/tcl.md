@@ -22,6 +22,8 @@ paths:
 - `le_shell.cpp`: a linenoise console on a spawned thread, polling for
   GUI-queued commands; the GUI loop on the main thread (where GLFW wants it);
   one shared `LeHandle` injected via `set_session_handle`.
+  `line_display.hpp` draws the line being edited: pasted and recalled text
+  as it is, over as many rows as it needs, up to the terminal's height.
 - `docs/TCL_COMMANDS.md` is generated: use the `generate-tcl-docs` skill after
   changing a command's help.
 

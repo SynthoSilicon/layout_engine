@@ -36,6 +36,7 @@
 #include "generated/le_shell_version.hpp"
 #include "../core/resource_path.hpp"
 #include "extension_index.hpp"
+#include "line_display.hpp"
 #include "le/extension.hpp"
 #include "le/extension_gui.hpp"
 #include "le/register_all.hpp"
@@ -427,7 +428,6 @@ namespace
         std::memcpy(state->buf, completed.data(), completed.size());
         state->buf[completed.size()] = '\0';
         state->len = state->pos = completed.size();
-        state->fold_count = 0;
         linenoiseShow(state);
     }
 
@@ -488,7 +488,10 @@ namespace
         if (g_gui_exit_requested.load(std::memory_order_relaxed))
         {
             if (console.editing)
+            {
+                le::finish_line(console.state);
                 linenoiseEditStop(&console.state);
+            }
             else
                 std::fputc('\n', stdout);
             exit_process(0);
@@ -545,6 +548,7 @@ namespace
             if (typed == linenoiseEditMore)
                 continue;
             const int reason = errno;
+            le::finish_line(console.state);
             linenoiseEditStop(&console.state);
             console.editing = false;
             if (typed == nullptr)
@@ -666,6 +670,7 @@ namespace
         {
             linenoiseSetTabCallback(complete_line);
             linenoiseSetMultiLine(1);
+            linenoiseSetRefreshCallback(le::refresh_line);
             linenoiseHistorySetMaxLen(1000);
         }
 
@@ -708,8 +713,10 @@ namespace
             const bool blank = buffer.find_first_not_of(" \t\n\r") == std::string::npos;
             if (!blank)
             {
+                // Without the newline that ends a paste of whole lines,
+                // which would recall as an empty last row.
                 if (console.line_editing)
-                    linenoiseHistoryAdd(buffer.c_str());
+                    linenoiseHistoryAdd(buffer.substr(0, buffer.find_last_not_of('\n') + 1).c_str());
                 eval_and_print(interp, buffer);
             }
             buffer.clear();
