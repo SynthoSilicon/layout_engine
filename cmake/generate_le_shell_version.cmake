@@ -14,25 +14,31 @@
 
 find_package(Git QUIET)
 
-# "Official" release = the exact commit currently
-# checked out is tagged - `git describe --tags --exact-match` only succeeds
-# in that case, distinguishing a real tagged release from every other build
-# (a local dev build, a CI build off a branch, ...), which instead falls
-# back to the current short commit hash below. Neither call is fatal if git
-# or the repo itself isn't available (e.g. a tarball source drop with no
-# .git directory) - LE_SHELL_VERSION just falls back to "unknown" - a
-# missing version banner shouldn't ever block a build.
+# A checkout on a tagged commit is a release, shown as its version. Any other
+# checkout shows its short commit. A tree `le` exported has no .git, but names
+# its commit in .le_rev. Git searches the parent directories for a repository,
+# so its answer counts only if SOURCE_DIR is that repository's top: an exported
+# tree is usually inside the project's own. With no answer the version is
+# "unknown", since a missing banner shouldn't stop a build.
 set(LE_SHELL_VERSION "unknown")
-if(GIT_EXECUTABLE)
+if(EXISTS "${SOURCE_DIR}/.le_rev")
+    file(STRINGS "${SOURCE_DIR}/.le_rev" EXPORTED_COMMIT LIMIT_COUNT 1)
+    string(SUBSTRING "${EXPORTED_COMMIT}" 0 7 LE_SHELL_VERSION)
+elseif(GIT_EXECUTABLE)
     execute_process(
-        COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" describe --tags --exact-match HEAD
-        RESULT_VARIABLE GIT_TAG_RESULT
-        OUTPUT_QUIET
+        COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" rev-parse --show-toplevel
+        OUTPUT_VARIABLE GIT_TOP
+        OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET
     )
-    if(GIT_TAG_RESULT EQUAL 0)
-        set(LE_SHELL_VERSION "${PROJECT_VERSION}")
-    else()
+    file(REAL_PATH "${SOURCE_DIR}" SOURCE_TOP)
+    if(GIT_TOP STREQUAL SOURCE_TOP)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" describe --tags --exact-match HEAD
+            RESULT_VARIABLE GIT_TAG_RESULT
+            OUTPUT_QUIET
+            ERROR_QUIET
+        )
         execute_process(
             COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" rev-parse --short HEAD
             RESULT_VARIABLE GIT_HASH_RESULT
@@ -40,7 +46,9 @@ if(GIT_EXECUTABLE)
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET
         )
-        if(GIT_HASH_RESULT EQUAL 0 AND NOT GIT_HASH STREQUAL "")
+        if(GIT_TAG_RESULT EQUAL 0)
+            set(LE_SHELL_VERSION "${PROJECT_VERSION}")
+        elseif(GIT_HASH_RESULT EQUAL 0 AND NOT GIT_HASH STREQUAL "")
             set(LE_SHELL_VERSION "${GIT_HASH}")
         endif()
     endif()

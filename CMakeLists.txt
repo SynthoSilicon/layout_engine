@@ -1551,6 +1551,9 @@ add_test(NAME test_scratch_paths_check_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_check_test_scratch_paths.py)
 add_test(NAME generate_icons_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_generate_icons.py)
+add_test(NAME le_shell_version_unit
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_le_shell_version.py)
+set_tests_properties(le_shell_version_unit PROPERTIES ENVIRONMENT "CMAKE_COMMAND=${CMAKE_COMMAND}")
 add_test(NAME coverage_summary_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_coverage_summary.py)
 set_tests_properties(generate_icons_unit PROPERTIES ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
