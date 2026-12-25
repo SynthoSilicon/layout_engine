@@ -183,6 +183,10 @@ int select_cmd(const char *token);
 /// status, or "") failed: the operation's own message.
 const char *last_error_cmd();
 
+/// @brief The width, in characters, of the terminal standard output goes to,
+/// or 0 if it goes to a file or pipe.
+int terminal_columns_cmd();
+
 /// @brief Layer visibility and selectability by Layer name, every row of
 /// that Layer at once; false for a name that isn't a Layer.
 void set_layer_visible_cmd(const char *layer_name, bool visible);

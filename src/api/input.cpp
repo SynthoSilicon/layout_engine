@@ -1,5 +1,6 @@
 #include "api_internal.hpp"
 #include "interaction_types.hpp"
+#include "placement_move.hpp"
 #include "edit_ops.hpp"
 #include "views.hpp"
 #include "../geometry/geometry.hpp"

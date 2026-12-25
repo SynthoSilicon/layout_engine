@@ -618,11 +618,15 @@ set(LE_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated)
 # Root's members are compiled in root.cpp plus LE_ROOT_SPLIT root_<n>.cpp
 # files, each class's in one of them, so no translation unit compiles every
 # class's and none that includes root.hpp compiles any.
+# Each class's .led save and load code is in as many
+# native_class_ops_<n>.cpp, which io compiles.
 set(LE_ROOT_SPLIT 8)
 set(LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root.cpp)
+set(LE_NATIVE_CLASS_OPS_SOURCES "")
 math(EXPR le_root_last "${LE_ROOT_SPLIT} - 1")
 foreach(n RANGE ${le_root_last})
     list(APPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root_${n}.cpp)
+    list(APPEND LE_NATIVE_CLASS_OPS_SOURCES ${LE_GENERATED_DIR}/database/native_class_ops_${n}.cpp)
 endforeach()
 # The classes' le::edit ops and searches likewise, in LE_API_SPLIT
 # edit_ops_<n>.cpp and search_<n>.cpp, and core classes' generated tests
@@ -650,7 +654,7 @@ add_custom_command(
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl --split ${LE_API_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/pipelines --target render ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${CMAKE_COMMAND} -E touch ${LE_GENERATED_DIR}/codegen.stamp
-    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_API_SOURCES}
+    BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_NATIVE_CLASS_OPS_SOURCES} ${LE_API_SOURCES}
     DEPENDS ${LE_SCHEMA} ${LE_CODEGEN_SOURCES} ${LE_SCHEMA_HISTORY} ${LE_EXTENSION_SCHEMA_FILES}
     COMMENT "Generating database, C API, Tcl and render code from schema.py"
     VERBATIM
@@ -773,9 +777,10 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
 # database file (.led, walking codegen's native_tables.hpp). ---
 add_library(io STATIC
+    src/io/leaf_instances.cpp
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
     src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
-    src/io/native_format.cpp src/io/migration_steps.cpp
+    src/io/native_format.cpp src/io/migration_steps.cpp ${LE_NATIVE_CLASS_OPS_SOURCES}
 )
 add_dependencies(io lef_lib def_lib)
 target_include_directories(io
@@ -799,7 +804,8 @@ target_link_libraries(io
 # --- api: the C++ API (views.hpp: Session and its locked views) and the C
 # API (api.hpp) every front end calls. Compiled: LeHandle's real definition
 # (le_handle.hpp) stays out of both public headers. ---
-add_library(api STATIC src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
+add_library(api STATIC src/api/renderer.cpp
+    src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
     src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
     src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
@@ -1242,22 +1248,33 @@ if(SWIG_FOUND AND TCL_FOUND)
     # when the host lacks it (or has an older C++ runtime), then starts
     # le_shell.bin (cmake/bundle_runtime.cmake, src/tcl/le_shell_launcher.sh).
     # The script library must be the linked libtcl's own: init.tcl requires
-    # its exact patch level.
+    # its exact patch level. Tcl's own packages that are modules (.tm files)
+    # are outside it, where each distribution chooses, so tclsh says where;
+    # `clock` needs msgcat.
     set(LE_TCL_SCRIPT_LIBRARY "")
+    set(LE_TCL_PACKAGE_FILES "")
     if(TCL_TCLSH)
         file(STRINGS "${TCL_INCLUDE_PATH}/tcl.h" tcl_patch_line REGEX "^#define[ \t]+TCL_PATCH_LEVEL")
         string(REGEX MATCH "\"([^\"]+)\"" _ "${tcl_patch_line}")
         set(tcl_header_patch_level "${CMAKE_MATCH_1}")
-        file(WRITE ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl "puts \"\[info library\]\\n\[info patchlevel\]\"\n")
+        file(WRITE ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl [=[
+puts [info library]
+puts [info patchlevel]
+foreach directory [::tcl::tm::path list] {
+    foreach file [glob -nocomplain -directory $directory msgcat-*.tm http-*.tm tcltest-*.tm platform-*.tm platform/shell-*.tm] {
+        puts $file
+    }
+}
+]=])
         execute_process(COMMAND ${TCL_TCLSH} ${PROJECT_BINARY_DIR}/generated/tcl_library_query.tcl
             OUTPUT_VARIABLE tcl_query RESULT_VARIABLE tcl_query_result OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         string(REPLACE "\n" ";" tcl_query "${tcl_query}")
         list(LENGTH tcl_query tcl_query_lines)
-        if(tcl_query_result EQUAL 0 AND tcl_query_lines EQUAL 2)
-            list(GET tcl_query 0 tcl_script_library)
-            list(GET tcl_query 1 tcl_patch_level)
+        if(tcl_query_result EQUAL 0 AND tcl_query_lines GREATER_EQUAL 2)
+            list(POP_FRONT tcl_query tcl_script_library tcl_patch_level)
             if(tcl_patch_level STREQUAL tcl_header_patch_level AND IS_DIRECTORY "${tcl_script_library}")
                 set(LE_TCL_SCRIPT_LIBRARY "${tcl_script_library}")
+                set(LE_TCL_PACKAGE_FILES "${tcl_query}")
             endif()
         endif()
     endif()
@@ -1266,6 +1283,7 @@ if(SWIG_FOUND AND TCL_FOUND)
         set(LE_BUNDLE_SHELL \"$<TARGET_FILE:le_shell>\")
         set(LE_BUNDLE_TCL_MODULE \"$<TARGET_FILE:le_tcl>\")
         set(LE_BUNDLE_TCL_LIBRARY \"${LE_TCL_SCRIPT_LIBRARY}\")
+        set(LE_BUNDLE_TCL_PACKAGE_FILES \"${LE_TCL_PACKAGE_FILES}\")
         set(LE_BUNDLE_PACKAGE_LICENSES \"${LE_BUNDLE_PACKAGE_LICENSES}\")
         set(LE_BUNDLE_LICENSES_REQUIRED ${LE_BUNDLE_LICENSES_REQUIRED})" COMPONENT bundle)
     install(SCRIPT cmake/bundle_runtime.cmake COMPONENT bundle)
@@ -1462,6 +1480,7 @@ add_executable(backend_tests
     src/io/tests/def_reader_test.cpp
     src/io/tests/def_writer_test.cpp
     src/io/tests/sv_reader_test.cpp
+    src/io/tests/leaf_instances_test.cpp
     src/io/tests/verilog_stub_writer_test.cpp
     src/io/tests/native_format_test.cpp
     src/io/tests/spef_reader_test.cpp

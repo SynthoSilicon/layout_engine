@@ -10,6 +10,7 @@
 # Inputs, set by an install(CODE) just before:
 #   LE_BUNDLE_SHELL, LE_BUNDLE_TCL_MODULE  the build tree's le_shell and le_tcl.so
 #   LE_BUNDLE_TCL_LIBRARY                  Tcl's script library matching the linked libtcl, or empty
+#   LE_BUNDLE_TCL_PACKAGE_FILES            the .tm files of Tcl's own packages, which aren't in that library
 #   LE_BUNDLE_PACKAGE_LICENSES             "name=file" per system-found dependency (bundle_licenses.cmake)
 #   LE_BUNDLE_LICENSES_REQUIRED            fail, rather than warn, when a license can't be found
 
@@ -98,6 +99,19 @@ endforeach()
 if(have_tcl)
     if(LE_BUNDLE_TCL_LIBRARY)
         file(INSTALL "${LE_BUNDLE_TCL_LIBRARY}/" DESTINATION "${prefix}/runtime/tcl-library")
+        # le_shell looks for packages in tcl-library/tcl8. A package's name
+        # is its path below that: platform/shell-1.1.4.tm is platform::shell.
+        foreach(file IN LISTS LE_BUNDLE_TCL_PACKAGE_FILES)
+            set(directory "${prefix}/runtime/tcl-library/tcl8")
+            if(file MATCHES "/platform/shell-[^/]*$")
+                string(APPEND directory "/platform")
+            endif()
+            file(INSTALL "${file}" DESTINATION "${directory}" FOLLOW_SYMLINK_CHAIN)
+        endforeach()
+        if(NOT LE_BUNDLE_TCL_PACKAGE_FILES MATCHES "/msgcat-")
+            message(WARNING "bundle: Tcl's msgcat package wasn't found at configure time, "
+                "so `clock format` won't work on a machine without Tcl 8.6")
+        endif()
     else()
         file(GLOB tcl_runtime "${prefix}/runtime/libtcl*")
         file(REMOVE_RECURSE ${tcl_runtime})

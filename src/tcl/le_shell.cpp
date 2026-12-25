@@ -209,6 +209,15 @@ namespace
         {
             return TCL_ERROR;
         }
+        // Tcl's packages that are modules, msgcat (which `clock` needs)
+        // among them: Tcl looks for them where it was built to, not in its
+        // script library. It refuses a path inside another one, such as one
+        // in the user's TCL8_6_TM_PATH, which shouldn't stop le_shell.
+        if (!g_bundled_tcl_library.empty() && Tcl_Eval(interp, "::tcl::tm::path add [file join $tcl_library tcl8]") != TCL_OK)
+        {
+            std::fprintf(stderr, "le_shell: warning: Tcl's own packages, which `clock` needs, can't be loaded: %s\n", Tcl_GetStringResult(interp));
+            Tcl_ResetResult(interp);
+        }
 
         const std::string load_command = "load {" + g_module_path + "} le_tcl";
         if (Tcl_Eval(interp, load_command.c_str()) != TCL_OK)

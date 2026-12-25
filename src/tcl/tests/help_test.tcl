@@ -65,6 +65,41 @@ if {[catch {man no_such_command} err]} {
     exit 1
 }
 
+# --- help and man on a terminal ---
+check "output to a pipe has no width" 0 \
+    [exec [info nameofexecutable] << "load [list $module_path] le_tcl; puts \[terminal_columns_cmd\]"]
+check "text wraps at spaces" {{one two} three averyverylongword {four five}} [_wrap_text "one two three averyverylongword four five" 9]
+check "a word that just fits stays on its line" {{one two} three} [_wrap_text "one two three" 7]
+check "a text's own line breaks stay" {one {} {two three}} [_wrap_text "one\n\ntwo  three" 20]
+check "no text is no lines" {} [_wrap_text "" 20]
+set pairs {{a "one two three four five six seven eight"} {long "nine"}}
+check "wrapped beside the label" \
+    [list "a     one two three four five six\n      seven eight" "long  nine"] [_two_columns $pairs 38]
+check "wrapped below the label where there is no room beside it" \
+    [list "  a\n      one two three\n      four five six\n      seven eight" "  long\n      nine"] [_two_columns $pairs 21 "  "]
+check "one line each off a terminal" \
+    [list "a     one two three four five six seven eight" "long  nine"] [_two_columns $pairs 0]
+
+rename terminal_columns_cmd real_terminal_columns_cmd
+proc terminal_columns_cmd {} { return 0 }
+set one_line [help get_p*]
+set one_line_man [man get_properties]
+foreach columns {60 100 250} {
+    proc terminal_columns_cmd {} [list return $columns]
+    foreach {what wrapped plain} [list "help" [help get_p*] $one_line "man" [man get_properties] $one_line_man] {
+        # The usage line of man isn't wrapped, so it can be copied.
+        set body [expr {$what eq "man" ? [string range $wrapped [string first "\n" $wrapped] end] : $wrapped}]
+        foreach line [split $body "\n"] {
+            check_true "$what fits $columns columns" [expr {[string length $line] < $columns}]
+        }
+        check "$what at $columns columns has the same words" [regexp -all -inline {\S+} $plain] [regexp -all -inline {\S+} $wrapped]
+    }
+    check "an empty line between commands at $columns columns" [llength [lsearch -all -inline -glob [dict keys $::command_help] get_p*]] \
+        [expr {[regexp -all "\n\n" [help get_p*]] + 1}]
+}
+rename terminal_columns_cmd {}
+rename real_terminal_columns_cmd terminal_columns_cmd
+
 # --- generated -help (get_<type>/create_<type>/update_<type>) ---
 
 check_contains "get_terminals -help returns its own usage" [get_terminals -help] "get_terminals"
@@ -264,6 +299,21 @@ check_contains "man read_lef documents its own <path> argument" [man read_lef] "
 # argument value with no error at all (get_layer_visible's own
 # pre-fix behavior - a genuinely wrong, non-obvious failure mode, not
 # just a missing nicety).
+
+# Whatever an extension or a test registers itself comes later, so these are
+# all commands le_shell provides.
+foreach command [lsort [dict keys $::command_help]] {
+    set usage [dict get $::command_help $command usage]
+    check_contains "the usage of $command ends with a summary" $usage " - "
+    if {[catch {$command -help} result]} {
+        puts stderr "FAIL: $command -help raised an error: $result"
+        exit 1
+    }
+    check "$command -help returns its registered usage" $usage $result
+}
+
+check_contains "link takes no arguments" [catch {link extra} message]$message "1link: expected no arguments"
+check_contains "set_layer_color without a color" [catch {set_layer_color M1} message]$message "1set_layer_color: expected exactly 2 arguments"
 
 foreach {cmd expect_substr} {
     set_layer_visible          "set_layer_visible <layer_name> <visible>"

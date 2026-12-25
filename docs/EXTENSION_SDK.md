@@ -621,12 +621,12 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   pin is POWER or GROUND.
 - **Cost and lifetime:** built on first use, then patched as each write
   ends: a resize, a pin reconnected, a cell or Net added, removed or
-  renamed costs about the size of the edit. What changes how segments
+  renamed costs about the size of the edit. An edit of a cell's Abstract or
+  Terminals takes one pass over the leaves. What changes how segments
   merge (a Port, a Net joined to another, a hierarchical Instance or Pin, an edit in a Schematic
   placed more than once), a read or `link`, or a leaf Design gaining a
   Schematic makes the next call rebuild it (about 0.6 s for a million flat
-  cells). Cells' Abstracts and Terminals are taken as fixed. What you get
-  is a snapshot: it never changes and needs no view, so read it from any
+  cells). What you get is a snapshot: it never changes and needs no view, so read it from any
   thread.
 - **Avoiding a copy:** a snapshot is patched in place only when nobody
   else holds it. One still held when a write ends is copied whole before

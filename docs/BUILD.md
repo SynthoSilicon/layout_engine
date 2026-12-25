@@ -31,7 +31,7 @@ cd toolchain && pixi install --frozen
 ```
 
 `toolchain/pixi.toml` lists the toolchain (GCC 14, CMake, make, bison,
-SWIG, Boost, oneTBB, Tcl, readline, X11, Mesa, ccache, Python with jinja2
+SWIG, Boost, oneTBB, Tcl, X11, Mesa, ccache, Python with jinja2
 and click, ...); `toolchain/pixi.lock` pins every package. The environment
 (about 1.7 GB) goes in `toolchain/.pixi/`.
 
@@ -154,7 +154,7 @@ cmake --install build_release --component bundle --prefix ~/le_bundle
 
 The bundle's own files always win over the build tree's, so it can be
 copied to another machine as-is. It carries the shared libraries a machine
-may lack or have too old (libstdc++, libgcc_s, Tcl, zlib, and
+may lack or have too old (libstdc++, libgcc_s, Tcl and its packages, zlib, and
 libglvnd's GL dispatch and the X11 client libraries) in `runtime/`; its
 `le_shell` is a small launcher that uses each only when the machine doesn't
 provide it, or provides an older C++ runtime, then starts `le_shell.bin`.

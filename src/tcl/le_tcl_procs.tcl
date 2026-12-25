@@ -208,6 +208,9 @@ unset _le_category _le_names _le_name
 # one registered while le_shell sources an extension's procs
 # (::le_extension) gets it too - so the core command reference
 # (generate_command_docs) leaves it out.
+#
+# `usage` is `<command> <args...> \[-help\] - <one-line summary>`, the one
+# copy of what the command's -help returns (_return_usage_if_help).
 proc register_command_help {name usage description options {attributes {}}} {
     if {![dict exists $attributes extension] && [info exists ::le_extension]} {
         dict set attributes extension $::le_extension
@@ -323,32 +326,80 @@ proc _token_list {value} {
     return $value
 }
 
-# `help ?pattern?` - one line per registered command whose name matches
+# `text` as lines of at most `width` characters, broken at spaces. A longer
+# word gets a line of its own. The text's own line breaks are kept.
+proc _wrap_text {text width} {
+    set lines {}
+    foreach paragraph [split $text "\n"] {
+        set line ""
+        foreach word [regexp -all -inline {\S+} $paragraph] {
+            if {$line ne "" && [string length $line] + 1 + [string length $word] > $width} {
+                lappend lines $line
+                set line ""
+            }
+            append line [expr {$line eq "" ? "" : " "}] $word
+        }
+        lappend lines $line
+    }
+    return $lines
+}
+
+# {label text} pairs as two columns, for a terminal `columns` wide: one
+# string for each pair, its text wrapped beside its label or, where that
+# leaves too little room, below it. With `columns` 0 (output to a file or
+# pipe) each pair is a single line, which a script can search.
+proc _two_columns {pairs columns {indent ""}} {
+    set label_width 0
+    foreach pair $pairs {
+        set label_width [expr {max($label_width, [string length [lindex $pair 0]])}]
+    }
+    set margin [expr {[string length $indent] + $label_width + 2}]
+    # The last column stays empty: some terminals wrap a line that fills it.
+    set room [expr {$columns - 1 - $margin}]
+    set entries {}
+    foreach pair $pairs {
+        lassign $pair label text
+        if {$columns <= 0} {
+            lappend entries [format "%s%-*s  %s" $indent $label_width $label $text]
+        } elseif {$room >= 30} {
+            set lines [_wrap_text $text $room]
+            set entry [format "%s%-*s  %s" $indent $label_width $label [lindex $lines 0]]
+            foreach line [lrange $lines 1 end] {
+                append entry "\n" [string repeat " " $margin] $line
+            }
+            lappend entries $entry
+        } else {
+            set entry $indent$label
+            foreach line [_wrap_text $text [expr {max(1, $columns - 5 - [string length $indent])}]] {
+                append entry "\n$indent    " $line
+            }
+            lappend entries $entry
+        }
+    }
+    return $entries
+}
+
+# `help ?pattern?` - one entry per registered command whose name matches
 # `pattern` (Tcl `string match` glob syntax, default `*` - every
 # command), e.g. `help get_*` lists every search command. Just the bare
 # command name (no argument/flag syntax - see `man <name>` for that) and
 # its own description, names padded to the longest match so every
-# description column lines up. Returns the joined text (not puts - see
-# le_tcl_procs.tcl's own get_properties for why: usable both
-# interactively and captured into a variable).
+# description column lines up. On a terminal, descriptions are wrapped to its
+# width with an empty line between commands (_two_columns). Returns the
+# joined text (not puts - see le_tcl_procs.tcl's own get_properties for
+# why: usable both interactively and captured into a variable).
 proc help {{pattern *}} {
     set names [lsort [dict keys $::command_help]]
     set matches [lsearch -all -inline -glob $names $pattern]
     if {[llength $matches] == 0} {
         return "help: no commands match \"$pattern\""
     }
-    set max_len 0
+    set pairs {}
     foreach name $matches {
-        if {[string length $name] > $max_len} {
-            set max_len [string length $name]
-        }
+        lappend pairs [list $name [dict get $::command_help $name description]]
     }
-    set lines {}
-    foreach name $matches {
-        set description [dict get $::command_help $name description]
-        lappend lines [format "%-*s  %s" $max_len $name $description]
-    }
-    return [join $lines "\n"]
+    set columns [terminal_columns_cmd]
+    return [join [_two_columns $pairs $columns] [expr {$columns > 0 ? "\n\n" : "\n"}]]
 }
 
 # The `<command> <args...>` portion of a registered usage string, with
@@ -377,35 +428,26 @@ proc man {name} {
         error "man: no such command \"$name\" - see \[help\] for the full list"
     }
     set info [dict get $::command_help $name]
+    set columns [terminal_columns_cmd]
     set lines {}
     lappend lines [_usage_syntax [dict get $info usage]]
     lappend lines ""
-    lappend lines [dict get $info description]
+    if {$columns > 0} {
+        lappend lines {*}[_wrap_text [dict get $info description] [expr {$columns - 1}]]
+    } else {
+        lappend lines [dict get $info description]
+    }
     set options [dict get $info options]
     if {[llength $options] > 0} {
         lappend lines ""
         lappend lines "Options:"
-        # Each option's own "<flag> <type> (required/optional)" label
-        # varies in length, so build them all first and pad every one to
-        # the longest before appending its description - otherwise the
-        # description column starts at a different place on every line.
-        set labels {}
+        set pairs {}
         foreach opt $options {
             lassign $opt flag meta
-            set type [dict get $meta type]
             set required [expr {[dict get $meta required] ? "required" : "optional"}]
-            lappend labels "$flag <$type> ($required)"
+            lappend pairs [list "$flag <[dict get $meta type]> ($required)" [dict get $meta description]]
         }
-        set max_len 0
-        foreach label $labels {
-            if {[string length $label] > $max_len} {
-                set max_len [string length $label]
-            }
-        }
-        foreach opt $options label $labels {
-            set desc [dict get [lindex $opt 1] description]
-            lappend lines [format "  %-*s  %s" $max_len $label $desc]
-        }
+        lappend lines {*}[_two_columns $pairs $columns "  "]
     }
     return [join $lines "\n"]
 }
@@ -994,14 +1036,8 @@ register_command_help set_viewport_size \
 # (see le_set_current_design_abstract_by_id's own comment in api.cpp).
 # `-view` picks the Abstract (default) or Layout view.
 proc open_design {name args} {
-    # $name is checked too, not just $args: open_design takes a
-    # *mandatory* leading positional (name), so calling it as bare
-    # `open_design -help` (no real design name supplied at all) binds
-    # "-help" to $name, leaving $args empty - the same class of bug
-    # found (and fixed the same way) in every generated update_<type>.
-    if {$name eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "open_design <name> \[-view abstract|layout\] \[-help\] - Selects <name>'s Design as this session's current view"
-    }
+    # A bare `open_design -help` binds "-help" to $name.
+    _return_usage_if_help open_design [list $name {*}$args]
     array set opts [_parse_options open_design {-view abstract} $args]
     if {$opts(-view) ne "abstract" && $opts(-view) ne "layout"} {
         error "open_design: -view $opts(-view) is not supported - only \"abstract\" or \"layout\" are meaningful"
@@ -1081,9 +1117,7 @@ register_command_help zoom_area \
 # --- layer visibility (backed by set_layer_visible_cmd/get_layer_visible_cmd
 # -> le_set_layer_name_visible/le_is_layer_name_visible) ---
 proc set_layer_visible { layer_name args } {
-    if {$layer_name eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "set_layer_visible <layer_name> <visible> \[-help\] - Sets a layer row's own visibility"
-    }
+    _return_usage_if_help set_layer_visible [list $layer_name {*}$args]
     if {[llength $args] != 1} {
         error "set_layer_visible: expected exactly 2 arguments (layer_name, visible), got [expr {1 + [llength $args]}]"
     }
@@ -1091,7 +1125,7 @@ proc set_layer_visible { layer_name args } {
     return ""
 }
 register_command_help set_layer_visible \
-    "set_layer_visible <layer_name> <visible> \[-help\]" \
+    "set_layer_visible <layer_name> <visible> \[-help\] - Sets a layer row's own visibility" \
     "Shows or hides everything on the layer <layer_name> - its pins, obstructions, routes, tracks and so on. Layers are visible by default." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
@@ -1100,13 +1134,11 @@ register_command_help set_layer_visible \
     }
 
 proc get_layer_visible { layer_name } {
-    if {$layer_name eq "-help"} {
-        return "get_layer_visible <layer_name> \[-help\] - Returns a layer row's own current visibility"
-    }
+    _return_usage_if_help get_layer_visible [list $layer_name]
     return [get_layer_visible_cmd $layer_name]
 }
 register_command_help get_layer_visible \
-    "get_layer_visible <layer_name> \[-help\]" \
+    "get_layer_visible <layer_name> \[-help\] - Returns a layer row's own current visibility" \
     "Returns 1 if the layer <layer_name> is visible, 0 if it's hidden. An unknown layer reads as visible." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
@@ -1114,9 +1146,7 @@ register_command_help get_layer_visible \
     }
 
 proc set_layer_selectable { layer_name args } {
-    if {$layer_name eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "set_layer_selectable <layer_name> <selectable> \[-help\] - Sets a layer row's own selectability"
-    }
+    _return_usage_if_help set_layer_selectable [list $layer_name {*}$args]
     if {[llength $args] != 1} {
         error "set_layer_selectable: expected exactly 2 arguments (layer_name, selectable), got [expr {1 + [llength $args]}]"
     }
@@ -1124,7 +1154,7 @@ proc set_layer_selectable { layer_name args } {
     return ""
 }
 register_command_help set_layer_selectable \
-    "set_layer_selectable <layer_name> <selectable> \[-help\]" \
+    "set_layer_selectable <layer_name> <selectable> \[-help\] - Sets a layer row's own selectability" \
     "Sets whether shapes on the layer <layer_name> can be selected. Layers are selectable by default." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
@@ -1133,13 +1163,11 @@ register_command_help set_layer_selectable \
     }
 
 proc get_layer_selectable { layer_name } {
-    if {$layer_name eq "-help"} {
-        return "get_layer_selectable <layer_name> \[-help\] - Returns a layer row's own current selectability"
-    }
+    _return_usage_if_help get_layer_selectable [list $layer_name]
     return [get_layer_selectable_cmd $layer_name]
 }
 register_command_help get_layer_selectable \
-    "get_layer_selectable <layer_name> \[-help\]" \
+    "get_layer_selectable <layer_name> \[-help\] - Returns a layer row's own current selectability" \
     "Returns 1 if shapes on the layer <layer_name> can be selected, 0 otherwise." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
@@ -1184,9 +1212,7 @@ proc _resolve_purpose_name {command purpose} {
 }
 
 proc set_purpose_visible { purpose args } {
-    if {$purpose eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "set_purpose_visible <purpose> <visible> \[-help\] - Sets one purpose column's own visibility"
-    }
+    _return_usage_if_help set_purpose_visible [list $purpose {*}$args]
     if {[llength $args] != 1} {
         error "set_purpose_visible: expected exactly 2 arguments (purpose, visible), got [expr {1 + [llength $args]}]"
     }
@@ -1194,7 +1220,7 @@ proc set_purpose_visible { purpose args } {
     return ""
 }
 register_command_help set_purpose_visible \
-    "set_purpose_visible <purpose> <visible> \[-help\]" \
+    "set_purpose_visible <purpose> <visible> \[-help\] - Sets one purpose column's own visibility" \
     "Shows or hides one purpose - e.g. obstructions - across every layer. <purpose> is one of: [lsort $::_le_purpose_labels]. Everything is visible by default except [_le_english_list $::_le_purposes_hidden_by_default]." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
@@ -1203,13 +1229,11 @@ register_command_help set_purpose_visible \
     "
 
 proc get_purpose_visible { purpose } {
-    if {$purpose eq "-help"} {
-        return "get_purpose_visible <purpose> \[-help\] - Returns one purpose column's own current visibility"
-    }
+    _return_usage_if_help get_purpose_visible [list $purpose]
     return [get_purpose_visible_cmd [_resolve_purpose_name get_purpose_visible $purpose]]
 }
 register_command_help get_purpose_visible \
-    "get_purpose_visible <purpose> \[-help\]" \
+    "get_purpose_visible <purpose> \[-help\] - Returns one purpose column's own current visibility" \
     "Returns 1 if the purpose <purpose> is visible, 0 if it's hidden - see set_purpose_visible." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
@@ -1217,9 +1241,7 @@ register_command_help get_purpose_visible \
     "
 
 proc set_purpose_selectable { purpose args } {
-    if {$purpose eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "set_purpose_selectable <purpose> <selectable> \[-help\] - Sets one purpose column's own selectability"
-    }
+    _return_usage_if_help set_purpose_selectable [list $purpose {*}$args]
     if {[llength $args] != 1} {
         error "set_purpose_selectable: expected exactly 2 arguments (purpose, selectable), got [expr {1 + [llength $args]}]"
     }
@@ -1227,7 +1249,7 @@ proc set_purpose_selectable { purpose args } {
     return ""
 }
 register_command_help set_purpose_selectable \
-    "set_purpose_selectable <purpose> <selectable> \[-help\]" \
+    "set_purpose_selectable <purpose> <selectable> \[-help\] - Sets one purpose column's own selectability" \
     "Sets whether shapes of one purpose - e.g. obstructions - can be selected, across every layer. A purpose with nothing selectable on it, such as boundary, stays unselectable. See set_purpose_visible for the purposes." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
@@ -1236,13 +1258,11 @@ register_command_help set_purpose_selectable \
     "
 
 proc get_purpose_selectable { purpose } {
-    if {$purpose eq "-help"} {
-        return "get_purpose_selectable <purpose> \[-help\] - Returns one purpose column's own current selectability"
-    }
+    _return_usage_if_help get_purpose_selectable [list $purpose]
     return [get_purpose_selectable_cmd [_resolve_purpose_name get_purpose_selectable $purpose]]
 }
 register_command_help get_purpose_selectable \
-    "get_purpose_selectable <purpose> \[-help\]" \
+    "get_purpose_selectable <purpose> \[-help\] - Returns one purpose column's own current selectability" \
     "Returns 1 if shapes of the purpose <purpose> can be selected, 0 otherwise." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
@@ -1264,9 +1284,7 @@ proc _le_define_object_filter_commands {filter noun arg objects hides value_help
         set set_name set_${noun}_${axis}
         set get_name get_${noun}_${axis}
         proc $set_name [list $arg args] [string map [list @SET@ $set_name @ARG@ $arg @AXIS@ $axis @LABEL@ $label @VERB@ $verb @FILTER@ $filter] {
-            if {$@ARG@ eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-                return "@SET@ <@ARG@> <@AXIS@> \[-help\] - Sets one @LABEL@'s @VERB@"
-            }
+            _return_usage_if_help @SET@ [list $@ARG@ {*}$args]
             if {[llength $args] != 1} {
                 error "@SET@: expected exactly 2 arguments (@ARG@, @AXIS@), got [expr {1 + [llength $args]}]"
             }
@@ -1274,9 +1292,7 @@ proc _le_define_object_filter_commands {filter noun arg objects hides value_help
             return ""
         }]
         proc $get_name [list $arg] [string map [list @GET@ $get_name @ARG@ $arg @AXIS@ $axis @LABEL@ $label @VERB@ $verb @FILTER@ $filter] {
-            if {$@ARG@ eq "-help"} {
-                return "@GET@ <@ARG@> \[-help\] - Returns one @LABEL@'s @VERB@"
-            }
+            _return_usage_if_help @GET@ [list $@ARG@]
             return [get_object_filter_@AXIS@_cmd @FILTER@ $@ARG@]
         }]
         if {$axis eq "visible"} {
@@ -1286,11 +1302,11 @@ proc _le_define_object_filter_commands {filter noun arg objects hides value_help
             set set_description "Sets whether $objects can be selected. Everything is selectable by default."
             set get_description "Returns 1 if $objects can be selected, 0 otherwise - see $set_name."
         }
-        register_command_help $set_name "$set_name <$arg> <$axis> \[-help\]" $set_description [list \
+        register_command_help $set_name "$set_name <$arg> <$axis> \[-help\] - Sets one $label's $verb" $set_description [list \
             [list <$arg> [list type str required 1 description $value_help]] \
             [list <$axis> [list type bool required 1 description $state]] \
             {-help {type flag required 0 description {Show this usage message and return immediately}}}]
-        register_command_help $get_name "$get_name <$arg> \[-help\]" $get_description [list \
+        register_command_help $get_name "$get_name <$arg> \[-help\] - Returns one $label's $verb" $get_description [list \
             [list <$arg> [list type str required 1 description $value_help]] \
             {-help {type flag required 0 description {Show this usage message and return immediately}}}]
     }
@@ -1327,9 +1343,7 @@ array set ::mode_names {select 0 edit 1 ruler 2}
 array set ::mode_names_reverse {0 select 1 edit 2 ruler}
 
 proc set_mode { mode } {
-    if {$mode eq "-help"} {
-        return "set_mode <mode> \[-help\] - Switches the current interaction mode"
-    }
+    _return_usage_if_help set_mode [list $mode]
     if {[info exists ::mode_names($mode)]} {
         set_mode_cmd $::mode_names($mode)
         return ""
@@ -1340,7 +1354,7 @@ proc set_mode { mode } {
     return ""
 }
 register_command_help set_mode \
-    "set_mode <mode> \[-help\]" \
+    "set_mode <mode> \[-help\] - Switches the current interaction mode" \
     "Switches the interaction mode: select (the default), edit, ruler, or a mode an extension adds. The GUI's s/e/r keys and mode buttons do the same." \
     {
         {<mode> {type str required 1 description {One of select, edit, ruler, or an extension's mode}}}
@@ -1348,9 +1362,7 @@ register_command_help set_mode \
     }
 
 proc get_mode {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_mode \[-help\] - Returns the current interaction mode"
-    }
+    _return_usage_if_help get_mode $args
     set mode [get_mode_cmd]
     if {[info exists ::mode_names_reverse($mode)]} {
         return $::mode_names_reverse($mode)
@@ -1358,7 +1370,7 @@ proc get_mode {args} {
     return [get_extension_mode_cmd]
 }
 register_command_help get_mode \
-    "get_mode \[-help\]" \
+    "get_mode \[-help\] - Returns the current interaction mode" \
     "Returns the interaction mode: select, edit, ruler, or the name of an extension's mode." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1368,28 +1380,24 @@ register_command_help get_mode \
 # arm_move_cmd -> le_clear_rulers/le_deselect_all/le_arm_move) ---
 
 proc clear_rulers {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "clear_rulers \[-help\] - Removes every ruler, finished or not"
-    }
+    _return_usage_if_help clear_rulers $args
     clear_rulers_cmd
     return ""
 }
 register_command_help clear_rulers \
-    "clear_rulers \[-help\]" \
+    "clear_rulers \[-help\] - Removes every ruler, finished or not" \
     "Removes every ruler, finished or not." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc deselect_all {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "deselect_all \[-help\] - Clears the current selection"
-    }
+    _return_usage_if_help deselect_all $args
     deselect_all_cmd
     return ""
 }
 register_command_help deselect_all \
-    "deselect_all \[-help\]" \
+    "deselect_all \[-help\] - Clears the current selection" \
     "Clears the current selection." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1404,9 +1412,7 @@ register_command_help deselect_all \
 # since piece-level granularity has no meaning outside a real mouse
 # hit-test.
 proc get_selection {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_selection \[-help\] - Returns the current selection as a list of tokens"
-    }
+    _return_usage_if_help get_selection $args
     # One token per object, in selection order: several selected pieces
     # of one shape or wire are still one token.
     set result {}
@@ -1422,7 +1428,7 @@ proc get_selection {args} {
     return $result
 }
 register_command_help get_selection \
-    "get_selection \[-help\]" \
+    "get_selection \[-help\] - Returns the current selection as a list of tokens" \
     "Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, or an extension object's such as hello_marker:), each object once - the form select accepts." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1456,9 +1462,7 @@ register_command_help select \
     }
 
 proc arm_move {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "arm_move \[-help\] - Arms Move for the current selection"
-    }
+    _return_usage_if_help arm_move $args
     if {[selected_locked_placement_count_cmd] > 0} {
         error "arm_move: FIXED or COVER placements are selected - unlock them first (set_placement_status PLACED)"
     }
@@ -1466,7 +1470,7 @@ proc arm_move {args} {
     return ""
 }
 register_command_help arm_move \
-    "arm_move \[-help\]" \
+    "arm_move \[-help\] - Arms Move for the current selection" \
     "Arms the Move tool, as Ctrl-M does in the GUI: click to set the start point, move the mouse, and click again to move the selection. Stays armed for another move until Escape. Edit mode only, with something selected; refused when placements are selected together with other objects, and an error when a FIXED or COVER placement is selected." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1475,13 +1479,11 @@ register_command_help arm_move \
 # --- delete_selected_pieces (backed by delete_selected_pieces_cmd ->
 # le_delete_selected_pieces) ---
 proc delete_selected_pieces {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "delete_selected_pieces \[-help\] - Deletes the selected shape pieces, returning how many"
-    }
+    _return_usage_if_help delete_selected_pieces $args
     return [delete_selected_pieces_cmd]
 }
 register_command_help delete_selected_pieces \
-    "delete_selected_pieces \[-help\]" \
+    "delete_selected_pieces \[-help\] - Deletes the selected shape pieces, returning how many" \
     "Deletes each selected shape piece - a rect, polygon, path, via or via array - from its shape, as the Edit-mode Delete button and the Del key do in the GUI. A shape left with no geometry is deleted too; owners (a route, a terminal port, ...) stay. A selected extension object drawn in the layout (such as hello_marker:) is deleted whole, shapes and all; any other selected objects stay. Undoable, as one step. Returns how many pieces and objects were deleted." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1492,9 +1494,7 @@ array set ::view_flip_names {none 0 horizontal 1 vertical 2}
 array set ::view_flip_names_reverse {0 none 1 horizontal 2 vertical}
 
 proc set_view_flip { flip } {
-    if {$flip eq "-help"} {
-        return "set_view_flip <flip> \[-help\] - Mirrors the view horizontally or vertically, or not at all"
-    }
+    _return_usage_if_help set_view_flip [list $flip]
     if {![info exists ::view_flip_names($flip)]} {
         error "set_view_flip: unknown flip \"$flip\" - expected one of [lsort [array names ::view_flip_names]]"
     }
@@ -1502,7 +1502,7 @@ proc set_view_flip { flip } {
     return ""
 }
 register_command_help set_view_flip \
-    "set_view_flip <flip> \[-help\]" \
+    "set_view_flip <flip> \[-help\] - Mirrors the view horizontally or vertically, or not at all" \
     "Mirrors the design view: horizontal swaps left and right, vertical swaps top and bottom, none shows it as it is. The same area stays in view, clicks and the arrow keys follow what's on screen, and overlay text such as ruler labels stays readable; text in the design itself is mirrored. Saved with the session." \
     {
         {<flip> {type str required 1 description {One of none, horizontal, vertical}}}
@@ -1510,13 +1510,11 @@ register_command_help set_view_flip \
     }
 
 proc get_view_flip {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_view_flip \[-help\] - Returns how the view is mirrored"
-    }
+    _return_usage_if_help get_view_flip $args
     return $::view_flip_names_reverse([get_view_flip_cmd])
 }
 register_command_help get_view_flip \
-    "get_view_flip \[-help\]" \
+    "get_view_flip \[-help\] - Returns how the view is mirrored" \
     "Returns how the design view is mirrored: none, horizontal or vertical." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1529,9 +1527,7 @@ array set ::placement_snap_names {none 0 site 1 fin 2 manufacturing 3}
 array set ::placement_snap_names_reverse {0 none 1 site 2 fin 3 manufacturing}
 
 proc set_placement_snap_mode { mode } {
-    if {$mode eq "-help"} {
-        return "set_placement_snap_mode <mode> \[-help\] - Sets what a moving placement snaps to"
-    }
+    _return_usage_if_help set_placement_snap_mode [list $mode]
     if {![info exists ::placement_snap_names($mode)]} {
         error "set_placement_snap_mode: unknown mode \"$mode\" - expected one of [lsort [array names ::placement_snap_names]]"
     }
@@ -1539,7 +1535,7 @@ proc set_placement_snap_mode { mode } {
     return ""
 }
 register_command_help set_placement_snap_mode \
-    "set_placement_snap_mode <mode> \[-help\]" \
+    "set_placement_snap_mode <mode> \[-help\] - Sets what a moving placement snaps to" \
     "Sets what a moved placement snaps to: site (the default - a core cell snaps to the nearest row of its own site, in an orientation the row allows; anything else to the manufacturing grid), fin (the FinFET grid across the fins, the manufacturing grid along them), manufacturing (the manufacturing grid) or none." \
     {
         {<mode> {type str required 1 description {One of site, fin, manufacturing, none}}}
@@ -1547,29 +1543,25 @@ register_command_help set_placement_snap_mode \
     }
 
 proc get_placement_snap_mode {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_placement_snap_mode \[-help\] - Returns what a moving placement snaps to"
-    }
+    _return_usage_if_help get_placement_snap_mode $args
     return $::placement_snap_names_reverse([get_placement_snap_mode_cmd])
 }
 register_command_help get_placement_snap_mode \
-    "get_placement_snap_mode \[-help\]" \
+    "get_placement_snap_mode \[-help\] - Returns what a moving placement snaps to" \
     "Returns the placement snap mode: site, fin, manufacturing or none." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc placement_snap_mode_available { mode } {
-    if {$mode eq "-help"} {
-        return "placement_snap_mode_available <mode> \[-help\] - Returns whether a placement snap mode has anything to snap to"
-    }
+    _return_usage_if_help placement_snap_mode_available [list $mode]
     if {![info exists ::placement_snap_names($mode)]} {
         error "placement_snap_mode_available: unknown mode \"$mode\" - expected one of [lsort [array names ::placement_snap_names]]"
     }
     return [expr {[is_placement_snap_mode_available_cmd $::placement_snap_names($mode)] ? 1 : 0}]
 }
 register_command_help placement_snap_mode_available \
-    "placement_snap_mode_available <mode> \[-help\]" \
+    "placement_snap_mode_available <mode> \[-help\] - Returns whether a placement snap mode has anything to snap to" \
     "Returns 1 if <mode> has something to snap to: rows in the current layout for site, a FinFET grid for fin, a manufacturing grid for manufacturing; none always returns 1." \
     {
         {<mode> {type str required 1 description {One of site, fin, manufacturing, none}}}
@@ -1598,14 +1590,12 @@ proc _shape_snap_code {command mode} {
 }
 
 proc arm_resize {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "arm_resize \[-help\] - Arms the Resize tool for the selected shapes"
-    }
+    _return_usage_if_help arm_resize $args
     arm_resize_cmd
     return ""
 }
 register_command_help arm_resize \
-    "arm_resize \[-help\]" \
+    "arm_resize \[-help\] - Arms the Resize tool for the selected shapes" \
     "Arms the Resize tool, as Ctrl-R does in the GUI: hovering an edge of a selected rect or polygon, or a path segment, highlights it; click it, move the mouse, and click again to resize (one undoable edit). Escape cancels a resize, or disarms the tool. Edit mode only; not available while placements are selected." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1635,9 +1625,7 @@ register_command_help set_shape_snap_mode \
     }
 
 proc get_shape_snap_mode {kind} {
-    if {$kind eq "-help"} {
-        return "get_shape_snap_mode <kind> \[-help\] - Returns what a resized or moved shape of one kind snaps to"
-    }
+    _return_usage_if_help get_shape_snap_mode [list $kind]
     return $::shape_snap_names_reverse([get_shape_snap_mode_cmd [_shape_kind_code get_shape_snap_mode $kind]])
 }
 register_command_help get_shape_snap_mode \
@@ -1676,22 +1664,18 @@ proc apply_placement_orientation_op_checked {command op} {
 }
 
 proc rotate_placement {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "rotate_placement \[-help\] - Rotates the selected placements 90 degrees counterclockwise"
-    }
+    _return_usage_if_help rotate_placement $args
     return [apply_placement_orientation_op_checked rotate_placement 0]
 }
 register_command_help rotate_placement \
-    "rotate_placement \[-help\]" \
+    "rotate_placement \[-help\] - Rotates the selected placements 90 degrees counterclockwise" \
     "Rotates each selected placement 90 degrees counterclockwise about its center (N, W, S, E), as one undoable edit. An error if no placement is selected, one is FIXED or COVER, a move is under way, or site snapping is on and the row's site doesn't allow R90." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc flip_placement { direction } {
-    if {$direction eq "-help"} {
-        return "flip_placement <direction> \[-help\] - Flips the selected placements horizontally or vertically"
-    }
+    _return_usage_if_help flip_placement [list $direction]
     switch -- $direction {
         horizontal { return [apply_placement_orientation_op_checked flip_placement 1] }
         vertical { return [apply_placement_orientation_op_checked flip_placement 2] }
@@ -1699,7 +1683,7 @@ proc flip_placement { direction } {
     }
 }
 register_command_help flip_placement \
-    "flip_placement <direction> \[-help\]" \
+    "flip_placement <direction> \[-help\] - Flips the selected placements horizontally or vertically" \
     "Flips each selected placement about its center, as one undoable edit: horizontal mirrors it left-right (N to FN), vertical top-bottom (N to FS). An error if no placement is selected, one is FIXED or COVER, a move is under way, or site snapping is on and the row's site symmetry doesn't allow it." \
     {
         {<direction> {type str required 1 description {horizontal or vertical}}}
@@ -1707,9 +1691,7 @@ register_command_help flip_placement \
     }
 
 proc set_placement_status { status args } {
-    if {$status eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "set_placement_status <status> \[<placements>...\] \[-help\] - Sets the status of placements, the selected ones by default"
-    }
+    _return_usage_if_help set_placement_status [list $status {*}$args]
     set status [string toupper $status]
     if {$status ni {UNPLACED PLACED FIXED COVER SOFTFIXED}} {
         error "set_placement_status: unknown status \"$status\" - expected UNPLACED, PLACED, FIXED, COVER or SOFTFIXED"
@@ -1734,7 +1716,7 @@ proc set_placement_status { status args } {
     return [llength $placements]
 }
 register_command_help set_placement_status \
-    "set_placement_status <status> \[<placements>...\] \[-help\]" \
+    "set_placement_status <status> \[<placements>...\] \[-help\] - Sets the status of placements, the selected ones by default" \
     "Sets the DEF status of the given placements, or of the selected ones, as one undoable edit, and returns how many changed. If that status is hidden in the Layers panel it's shown again, so they don't disappear. FIXED and COVER placements can't be moved, rotated or flipped until unlocked. An error while a move is under way. The GUI's Lock and Unlock buttons use FIXED and PLACED." \
     {
         {<status> {type str required 1 description {UNPLACED, PLACED, FIXED, COVER or SOFTFIXED}}}
@@ -1904,13 +1886,19 @@ register_command_help write_verilog_stubs \
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
-proc link {} {
+proc link {args} {
+    _return_usage_if_help link $args
+    if {[llength $args] != 0} {
+        error "link: expected no arguments, got \"$args\""
+    }
     return [link_unresolved_instances_cmd]
 }
 register_command_help link \
-    "link - Re-resolves unlinked Instance references" \
+    "link \[-help\] - Re-resolves unlinked Instance references" \
     "Resolves instances whose design wasn't known when they were read - e.g. after a later read_lef supplies a cell a netlist uses. read_verilog does this automatically. Then matches each layout's placements, routes and pins to its schematic, and gives a net or port with no use one: a linked pin's (DEF PINS USE), else a linked route's (DEF NETS USE), else the one use every pin of the net reaches when that isn't SIGNAL (e.g. a net reaching only POWER cell pins is POWER). A port with no use takes its net's. A use already set is kept. A linked route's non-default rule and the nets shielding it move to its net, unless the net's routes have different ones. A net that already has others keeps them, and that is reported as an error. Returns the number of instances newly resolved." \
-    {}
+    {
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
 
 # write_lef/write_def - no `rename` dance
 # needed here unlike read_lef/read_def above: write_lef_cmd/write_def_cmd
@@ -2215,9 +2203,7 @@ rename ::source ::_source_real
 # command_history recall log) surfaced this first, but the bug would
 # have hit any other autoloaded stdlib proc too.
 proc source {args} {
-    if {[llength $args] == 1 && [lindex $args 0] eq "-help"} {
-        return "source <path> \[-help\] - Evaluates a Tcl script file"
-    }
+    _return_usage_if_help source $args
     return [uplevel 1 [linsert $args 0 _source_real]]
 }
 register_command_help source \
@@ -2228,9 +2214,7 @@ register_command_help source \
     }
 
 proc dump_png { path } {
-    if {$path eq "-help"} {
-        return "dump_png <path> \[-help\] - Writes the current render as a PNG file"
-    }
+    _return_usage_if_help dump_png [list $path]
     if {[dump_png_cmd [_expand_path $path]] != 0} {
         error "dump_png: failed to write PNG to \"$path\""
     }
@@ -2422,6 +2406,11 @@ proc properties_for_token {token {command get_properties}} {
 # objects gives their tokens as a list. property_path_failed tells
 # the two apart, and last_error_cmd gives the reason.
 proc get_properties {tokens {property_names {}}} {
+    # Only a single word is compared: a long list has no string yet.
+    if {[llength $tokens] == 1} {
+        _return_usage_if_help get_properties $tokens
+    }
+    _return_usage_if_help get_properties $property_names
     set token_list [_token_list $tokens]
     set single_token [expr {[llength $token_list] == 1}]
 
@@ -2453,11 +2442,12 @@ proc get_properties {tokens {property_names {}}} {
     return $results
 }
 register_command_help get_properties \
-    "get_properties <tokens> ?property_names? - Reads one or more dotted property paths from one or more friendly-id tokens" \
+    "get_properties <tokens> ?property_names? \[-help\] - Reads one or more dotted property paths from one or more friendly-id tokens" \
     "Returns the properties of one or more objects: all of them, or the ones named (e.g. .name, or a chained path such as .terminal.name). A path ending on a reference or list gives the tokens of the objects it reaches (e.g. .wires, or .wires.layer for every wire's layer); a field after them gives its value on each of those objects, in order (e.g. .wires.width), a list field a list per object. One object and one property give a single value; otherwise a list. Fails on a token that names no object. See man get_properties." \
     {
         {<tokens> {type token... required 1 description {An object's token, or a list of them (e.g. the result of get_terminals)}}}
         {<property_names> {type str... required 0 description {A property path such as .name, or a list of them - every property if omitted}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 # A property value as report_properties prints it: a list of more than
@@ -2477,6 +2467,9 @@ proc _report_value {value} {
 # Pretty-prints every property of every token to stdout, one block per
 # token, names padded (within that token's own block) to align values.
 proc report_properties {tokens} {
+    if {[llength $tokens] == 1} {
+        _return_usage_if_help report_properties $tokens
+    }
     foreach token [_token_list $tokens] {
         puts $token
         set props [properties_for_token $token report_properties]
@@ -2493,10 +2486,11 @@ proc report_properties {tokens} {
     }
 }
 register_command_help report_properties \
-    "report_properties <tokens> - Pretty-prints every property of every token to stdout" \
+    "report_properties <tokens> \[-help\] - Pretty-prints every property of every token to stdout" \
     "Prints every property of each object, one aligned block per object; a list of more than ten numbers shows its first ten and its length. For a value a script can use, see get_properties." \
     {
         {<tokens> {type token... required 1 description {An object's token, or a list of them}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 # --- Terminal (create_terminal/update_terminal are generated -
@@ -2516,9 +2510,7 @@ register_command_help report_properties \
 # "replace-the-whole-list" flags don't do more conveniently) ---
 
 proc shape_rects {id} {
-    if {$id eq "-help"} {
-        return "shape_rects <id> \[-help\] - Every rect on Shape <id>, as a list of {{ll_x ll_y} {ur_x ur_y}} (microns)"
-    }
+    _return_usage_if_help shape_rects [list $id]
     set result {}
     set n [shape_rect_count $id]
     for {set i 0} {$i < $n} {incr i} {
@@ -2535,9 +2527,7 @@ register_command_help shape_rects \
     }
 
 proc shape_polygons {id} {
-    if {$id eq "-help"} {
-        return "shape_polygons <id> \[-help\] - Every polygon on Shape <id>, as a list of {x y} point lists (microns)"
-    }
+    _return_usage_if_help shape_polygons [list $id]
     set result {}
     set polygon_count [shape_polygon_count $id]
     for {set p 0} {$p < $polygon_count} {incr p} {
@@ -2566,16 +2556,14 @@ register_command_help shape_polygons \
 # le_remove_shape_rect/_polygon/_path's own doc comment.
 rename remove_shape_rect _remove_shape_rect_cmd
 proc remove_shape_rect {id args} {
-    if {$id eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "remove_shape_rect <id> <index> \[-help\] - Removes the rect at <index> from Shape <id>"
-    }
+    _return_usage_if_help remove_shape_rect [list $id {*}$args]
     if {[llength $args] != 1} {
         error "remove_shape_rect: expected exactly 2 arguments (id, index), got [expr {1 + [llength $args]}]"
     }
     return [_remove_shape_rect_cmd $id [lindex $args 0]]
 }
 register_command_help remove_shape_rect \
-    "remove_shape_rect <id> <index> \[-help\]" \
+    "remove_shape_rect <id> <index> \[-help\] - Removes the rect at <index> from Shape <id>" \
     "Removes the rect at <index> from a shape; later rects move down one index. Returns 0, or nonzero if the shape or index doesn't exist." \
     {
         {<id> {type token required 1 description {A shape: token}}}
@@ -2585,16 +2573,14 @@ register_command_help remove_shape_rect \
 
 rename remove_shape_polygon _remove_shape_polygon_cmd
 proc remove_shape_polygon {id args} {
-    if {$id eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "remove_shape_polygon <id> <polygon_index> \[-help\] - Removes the polygon at <polygon_index> from Shape <id>"
-    }
+    _return_usage_if_help remove_shape_polygon [list $id {*}$args]
     if {[llength $args] != 1} {
         error "remove_shape_polygon: expected exactly 2 arguments (id, polygon_index), got [expr {1 + [llength $args]}]"
     }
     return [_remove_shape_polygon_cmd $id [lindex $args 0]]
 }
 register_command_help remove_shape_polygon \
-    "remove_shape_polygon <id> <polygon_index> \[-help\]" \
+    "remove_shape_polygon <id> <polygon_index> \[-help\] - Removes the polygon at <polygon_index> from Shape <id>" \
     "Removes the polygon at <polygon_index> from a shape; later polygons move down one index. Returns 0, or nonzero if the shape or index doesn't exist." \
     {
         {<id> {type token required 1 description {A shape: token}}}
@@ -2604,16 +2590,14 @@ register_command_help remove_shape_polygon \
 
 rename remove_shape_path _remove_shape_path_cmd
 proc remove_shape_path {id args} {
-    if {$id eq "-help" || [lsearch -exact $args "-help"] >= 0} {
-        return "remove_shape_path <id> <path_index> \[-help\] - Removes the path at <path_index> from Shape or Wire <id>"
-    }
+    _return_usage_if_help remove_shape_path [list $id {*}$args]
     if {[llength $args] != 1} {
         error "remove_shape_path: expected exactly 2 arguments (id, path_index), got [expr {1 + [llength $args]}]"
     }
     return [_remove_shape_path_cmd $id [lindex $args 0]]
 }
 register_command_help remove_shape_path \
-    "remove_shape_path <id> <path_index> \[-help\]" \
+    "remove_shape_path <id> <path_index> \[-help\] - Removes the path at <path_index> from Shape or Wire <id>" \
     "Removes the path at <path_index> from a shape or wire; later paths move down one index. Returns 0, or nonzero if the shape or index doesn't exist." \
     {
         {<id> {type token required 1 description {A shape: or wire: token}}}
@@ -2733,9 +2717,7 @@ register_command_help shape_change_layer \
 
 # Matches le::BooleanOp: 0=Or, 1=And, 2=Not (a minus b).
 proc _shape_boolean {name op arglist} {
-    if {[lsearch -exact $arglist "-help"] >= 0} {
-        return "$name <shapes> -with <shapes> \[-layer <token>\] \[-parent <token>\] \[-help\]"
-    }
+    _return_usage_if_help $name $arglist
     set opts [_parse_shape_op_args $name $arglist {-with "" -layer "" -parent ""}]
     _require_shapes $name $opts
     if {[llength [dict get $opts -with]] == 0} {
@@ -2936,9 +2918,7 @@ register_command_help unsaved_changes \
     }
 
 proc shape_paths {id} {
-    if {$id eq "-help"} {
-        return "shape_paths <id> \[-help\] - Every path on Shape <id>, as a list of {width {{x y} ...}} (microns)"
-    }
+    _return_usage_if_help shape_paths [list $id]
     set result {}
     set path_count [shape_path_count $id]
     for {set p 0} {$p < $path_count} {incr p} {
@@ -2960,13 +2940,11 @@ register_command_help shape_paths \
     }
 
 proc set_hierarchy_depth { depth } {
-    if {$depth eq "-help"} {
-        return "set_hierarchy_depth <depth> \[-help\] - Sets the visible hierarchy depth"
-    }
+    _return_usage_if_help set_hierarchy_depth [list $depth]
     set_hierarchy_depth_command $depth
 }
 register_command_help set_hierarchy_depth \
-    "set_hierarchy_depth <depth> \[-help\]" \
+    "set_hierarchy_depth <depth> \[-help\] - Sets the visible hierarchy depth" \
     "Sets how many levels of placed designs the layout view draws in full; deeper placements are drawn as their cells' abstracts." \
     {
         {<depth> {type int required 1 description {The hierarchy depth, 1 or larger}}}
@@ -2974,9 +2952,7 @@ register_command_help set_hierarchy_depth \
     }
 
 proc set_flightline_max_fanout { max_fanout } {
-    if {$max_fanout eq "-help"} {
-        return "set_flightline_max_fanout <max_fanout> \[-help\] - Sets the flightline fanout limit"
-    }
+    _return_usage_if_help set_flightline_max_fanout [list $max_fanout]
     if {![string is integer -strict $max_fanout] || $max_fanout < 0} {
         error "set_flightline_max_fanout: expected a non-negative integer, got \"$max_fanout\""
     }
@@ -2984,7 +2960,7 @@ proc set_flightline_max_fanout { max_fanout } {
     return ""
 }
 register_command_help set_flightline_max_fanout \
-    "set_flightline_max_fanout <max_fanout> \[-help\]" \
+    "set_flightline_max_fanout <max_fanout> \[-help\] - Sets the flightline fanout limit" \
     "Sets the flightline fanout limit - a net connecting more than <max_fanout> pins besides the selected one (e.g. a clock or reset net) draws no flightlines. 0 means no limit; 10 by default." \
     {
         {<max_fanout> {type int required 1 description {The fanout limit, 0 for none}}}
@@ -2992,22 +2968,18 @@ register_command_help set_flightline_max_fanout \
     }
 
 proc get_flightline_max_fanout {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_flightline_max_fanout \[-help\] - Returns the flightline fanout limit"
-    }
+    _return_usage_if_help get_flightline_max_fanout $args
     return [get_flightline_max_fanout_command]
 }
 register_command_help get_flightline_max_fanout \
-    "get_flightline_max_fanout \[-help\]" \
+    "get_flightline_max_fanout \[-help\] - Returns the flightline fanout limit" \
     "Returns the flightline fanout limit (0 means no limit)." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc set_undo_limit { limit } {
-    if {$limit eq "-help"} {
-        return "set_undo_limit <limit> \[-help\] - Sets how many commands undo can step back through"
-    }
+    _return_usage_if_help set_undo_limit [list $limit]
     if {![string is integer -strict $limit] || $limit < 0} {
         error "set_undo_limit: expected a non-negative integer, got \"$limit\""
     }
@@ -3015,7 +2987,7 @@ proc set_undo_limit { limit } {
     return ""
 }
 register_command_help set_undo_limit \
-    "set_undo_limit <limit> \[-help\]" \
+    "set_undo_limit <limit> \[-help\] - Sets how many commands undo can step back through" \
     "Sets how many commands undo can step back through. Older steps are forgotten, now and as new commands run, so the memory each holds (a copy of everything it changed) is freed. 0 keeps none; 200 by default." \
     {
         {<limit> {type int required 1 description {The number of undo steps to keep}}}
@@ -3023,13 +2995,11 @@ register_command_help set_undo_limit \
     }
 
 proc get_undo_limit {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_undo_limit \[-help\] - Returns how many commands undo can step back through"
-    }
+    _return_usage_if_help get_undo_limit $args
     return [get_undo_limit_command]
 }
 register_command_help get_undo_limit \
-    "get_undo_limit \[-help\]" \
+    "get_undo_limit \[-help\] - Returns how many commands undo can step back through" \
     "Returns how many commands undo can step back through - see set_undo_limit." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -3039,9 +3009,7 @@ register_command_help get_undo_limit \
 # save to/load from) ---
 
 proc set_grid_spacing {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "set_grid_spacing \[-minor <um>\] \[-major <um>\] \[-help\] - Sets the minor/major grid spacing in microns"
-    }
+    _return_usage_if_help set_grid_spacing $args
     array set opts {-minor 0 -major 0}
     foreach {flag value} $args {
         if {![info exists opts($flag)]} {
@@ -3056,7 +3024,7 @@ proc set_grid_spacing {args} {
     return ""
 }
 register_command_help set_grid_spacing \
-    "set_grid_spacing \[-minor <um>\] \[-major <um>\] \[-help\]" \
+    "set_grid_spacing \[-minor <um>\] \[-major <um>\] \[-help\] - Sets the minor/major grid spacing in microns" \
     "Sets the background grid spacing in microns - the minor grid is also what drawing, Move and Resize snap to. An omitted flag leaves that spacing unchanged. Before any technology is read the value is held and applied once one is." \
     {
         {-minor {type double required 0 description {Minor grid spacing, in microns}}}
@@ -3065,13 +3033,11 @@ register_command_help set_grid_spacing \
     }
 
 proc get_grid_spacing {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_grid_spacing \[-major\] \[-help\] - Returns the minor (or major) grid spacing in microns"
-    }
+    _return_usage_if_help get_grid_spacing $args
     return [get_grid_spacing_um_command [expr {[lsearch -exact $args "-major"] >= 0}]]
 }
 register_command_help get_grid_spacing \
-    "get_grid_spacing \[-major\] \[-help\]" \
+    "get_grid_spacing \[-major\] \[-help\] - Returns the minor (or major) grid spacing in microns" \
     "Returns the minor grid spacing in microns, or the major one with -major; -1 if it isn't known yet (no technology read and none set)." \
     {
         {-major {type flag required 0 description {Return the major grid spacing instead}}}
@@ -3079,9 +3045,7 @@ register_command_help get_grid_spacing \
     }
 
 proc set_confirm_overwrite {value} {
-    if {$value eq "-help"} {
-        return "set_confirm_overwrite <true|false> \[-help\] - Sets whether the GUI asks before a Save overwrites a design file"
-    }
+    _return_usage_if_help set_confirm_overwrite [list $value]
     if {![string is boolean -strict $value]} {
         error "set_confirm_overwrite: expected true or false, got \"$value\""
     }
@@ -3089,7 +3053,7 @@ proc set_confirm_overwrite {value} {
     return ""
 }
 register_command_help set_confirm_overwrite \
-    "set_confirm_overwrite <true|false> \[-help\]" \
+    "set_confirm_overwrite <true|false> \[-help\] - Sets whether the GUI asks before a Save overwrites a design file" \
     "Sets whether the GUI asks for confirmation before File > Save (or the exit dialog's Save) overwrites an existing design file. True by default; saved with the settings." \
     {
         {<true|false> {type bool required 1 description {true to ask before overwriting, false to save straight away}}}
@@ -3105,16 +3069,14 @@ proc _theme_names {} {
 }
 
 proc set_theme {name} {
-    if {$name eq "-help"} {
-        return "set_theme <name> \[-help\] - Sets the GUI color theme"
-    }
+    _return_usage_if_help set_theme [list $name]
     if {[set_theme_command $name] != 0} {
         error "set_theme: unknown theme \"$name\" - expected one of [_theme_names]"
     }
     return ""
 }
 register_command_help set_theme \
-    "set_theme <name> \[-help\]" \
+    "set_theme <name> \[-help\] - Sets the GUI color theme" \
     "Sets the GUI color theme - the window background and the accent color of buttons, tabs and headers: gray (the default), blue, teal, green, brown, red, purple or plum. Saved with the settings." \
     {
         {<name> {type str required 1 description {One of gray, blue, teal, green, brown, red, purple, plum}}}
@@ -3122,16 +3084,14 @@ register_command_help set_theme \
     }
 
 proc get_theme {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_theme \[-all\] \[-help\] - Returns the GUI color theme's name, or with -all every theme's"
-    }
+    _return_usage_if_help get_theme $args
     if {[lsearch -exact $args "-all"] >= 0} {
         return [_theme_names]
     }
     return [get_theme_command]
 }
 register_command_help get_theme \
-    "get_theme \[-all\] \[-help\]" \
+    "get_theme \[-all\] \[-help\] - Returns the GUI color theme's name, or with -all every theme's" \
     "Returns the GUI color theme's name, or with -all the list of every theme set_theme accepts, the default first." \
     {
         {-all {type flag required 0 description {Return every theme name instead}}}
@@ -3139,27 +3099,23 @@ register_command_help get_theme \
     }
 
 proc get_confirm_overwrite {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_confirm_overwrite \[-help\] - Returns whether the GUI asks before a Save overwrites a design file"
-    }
+    _return_usage_if_help get_confirm_overwrite $args
     return [get_confirm_overwrite_command]
 }
 register_command_help get_confirm_overwrite \
-    "get_confirm_overwrite \[-help\]" \
+    "get_confirm_overwrite \[-help\] - Returns whether the GUI asks before a Save overwrites a design file" \
     "Returns 1 if the GUI asks before a Save overwrites an existing design file, else 0." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc set_ruler_label_size {px} {
-    if {$px eq "-help"} {
-        return "set_ruler_label_size <px> \[-help\] - Sets the ruler label font size"
-    }
+    _return_usage_if_help set_ruler_label_size [list $px]
     set_ruler_label_size_command $px
     return ""
 }
 register_command_help set_ruler_label_size \
-    "set_ruler_label_size <px> \[-help\]" \
+    "set_ruler_label_size <px> \[-help\] - Sets the ruler label font size" \
     "Sets the on-screen font size (pixels) of ruler labels. 11 by default; values <= 0 are ignored." \
     {
         {<px> {type double required 1 description {Font size in pixels}}}
@@ -3167,27 +3123,23 @@ register_command_help set_ruler_label_size \
     }
 
 proc get_ruler_label_size {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_ruler_label_size \[-help\] - Returns the ruler label font size"
-    }
+    _return_usage_if_help get_ruler_label_size $args
     return [get_ruler_label_size_command]
 }
 register_command_help get_ruler_label_size \
-    "get_ruler_label_size \[-help\]" \
+    "get_ruler_label_size \[-help\] - Returns the ruler label font size" \
     "Returns the ruler label font size in pixels." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc set_label_min_size {px} {
-    if {$px eq "-help"} {
-        return "set_label_min_size <px> \[-help\] - Sets the smallest font size of shape and placement labels"
-    }
+    _return_usage_if_help set_label_min_size [list $px]
     set_label_min_size_command $px
     return ""
 }
 register_command_help set_label_min_size \
-    "set_label_min_size <px> \[-help\]" \
+    "set_label_min_size <px> \[-help\] - Sets the smallest font size of shape and placement labels" \
     "Sets the smallest on-screen font size (pixels) of pin, route and placement name labels - they scale with their shapes between this and set_label_max_size's size, so they stay legible when zoomed out. 12 by default; a min above the max yields to the max; values <= 0 are ignored." \
     {
         {<px> {type double required 1 description {Font size in pixels}}}
@@ -3195,27 +3147,23 @@ register_command_help set_label_min_size \
     }
 
 proc get_label_min_size {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_label_min_size \[-help\] - Returns the smallest font size of shape and placement labels"
-    }
+    _return_usage_if_help get_label_min_size $args
     return [get_label_min_size_command]
 }
 register_command_help get_label_min_size \
-    "get_label_min_size \[-help\]" \
+    "get_label_min_size \[-help\] - Returns the smallest font size of shape and placement labels" \
     "Returns the smallest label font size in pixels - see set_label_min_size." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc set_label_max_size {px} {
-    if {$px eq "-help"} {
-        return "set_label_max_size <px> \[-help\] - Sets the largest font size of shape and placement labels"
-    }
+    _return_usage_if_help set_label_max_size [list $px]
     set_label_max_size_command $px
     return ""
 }
 register_command_help set_label_max_size \
-    "set_label_max_size <px> \[-help\]" \
+    "set_label_max_size <px> \[-help\] - Sets the largest font size of shape and placement labels" \
     "Sets the largest on-screen font size (pixels) of pin, route and placement name labels - they scale with their shapes between set_label_min_size's size and this, so they don't grow without bound when zoomed in. 24 by default; values <= 0 are ignored." \
     {
         {<px> {type double required 1 description {Font size in pixels}}}
@@ -3223,29 +3171,29 @@ register_command_help set_label_max_size \
     }
 
 proc get_label_max_size {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_label_max_size \[-help\] - Returns the largest font size of shape and placement labels"
-    }
+    _return_usage_if_help get_label_max_size $args
     return [get_label_max_size_command]
 }
 register_command_help get_label_max_size \
-    "get_label_max_size \[-help\]" \
+    "get_label_max_size \[-help\] - Returns the largest font size of shape and placement labels" \
     "Returns the largest label font size in pixels - see set_label_max_size." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
-proc set_layer_color {layer color} {
-    if {$layer eq "-help"} {
-        return "set_layer_color <layer> <#rrggbb> \[-help\] - Sets a layer's color"
+proc set_layer_color {layer args} {
+    _return_usage_if_help set_layer_color [list $layer {*}$args]
+    if {[llength $args] != 1} {
+        error "set_layer_color: expected exactly 2 arguments (layer, color), got [expr {1 + [llength $args]}]"
     }
+    set color [lindex $args 0]
     if {[set_layer_color_command $layer $color] != 0} {
         error "set_layer_color: \"$color\" isn't a #rrggbb color"
     }
     return ""
 }
 register_command_help set_layer_color \
-    "set_layer_color <layer> <#rrggbb> \[-help\]" \
+    "set_layer_color <layer> <#rrggbb> \[-help\] - Sets a layer's color" \
     "Sets the color of every purpose of <layer> (a technology layer, or a row like BOUNDARY), replacing its default palette color - the same as picking one from its swatch in the Layers panel. Saved by save_settings. A layer that doesn't exist yet takes the color once it's read. See reset_layer_color." \
     {
         {<layer> {type str required 1 description {Layer (or row) name}}}
@@ -3254,14 +3202,12 @@ register_command_help set_layer_color \
     }
 
 proc reset_layer_color {layer} {
-    if {$layer eq "-help"} {
-        return "reset_layer_color <layer> \[-help\] - Returns a layer to its default color"
-    }
+    _return_usage_if_help reset_layer_color [list $layer]
     reset_layer_color_command $layer
     return ""
 }
 register_command_help reset_layer_color \
-    "reset_layer_color <layer> \[-help\]" \
+    "reset_layer_color <layer> \[-help\] - Returns a layer to its default color" \
     "Drops set_layer_color's color for <layer>, returning it to its default palette color." \
     {
         {<layer> {type str required 1 description {Layer (or row) name}}}
@@ -3269,9 +3215,7 @@ register_command_help reset_layer_color \
     }
 
 proc get_layer_color {layer} {
-    if {$layer eq "-help"} {
-        return "get_layer_color <layer> \[-help\] - Returns a layer's color as #rrggbb"
-    }
+    _return_usage_if_help get_layer_color [list $layer]
     set color [get_layer_color_command $layer]
     if {$color eq ""} {
         error "get_layer_color: no layer or row named \"$layer\""
@@ -3279,7 +3223,7 @@ proc get_layer_color {layer} {
     return $color
 }
 register_command_help get_layer_color \
-    "get_layer_color <layer> \[-help\]" \
+    "get_layer_color <layer> \[-help\] - Returns a layer's color as #rrggbb" \
     "Returns the current color of <layer> (a technology layer, or a row like BOUNDARY) as #rrggbb - set_layer_color's if set, else its default." \
     {
         {<layer> {type str required 1 description {Layer (or row) name}}}
@@ -3287,9 +3231,7 @@ register_command_help get_layer_color \
     }
 
 proc save_settings {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "save_settings \[<path>\] \[-help\] - Saves the settings as JSON"
-    }
+    _return_usage_if_help save_settings $args
     if {[llength $args] > 1} {
         error "save_settings: expected at most one <path>, got \"$args\""
     }
@@ -3300,7 +3242,7 @@ proc save_settings {args} {
     return ""
 }
 register_command_help save_settings \
-    "save_settings \[<path>\] \[-help\]" \
+    "save_settings \[<path>\] \[-help\] - Saves the settings as JSON" \
     "Saves the settings - grid spacing, font sizes, flightline fanout limit, CPUs, snap modes and layer colors - as JSON to <path>, or to ~/.layout_engine/settings.json if omitted, which le_shell loads when it starts. Settings from a newer layout_engine that this one doesn't know are kept." \
     {
         {<path> {type file required 0 description {JSON file to write - ~/.layout_engine/settings.json if omitted}}}
@@ -3308,9 +3250,7 @@ register_command_help save_settings \
     }
 
 proc load_settings {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "load_settings \[<path>\] \[-help\] - Loads settings saved by save_settings"
-    }
+    _return_usage_if_help load_settings $args
     if {[llength $args] > 1} {
         error "load_settings: expected at most one <path>, got \"$args\""
     }
@@ -3321,7 +3261,7 @@ proc load_settings {args} {
     return ""
 }
 register_command_help load_settings \
-    "load_settings \[<path>\] \[-help\]" \
+    "load_settings \[<path>\] \[-help\] - Loads settings saved by save_settings" \
     "Loads settings written by save_settings from <path>, or ~/.layout_engine/settings.json if omitted. A file from an older layout_engine is updated to the current format; one from a newer layout_engine loads the settings this one knows, with a warning. A setting missing from the file keeps its current value; an invalid one is skipped with a warning." \
     {
         {<path> {type file required 0 description {JSON file to read - ~/.layout_engine/settings.json if omitted}}}
@@ -3329,26 +3269,22 @@ register_command_help load_settings \
     }
 
 proc get_hierarchy_depth {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_hierarchy_depth \[-help\] - Returns the visible hierarchy depth"
-    }
+    _return_usage_if_help get_hierarchy_depth $args
     return [get_hierarchy_depth_command]
 }
 register_command_help get_hierarchy_depth \
-    "get_hierarchy_depth \[-help\]" \
+    "get_hierarchy_depth \[-help\] - Returns the visible hierarchy depth" \
     "Returns the hierarchy depth - see set_hierarchy_depth." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc set_max_concurrency { max_concurrency } {
-    if {$max_concurrency eq "-help"} {
-        return "set_max_concurrency <max_concurrency> \[-help\] - Sets the max number of threads the backend may use"
-    }
+    _return_usage_if_help set_max_concurrency [list $max_concurrency]
     set_max_concurrency_command $max_concurrency
 }
 register_command_help set_max_concurrency \
-    "set_max_concurrency <max_concurrency> \[-help\]" \
+    "set_max_concurrency <max_concurrency> \[-help\] - Sets the max number of threads the backend may use" \
     "Sets the most threads Layout Engine, its rendering and its extensions' oneTBB loops may use at once - useful to limit CPU use on machines with many cores. At least 2; 8 by default. The Settings panel's CPUs field." \
     {
         {<max_concurrency> {type int required 1 description {Most threads, at least 2}}}
@@ -3356,13 +3292,11 @@ register_command_help set_max_concurrency \
     }
 
 proc get_max_concurrency {args} {
-    if {[lsearch -exact $args "-help"] >= 0} {
-        return "get_max_concurrency \[-help\] - Returns the max number of threads the backend may use"
-    }
+    _return_usage_if_help get_max_concurrency $args
     return [get_max_concurrency_command]
 }
 register_command_help get_max_concurrency \
-    "get_max_concurrency \[-help\]" \
+    "get_max_concurrency \[-help\] - Returns the max number of threads the backend may use" \
     "Returns the most threads rendering may use at once." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -3385,7 +3319,7 @@ proc set_user_units {args} {
     return ""
 }
 register_command_help set_user_units \
-    "set_user_units \[-time <unit>\] \[-capacitance <unit>\] \[-resistance <unit>\] \[-voltage <unit>\] \[-current <unit>\] \[-power <unit>\] \[-frequency <unit>\] \[-help\]" \
+    "set_user_units \[-time <unit>\] \[-capacitance <unit>\] \[-resistance <unit>\] \[-voltage <unit>\] \[-current <unit>\] \[-power <unit>\] \[-frequency <unit>\] \[-help\] - Sets the units this session uses" \
     "Sets the units this session shows, filters and takes physical quantities in (fields of type time, capacitance and so on): get_properties, report_properties, -filter, create_/update_<type> flags and the Properties panel. Stored values are SI and don't change. A unit is an SI prefix (f p n u m k M G, or none) and the quantity's symbol (s F ohm V A W Hz), e.g. ns, fF, kohm. Defaults: ns, pF, kohm, V, mA, mW, MHz. Not saved. See report_units." \
     {
         {-time {type str required 0 description {Time unit, e.g. ns or ps}}}
@@ -3403,7 +3337,7 @@ proc get_user_units {args} {
     return [get_user_units_command]
 }
 register_command_help get_user_units \
-    "get_user_units \[-help\]" \
+    "get_user_units \[-help\] - Returns the units this session uses" \
     "Returns a dict of each physical quantity (time, capacitance, resistance, voltage, current, power, frequency) and the unit this session uses for it. See set_user_units." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -3428,7 +3362,7 @@ proc report_units {args} {
     }
 }
 register_command_help report_units \
-    "report_units \[-help\]" \
+    "report_units \[-help\] - Prints the units this session uses" \
     "Prints the units this session uses: lengths in microns (and the technology's database units per micron), and each physical quantity's unit (see set_user_units)." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -3461,10 +3395,8 @@ register_command_help report_units \
 # it does for a flat one.
 
 proc get_instances {args} {
+    _return_usage_if_help get_instances $args
     set parsed [parse_get_args get_instances $args 1]
-    if {[dict get $parsed help]} {
-        return "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read. A name-expr containing \"/\" is a hierarchical path down the Instance tree (each segment may be a plain literal, a glob, or \"**\" for recursive descent) - e.g. \"top/a/b/**\" lists every instance nested anywhere under \"b\"."
-    }
     check_of_prefixes get_instances [dict get $parsed of_tokens] {schematic}
     set filter [dict get $parsed filter]
 
@@ -3491,15 +3423,13 @@ proc get_instances {args} {
     return [lsort -unique $result]
 }
 register_command_help get_instances \
-    "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
+    "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Returns the instances of a schematic" \
     "Returns the instances matching the given names and filters - an instance being a placed design in a schematic, or a placeholder for source that couldn't be read. A name containing \"/\" is a hierarchical path: each part is a name or glob, and \"**\" matches any depth (e.g. \"top/a/b/**\" is every instance anywhere under b). An instance below the current schematic comes back as its path from it, e.g. instance:u_mid/u_leaf, once per place a path reaches it: a design placed twice gives two tokens. -filter {.full_name =~ */ICG*} matches each one's path." \
     $get_instances_options
 
 proc get_nets {args} {
+    _return_usage_if_help get_nets $args
     set parsed [parse_get_args get_nets $args 1 {-connected}]
-    if {[dict get $parsed help]} {
-        return "get_nets \[<name-expr>...\] \[-of <token>...\] \[-connected\] \[-filter <expr>\] \[-help\] - Logical connectivity net within a Schematic. A name-expr containing \"/\" is a hierarchical path (each segment may be a plain literal, a glob, or \"**\" for recursive descent) - e.g. \"top/a/b/**\" lists every net nested anywhere under \"b\". With -connected, -of takes nets: every net joined to them across hierarchy."
-    }
     set filter [dict get $parsed filter]
     set result {}
     if {[dict get $parsed connected]} {
@@ -3545,15 +3475,13 @@ proc get_nets {args} {
 }
 set get_nets_options [linsert $get_nets_options end-1 {-connected {type flag required 0 description {With -of net: tokens: every net joined to them through hierarchical pins and ports, each from the current schematic}}}]
 register_command_help get_nets \
-    "get_nets \[<name-expr>...\] \[-of <token>...\] \[-connected\] \[-filter <expr>\] \[-help\]" \
+    "get_nets \[<name-expr>...\] \[-of <token>...\] \[-connected\] \[-filter <expr>\] \[-help\] - Returns the nets of a schematic" \
     "Returns the nets matching the given names and filters - one net per bit of a schematic's wires. A name containing \"/\" is a hierarchical path ending at a net: each part is a name or glob, and \"**\" matches any depth (e.g. \"u_block/u_aes/address\[7\]\", or \"top/a/b/**\" for every net anywhere under b). A net below the current schematic comes back as its path from it, e.g. net:u_mid/n1, once per place a path reaches it: a design placed twice gives two tokens. With -connected, -of takes nets and the result is every segment of the electrical net each is part of, across hierarchy: get_nets -connected -of net:u_mid2/n_mid gives net:w3, net:u_mid1/out and net:u_mid2/in when those are one net." \
     $get_nets_options
 
 proc get_ports {args} {
+    _return_usage_if_help get_ports $args
     set parsed [parse_get_args get_ports $args 1]
-    if {[dict get $parsed help]} {
-        return "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Logical top-level port of a Schematic. A name-expr containing \"/\" is a hierarchical path (each segment may be a plain literal, a glob, or \"**\" for recursive descent) - e.g. \"top/a/b/**\" lists every port nested anywhere under \"b\"."
-    }
     check_of_prefixes get_ports [dict get $parsed of_tokens] {schematic}
     set filter [dict get $parsed filter]
 
@@ -3580,16 +3508,14 @@ proc get_ports {args} {
     return [lsort -unique $result]
 }
 register_command_help get_ports \
-    "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\]" \
+    "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Returns the ports of a schematic" \
     "Returns the ports matching the given names and filters - one port per bit of a schematic's inputs, outputs and inouts. A name containing \"/\" is a hierarchical path ending at a port: each part is a name or glob, and \"**\" matches any depth. A port below the current schematic comes back as its path from it, e.g. port:u_mid/a, once per place a path reaches it: a design placed twice gives two tokens." \
     $get_ports_options
 
 # The generated get_pins plus -leaf.
 proc get_pins {args} {
+    _return_usage_if_help get_pins $args
     set parsed [parse_get_args get_pins $args 1 {-leaf}]
-    if {[dict get $parsed help]} {
-        return "get_pins \[<name-expr>...\] \[-of <token>...\] \[-leaf\] \[-filter <expr>\] \[-help\] - Logical connection point on an Instance (Verilog instance port connection). With -leaf, -of takes nets: the leaf pins on each across hierarchy."
-    }
     set filter [dict get $parsed filter]
     set of_tokens [dict get $parsed of_tokens]
     set result {}
@@ -3627,7 +3553,7 @@ proc get_pins {args} {
 }
 set get_pins_options [linsert $get_pins_options end-1 {-leaf {type flag required 0 description {With -of net: tokens: the pins of leaf instances (cells and placeholders, not hierarchical instances) on the electrical net each is part of across hierarchy, each from the current schematic}}}]
 register_command_help get_pins \
-    "get_pins \[<name-expr>...\] \[-of <token>...\] \[-leaf\] \[-filter <expr>\] \[-help\]" \
+    "get_pins \[<name-expr>...\] \[-of <token>...\] \[-leaf\] \[-filter <expr>\] \[-help\] - Returns the pins of instances, or the leaf pins on nets" \
     "Returns the pins matching the given names and filters - a pin being an instance's connection, e.g. the A in .A(net23). With -leaf, -of takes nets and the result is the pins of leaf instances on the whole electrical net each net is part of, through every level of hierarchy: get_pins -leaf -of net:u_mid2/n_mid gives every cell pin that net reaches, however many hierarchical ports it passes through. A leaf instance is one whose design has no schematic, or a schematic with no instances." \
     $get_pins_options {category Schematic}
 

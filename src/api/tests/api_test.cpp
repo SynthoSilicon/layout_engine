@@ -1,6 +1,7 @@
 #include "session_test.hpp"
 #include "../../database/library_helpers.hpp"
 #include "../le_handle.hpp"
+#include "../../pipelines/view_render_pipeline.hpp"
 #include "../../test_support/scratch_dir.hpp"
 #include "generated/pipelines/renderable_classes.hpp"
 #include <algorithm>
@@ -612,6 +613,48 @@ TEST_F(ApiFixture, LibraryDesignAtReturnsAValidLayoutIdOnceADefIsReadIntoTheSame
     EXPECT_NE(design.layout_id.index, UINT32_MAX);
 }
 
+// Deleting the Library of the open view deletes what the view shows, a part
+// of it selected: it draws and answers clicks as an empty one, and undo
+// brings back the same picture.
+TEST_F(ApiFixture, DeletingTheOpenDesignsLibraryLeavesAnEmptyView)
+{
+    ASSERT_TRUE(read_lef(fixture_path("testcell.lef"), "testcell"));
+    ASSERT_TRUE(read_def(fixture_path("testcell.def"), "testcell"));
+    const le::test::SessionTest::DesignInfo design = library_design_at(0, 0);
+    write().set_viewport_size(200, 200);
+    const auto pixels = [&]
+    {
+        const le::RenderedFrame frame = render();
+        return std::vector<uint8_t>(frame.data, frame.data + static_cast<size_t>(frame.row_bytes) * static_cast<size_t>(frame.height));
+    };
+    const std::vector<uint8_t> nothing = pixels();
+    for (const bool layout : {false, true})
+    {
+        SCOPED_TRACE(layout ? "layout" : "abstract");
+        ASSERT_TRUE(layout ? open_layout(design.id) : open_abstract(design.id));
+        write().fit_view();
+        const std::vector<uint8_t> shown = pixels();
+        EXPECT_NE(shown, nothing);
+        const le::PlacementId placement = read().root().get_layout_placements(design.layout_id).empty()
+                                              ? le::PlacementId{}
+                                              : read().root().get_layout_placements(design.layout_id).front();
+        const bool selected = layout && placement.valid() && select(placement);
+
+        ASSERT_TRUE(write("delete").delete_library(design.library_id));
+        EXPECT_NE(pixels(), shown);
+        click(100, 100);
+        EXPECT_EQ(selection_count(), 0) << (selected ? "a deleted object is still selected" : "");
+        write().fit_view();
+        (void)pixels();
+
+        ASSERT_TRUE(write().undo().value());
+        ASSERT_TRUE(layout ? open_layout(design.id) : open_abstract(design.id));
+        write().clear_mouse_position();
+        write().fit_view();
+        EXPECT_EQ(pixels(), shown);
+    }
+}
+
 TEST_F(ApiFixture, OpeningAnUnknownDesignFails)
 {
     ASSERT_TRUE(read_lef(fixture_path("testcell.lef"), "testcell"));
@@ -700,7 +743,7 @@ TEST_F(ApiFixture, MaxConcurrencyDefaultsToEightAndRoundTrips)
 TEST_F(ApiFixture, MaxConcurrencySetsTheRenderThreadCount)
 {
     const auto render_threads = [&]
-    { return handle->view_render_pipeline.rasterize_stage().thread_count(); };
+    { return handle->view_render_pipeline->rasterize_stage().thread_count(); };
     EXPECT_EQ(render_threads(), static_cast<uint32_t>(read().max_concurrency()));
     write().set_max_concurrency(3);
     EXPECT_EQ(render_threads(), 3u);

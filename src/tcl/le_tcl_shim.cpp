@@ -11,6 +11,9 @@
 
 #include <blend2d/blend2d.h>
 
+#include <sys/ioctl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -349,6 +352,12 @@ namespace
 const char *last_error_cmd()
 {
     return last_error().c_str();
+}
+
+int terminal_columns_cmd()
+{
+    winsize size{};
+    return ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 ? size.ws_col : 0;
 }
 
 int read_lef(const char *path, const char *library_name)

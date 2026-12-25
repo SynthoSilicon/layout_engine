@@ -16,13 +16,19 @@ paths:
 - `SVReader`: SystemVerilog/Verilog into the logical model via the slang
   frontend. `read_netlist` elaborates (accurate, intolerant of errors);
   `read_rtl` is syntax-only and stores unsupported content on
-  `Instance.rtl_text`. Both end with `link_unresolved_instances`, which is
-  re-runnable so a later LEF read can resolve standard cells.
+  `Instance.rtl_text`. Before elaborating, `read_netlist` takes simple
+  instances of leaf cells out of the syntax trees and connects them itself
+  (`leaf_instances.*`), which is most of a flat netlist's memory; whatever
+  it isn't sure slang would connect the same way stays for slang. Both end
+  with `link_unresolved_instances`, which is re-runnable so a later LEF read can resolve standard cells.
 - Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
 - `native_format.*`: the native `.led` database file (`write_db`/
   `read_db`), columnar and zstd-compressed, driven by codegen's
-  `native_tables.hpp`; loads older schema versions by name plus the
+  `native_tables.hpp`; what is compiled per class is `ClassOps`
+  (`native_class_ops.hpp`), instantiated in codegen's
+  `native_class_ops_<n>.cpp` so `native_format.cpp` doesn't compile every
+  class's; loads older schema versions by name plus the
   migration chain (renames, and `RunCode` data steps hand-written in
   `migration_steps.hpp`). An optional `SESS` chunk keeps the session (open
   view, viewport, current objects, layer/purpose/filter visibility;

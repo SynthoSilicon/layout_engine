@@ -1,5 +1,6 @@
 #include "../../api/le_handle.hpp"
 #include "../../api/views.hpp"
+#include "../view_render_pipeline.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -211,7 +212,7 @@ int main(int argc, char **argv)
         view.set_viewport_size(args.viewport_width_px, args.viewport_height_px);
     }
     // Stage sampling is a benchmark hook on the session's own pipeline.
-    le::ViewRenderPipeline &pipeline = session.handle()->view_render_pipeline;
+    le::ViewRenderPipeline &pipeline = *session.handle()->view_render_pipeline;
     pipeline.set_stage_sampling(true);
     const le::Renderer renderer = session.renderer();
 

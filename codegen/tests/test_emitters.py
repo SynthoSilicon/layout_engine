@@ -59,6 +59,23 @@ class TestEmittersOverAHierarchy(unittest.TestCase):
         self.assertLess(body.index("casc1_instances_ids));"), body.index("casc0_modules_ids));"))
         self.assertIn("delete_objects(handle.root, txn, ids)", body)
 
+    def test_a_delete_takes_single_children_and_what_they_own(self):
+        def field(name, type, **kwargs):
+            return Field(name=name, description="", type=type, **kwargs)
+        schema = Schema(name="t", description="", namespace="t", version="1.0.0", classes=[
+            Klass(name="Cell", description="", fields=[field("view", "View", is_child=True, is_optional=True)]),
+            Klass(name="View", description="", fields=[field("cell", "Cell", parent="view"), field("outline", "Outline", is_child=True, is_optional=True)]),
+            Klass(name="Outline", description="", fields=[field("view", "View", parent="outline")]),
+        ])
+        schema.link()
+        cell = schema.classes[0]
+        for body in (edit_ops.delete_op_body(cell), edit_ops.delete_batch_op_body(cell)):
+            self.assertIn("child_id = handle.root.get_cell_view(", body)
+            self.assertIn("child_id = handle.root.get_view_outline(owner_id); child_id.valid())", body)
+            # Deepest first.
+            self.assertLess(body.rindex("casc1_outline_ids"), body.rindex("casc0_view_ids"))
+        self.assertIn("Also deletes every View it owns", tcl_procs.delete_tcl_usage(cell))
+
     def test_a_leaf_class_deletes_without_a_cascade(self):
         self.assertNotIn("casc", edit_ops.delete_op_body(self.klass["Instance"]))
 

@@ -721,8 +721,15 @@ class Klass:
 
     def owned_child_list_fields(self) -> List["Field"]:
         """tcl_child_list_fields() without inverse lists: the children this
-        class owns, which a delete cascades through."""
+        class owns several of."""
         return [f for f in self.tcl_child_list_fields() if not f.is_inverse()]
+
+    def owned_child_fields(self) -> List["Field"]:
+        """
+        Every field holding pooled objects this class owns, a list or a
+        single one (Design.schematic): what a delete cascades through.
+        """
+        return [f for f in self.tcl_child_fields() if f._child_klass is None or f._child_klass.has_pool]
 
     def tcl_plural_snake_case(self) -> str:
         """

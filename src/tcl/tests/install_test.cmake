@@ -130,6 +130,35 @@ string(FIND "${output}" "child /caller/lib\n" at)
 if(at EQUAL -1)
     message(FATAL_ERROR "a process le_shell starts should get the caller's LD_LIBRARY_PATH back:\n${output}")
 endif()
+# Tcl's own packages come with the bundled Tcl, each from the bundle even if
+# the host has one; `clock` needs msgcat.
+if(EXISTS "${WORK_DIR}/runtime/libtcl8.6.so")
+    file(WRITE "${WORK_DIR}/packages.tcl" [=[
+puts "year [clock format 0 -gmt 1 -format %Y]"
+foreach package {msgcat http tcltest platform platform::shell} {
+    puts "$package [package ifneeded $package [package require $package]]"
+}
+]=])
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=LD_LIBRARY_PATH LE_BUNDLED_LIBRARIES=all
+                "${WORK_DIR}/le_shell" "${WORK_DIR}/packages.tcl"
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE output
+        ERROR_VARIABLE errors)
+    if(NOT result EQUAL 0 OR NOT output MATCHES "year 1970\n")
+        message(FATAL_ERROR "`clock format` with the bundled Tcl failed (${result}):\n${output}\n${errors}")
+    endif()
+    foreach(package msgcat http tcltest platform platform/shell)
+        string(FIND "${output}" "${work_dir}/runtime/tcl-library/tcl8/${package}-" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "Tcl's ${package} package didn't come from the bundle:\n${output}")
+        endif()
+    endforeach()
+endif()
+# Tcl refuses package paths inside each other, as this one makes them, and
+# le_shell starts all the same.
+run_probe(output LE_BUNDLED_LIBRARIES=all "TCL8_6_TM_PATH=${work_dir}")
+
 run_probe(output LE_BUNDLED_LIBRARIES=all)
 string(FIND "${output}" "child unset\n" at)
 if(at EQUAL -1)

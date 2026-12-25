@@ -396,13 +396,13 @@ def delete_tcl_usage(klass) -> str:
     create_tcl_usage()/update_tcl_usage(): delete_<type> takes exactly
     one positional `<id>` and no flags of its own (nothing to specify -
     see edit_ops.delete_op_body() for the cascade a delete triggers). When this
-    class owns any owned_child_list_fields(), the description names every
+    class owns any owned_child_fields(), the description names every
     child type deleted along with it, so `-help`/`man` surfaces the
     cascade instead of a caller discovering it only after the fact. See
     create_tcl_usage()'s own comment for why every `[`/`]` here is
     backslash-escaped.
     """
-    cascade = klass.owned_child_list_fields()
+    cascade = klass.owned_child_fields()
     if cascade:
         child_types = ", ".join(sorted({f.type for f in cascade}))
         cascade_note = f" Also deletes every {tcl_dquote_escape(child_types)} it owns (recursively, through any of their own owned children too)."

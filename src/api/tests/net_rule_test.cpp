@@ -7,6 +7,7 @@
 #include "../../test_support/scratch_dir.hpp"
 #include <filesystem>
 #include <fstream>
+#include <fmt/format.h>
 #include <functional>
 #include <gtest/gtest.h>
 #include <iterator>

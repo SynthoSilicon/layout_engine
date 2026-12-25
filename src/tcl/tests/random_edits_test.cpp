@@ -541,7 +541,7 @@ namespace
             const std::string net_name = std::format("n{}", below(8)), instance_name = std::format("u{}", below(8));
             const auto done = [](const auto &result) { return result ? std::string() : " (refused: " + result.error() + ")"; };
             std::string what;
-            switch (below(16))
+            switch (below(18))
             {
             case 0:
                 what = "create net " + net_name + done(view.create_net({.schematic = schematic, .name = net_name}));
@@ -589,6 +589,32 @@ namespace
                 what = chance(70) ? "shield a net with " + net_name + done(view.update_net(net, {.shield_nets = CompactVector<std::string>{net_name, "VSS"}}))
                                   : "clear a net's shields" + done(view.update_net(net, {.shield_nets = CompactVector<std::string>{}}));
                 break;
+            case 15:
+            case 16:
+            {
+                // What the pins of a cell's Instances are.
+                const AbstractId abstract = root.get_design_abstract(design(root, chance(70) ? "CELL" : "CELL_X2"));
+                const TerminalId terminal = any(root.get_abstract_terminals(abstract));
+                const std::string name = chance(50) ? "A" : "Z";
+                const SignalDirection direction = chance(50) ? SignalDirection::INPUT : SignalDirection::OUTPUT;
+                switch (below(4))
+                {
+                case 0:
+                    what = "create terminal " + name + done(view.create_terminal({.abstract = abstract, .name = name, .direction = direction}));
+                    break;
+                case 1:
+                    what = "delete a terminal" + done(view.delete_terminal(terminal));
+                    break;
+                case 2:
+                    what = "rename a terminal to " + name + done(view.update_terminal(terminal, {.name = name}));
+                    break;
+                default:
+                    what = "change a terminal's direction and use" +
+                           done(view.update_terminal(terminal, {.direction = direction, .use = chance(50) ? SignalUse::POWER : SignalUse::SIGNAL}));
+                    break;
+                }
+                break;
+            }
             default:
             {
                 const std::vector<PortId> ports = root.get_schematic_ports(schematic);

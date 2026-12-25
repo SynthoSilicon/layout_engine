@@ -27,6 +27,11 @@
 #include <utility>
 #include <vector>
 
+namespace le
+{
+    struct PlacementMoveTarget; // placement_move.hpp
+}
+
 namespace le::api_detail
 {
     // --- api.cpp ---

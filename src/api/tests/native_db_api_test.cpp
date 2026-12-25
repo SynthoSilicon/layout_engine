@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include "../../test_support/scratch_dir.hpp"
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <iterator>
@@ -91,6 +92,71 @@ TEST_F(NativeDbApi, ReadIntoANonEmptySessionFailsAndChangesNothing)
     const int32_t designs = static_cast<int>(source.design_count());
     EXPECT_FALSE(source.write().read_db(path, true).has_value());
     EXPECT_EQ(static_cast<int>(source.design_count()), designs);
+}
+
+// Deleting an object deletes everything it owns, single children (a Design's
+// Schematic, Layout and Abstract, a Layout's die area, a Via's FOREIGN) as
+// well as lists of them: with the Libraries and Technologies gone, nothing is
+// left for write_db to save or to keep read_db from loading.
+TEST(DeleteCascade, DeletingTheLibrariesAndTechnologiesLeavesAnEmptyDatabase)
+{
+    le::test::SessionHelpers session;
+    ASSERT_TRUE(session.read_lef(std::string(LEFDEF_TEST_DIR) + "/complete.5.8.lef", "cells"));
+    ASSERT_TRUE(session.read_lef(fixture_path("testcell.lef"), "cells"));
+    ASSERT_TRUE(session.read_def(fixture_path("testcell.def"), "cells"));
+    ASSERT_TRUE(session.read_def(fixture_path("via_route.def"), "cells"));
+    const std::string netlist[] = {std::string(IO_TEST_FIXTURES_DIR) + "/hier_netlist.v"};
+    ASSERT_TRUE(session.write().read_verilog(netlist, true, "netlist"));
+
+    const auto counts = [&]
+    {
+        const le::ReadView view = session.read();
+        const le::Root &root = view.root();
+        return std::vector<std::size_t>{root.get_design_size(), root.get_schematic_size(), root.get_layout_size(), root.get_abstract_size(), root.get_net_size(),
+                                        root.get_instance_size(), root.get_terminal_size(), root.get_shape_size(), root.get_foreign_size(),
+                                        root.get_via_rule_reference_size(), root.get_array_spacing_size(), root.get_route_size()};
+    };
+    const std::vector<std::size_t> before = counts();
+    EXPECT_EQ(std::ranges::count(before, 0u), 0) << "the files hold none of one of these";
+    const auto delete_all = [&]
+    {
+        le::WriteView view = session.write("delete everything");
+        for (const le::LibraryId id : view.root().get_library_ids())
+            ASSERT_TRUE(view.delete_library(id));
+        for (const le::TechnologyId id : view.root().get_technology_ids())
+            ASSERT_TRUE(view.delete_technology(id));
+    };
+    delete_all();
+    EXPECT_TRUE(session.read().database_is_empty());
+
+    ASSERT_TRUE(session.write().undo().value());
+    EXPECT_EQ(counts(), before);
+    ASSERT_TRUE(session.write().redo().value());
+    EXPECT_TRUE(session.read().database_is_empty());
+}
+
+TEST_F(NativeDbApi, ADeletedDesignLeavesNothingInTheFile)
+{
+    ASSERT_TRUE(source.write().write_db(path, true).has_value());
+    le::test::SessionHelpers edited;
+    ASSERT_TRUE(edited.write().read_db(path, true).has_value()); // opens its Layout
+    const le::DesignId design = edited.library_design_at(0, 0).id;
+    // One, then a list of them: two code paths.
+    ASSERT_TRUE(edited.write("delete").delete_design(design));
+    EXPECT_EQ(edited.read().root().get_layout_size(), 0u);
+    ASSERT_TRUE(edited.write().undo().value());
+    EXPECT_EQ(edited.read().root().get_layout_size(), 1u);
+    const le::DesignId designs[] = {design};
+    ASSERT_TRUE(edited.write("delete").delete_design_batch(designs));
+    EXPECT_EQ(edited.read().root().get_layout_size(), 0u);
+    EXPECT_EQ(edited.read().root().get_abstract_size(), 0u);
+    EXPECT_EQ(edited.read().root().get_shape_size(), 0u);
+
+    ASSERT_TRUE(edited.write().write_db(path, true).has_value());
+    le::test::SessionHelpers loaded;
+    ASSERT_TRUE(loaded.write().read_db(path, true).has_value());
+    EXPECT_EQ(loaded.read().root().get_shape_size(), 0u);
+    EXPECT_EQ(loaded.library_design_count(0), 0);
 }
 
 TEST_F(NativeDbApi, MissingOrCorruptFilesFail)
