@@ -67,7 +67,7 @@ codegen --schema <path to schema file> --output <backend src dir> --target tcl
     "--split",
     type=click.IntRange(min=1),
     default=None,
-    help="How many files per-class code is spread across: root_<n>.cpp ('database' target, default "
+    help="How many files per-class code is spread across: root_<n>.cpp and native_class_ops_<n>.cpp ('database' target, default "
     f"{generator.DEFAULT_SPLIT}); edit_ops_<n>.cpp, search_<n>.cpp and edit_ops_generated_test_<n>.cpp ('tcl' target, "
     f"default {tcl_generator.DEFAULT_SPLIT}).",
 )

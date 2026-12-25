@@ -3,6 +3,7 @@
 #include "byte_io.hpp"
 #include "codec.hpp"
 #include "migration_steps.hpp"
+#include "native_class_ops.hpp"
 #include "generated/database/schema_version.hpp"
 
 #include <json.hpp>
@@ -34,13 +35,61 @@ namespace le::persistence
 
     namespace
     {
-        constexpr std::array<uint8_t, 8> kMagic = {'L', 'E', 'D', 'B', '\r', '\n', 0x1a, '\n'};
         constexpr uint8_t kCodecRaw = 0;
         constexpr uint8_t kCodecZstd = 1;
+    }
+
+    void append_block(ByteWriter &out, const uint8_t *raw, size_t raw_size, int level)
+    {
+        std::vector<uint8_t> compressed;
+        size_t n = 0;
+        if (level > 0 && raw_size)
+        {
+            compressed.resize(ZSTD_compressBound(raw_size));
+            n = ZSTD_compress(compressed.data(), compressed.size(), raw, raw_size, level);
+        }
+        const bool use_zstd = level > 0 && raw_size && !ZSTD_isError(n) && n < raw_size;
+        const uint8_t *stored = use_zstd ? compressed.data() : raw;
+        const size_t stored_size = use_zstd ? n : raw_size;
+        out.u8(use_zstd ? kCodecZstd : kCodecRaw);
+        out.fixed<uint64_t>(raw_size);
+        out.fixed<uint64_t>(stored_size);
+        out.fixed<uint32_t>(crc32(stored, stored_size));
+        out.raw(stored, stored_size);
+    }
+
+    std::vector<uint8_t> read_block(ByteReader &r)
+    {
+        const uint8_t codec = r.u8();
+        const auto raw_size = r.fixed<uint64_t>();
+        const auto stored_size = r.fixed<uint64_t>();
+        const auto crc = r.fixed<uint32_t>();
+        if (stored_size > r.remaining())
+            r.fail("block runs past its chunk");
+        const uint8_t *stored = r.raw(stored_size);
+        if (crc32(stored, stored_size) != crc)
+            r.fail("checksum mismatch - the file is corrupt");
+        if (codec == kCodecRaw)
+        {
+            if (raw_size != stored_size)
+                r.fail("raw block size mismatch");
+            return {stored, stored + stored_size};
+        }
+        if (codec != kCodecZstd)
+            r.fail("unknown block codec " + std::to_string(codec));
+        if (ZSTD_getFrameContentSize(stored, stored_size) != raw_size)
+            r.fail("compressed block size mismatch");
+        std::vector<uint8_t> raw(raw_size);
+        const size_t n = ZSTD_decompress(raw.data(), raw.size(), stored, stored_size);
+        if (ZSTD_isError(n) || n != raw_size)
+            r.fail("decompression failed");
+        return raw;
+    }
+
+    namespace
+    {
+        constexpr std::array<uint8_t, 8> kMagic = {'L', 'E', 'D', 'B', '\r', '\n', 0x1a, '\n'};
         constexpr size_t kHeaderSize = kMagic.size() + 4 + 4;
-        /// Rows per column segment: each segment is its own block, so one
-        /// big column still decompresses and decodes on many threads.
-        constexpr uint64_t kSegmentRows = 1u << 16;
 
         using Tag = std::array<char, 4>;
         constexpr Tag kSchemaTag = {'S', 'C', 'H', 'M'};
@@ -68,25 +117,6 @@ namespace le::persistence
         };
 
         // --- Writing ---------------------------------------------------------
-
-        void append_block(ByteWriter &out, const uint8_t *raw, size_t raw_size, int level)
-        {
-            std::vector<uint8_t> compressed;
-            size_t n = 0;
-            if (level > 0 && raw_size)
-            {
-                compressed.resize(ZSTD_compressBound(raw_size));
-                n = ZSTD_compress(compressed.data(), compressed.size(), raw, raw_size, level);
-            }
-            const bool use_zstd = level > 0 && raw_size && !ZSTD_isError(n) && n < raw_size;
-            const uint8_t *stored = use_zstd ? compressed.data() : raw;
-            const size_t stored_size = use_zstd ? n : raw_size;
-            out.u8(use_zstd ? kCodecZstd : kCodecRaw);
-            out.fixed<uint64_t>(raw_size);
-            out.fixed<uint64_t>(stored_size);
-            out.fixed<uint32_t>(crc32(stored, stored_size));
-            out.raw(stored, stored_size);
-        }
 
         /// @brief A file written through a C FILE, so it can be fsync'd.
         class OutputFile
@@ -134,26 +164,6 @@ namespace le::persistence
             std::FILE *file_;
             uint64_t bytes_ = 0;
         };
-
-        template <class P>
-        std::vector<uint32_t> row_order(const Root &root)
-        {
-            const auto &slots = P::pool(root).slots();
-            std::vector<uint8_t> seen(slots.size());
-            std::vector<uint32_t> order;
-            order.reserve(P::pool(root).alive_count());
-            auto add = [&](uint32_t slot) {
-                if (slot < slots.size() && slots[slot].alive && !seen[slot])
-                {
-                    seen[slot] = 1;
-                    order.push_back(slot);
-                }
-            };
-            P::list_order(root, add);
-            for (uint32_t slot = 0; slot < slots.size(); ++slot)
-                add(slot);
-            return order;
-        }
 
         // The SCHM JSON. Only the extensions with objects in `root` are
         // listed, so a file holding none of an extension's objects still
@@ -208,12 +218,6 @@ namespace le::persistence
             return bytes;
         }
 
-        struct Span
-        {
-            const uint8_t *data = nullptr;
-            size_t size = 0;
-        };
-
         struct Chunk
         {
             Tag tag;
@@ -261,35 +265,6 @@ namespace le::persistence
             if (!ended)
                 throw FormatError("no END chunk - the file is truncated");
             return container;
-        }
-
-        /// @brief Decode a block at `r`, verifying its CRC and size.
-        std::vector<uint8_t> read_block(ByteReader &r)
-        {
-            const uint8_t codec = r.u8();
-            const auto raw_size = r.fixed<uint64_t>();
-            const auto stored_size = r.fixed<uint64_t>();
-            const auto crc = r.fixed<uint32_t>();
-            if (stored_size > r.remaining())
-                r.fail("block runs past its chunk");
-            const uint8_t *stored = r.raw(stored_size);
-            if (crc32(stored, stored_size) != crc)
-                r.fail("checksum mismatch - the file is corrupt");
-            if (codec == kCodecRaw)
-            {
-                if (raw_size != stored_size)
-                    r.fail("raw block size mismatch");
-                return {stored, stored + stored_size};
-            }
-            if (codec != kCodecZstd)
-                r.fail("unknown block codec " + std::to_string(codec));
-            if (ZSTD_getFrameContentSize(stored, stored_size) != raw_size)
-                r.fail("compressed block size mismatch");
-            std::vector<uint8_t> raw(raw_size);
-            const size_t n = ZSTD_decompress(raw.data(), raw.size(), stored, stored_size);
-            if (ZSTD_isError(n) || n != raw_size)
-                r.fail("decompression failed");
-            return raw;
         }
 
         struct FileExtension
@@ -478,27 +453,6 @@ namespace le::persistence
                 r.fail("trailing bytes");
             return strings;
         }
-
-        struct Segment
-        {
-            uint64_t first_row = 0;
-            uint64_t rows = 0;
-            Span block; // the segment's whole block, header included
-        };
-
-        struct FileColumn
-        {
-            std::string name;
-            std::vector<Segment> segments;
-            size_t stored_bytes = 0;
-        };
-
-        struct FileClass
-        {
-            std::string name;
-            uint64_t rows = 0;
-            std::vector<FileColumn> columns;
-        };
 
         FileClass parse_class_header(const Span &payload)
         {
@@ -859,7 +813,7 @@ namespace le::persistence
             ctx.root = &root;
             std::array<std::vector<uint32_t>, nt::kPooledClassCount> orders;
             nt::for_each_pooled([&]<class P>(P) {
-                orders[P::index] = row_order<P>(root);
+                orders[P::index] = ClassOps<P>::row_order(root);
                 auto &dense = ctx.dense[P::index];
                 dense.assign(P::pool(root).slots().size(), kNoRow);
                 for (uint32_t row = 0; row < orders[P::index].size(); ++row)
@@ -885,43 +839,10 @@ namespace le::persistence
                 const auto &order = orders[P::index];
                 if (order.empty())
                     return;
-                const auto &slots = P::pool(root).slots();
                 ByteWriter payload;
                 payload.string(P::name);
                 payload.fixed<uint64_t>(order.size());
-                payload.fixed<uint32_t>(static_cast<uint32_t>(std::tuple_size_v<std::remove_cvref_t<decltype(nt::Fields<typename P::Data>::members)>>));
-                std::apply(
-                    [&](const auto &...member) {
-                        (
-                            [&] {
-                                // Encoded in one pass (the string table's
-                                // ids must come out in a fixed order), cut
-                                // into segments at row boundaries, and the
-                                // segments compressed in parallel.
-                                ByteWriter column;
-                                std::vector<size_t> cuts{0};
-                                for (size_t row = 0; row < order.size(); ++row)
-                                {
-                                    encode_value(column, slots[order[row]].value.*(member.ptr), ctx);
-                                    if ((row + 1) % kSegmentRows == 0 || row + 1 == order.size())
-                                        cuts.push_back(column.size());
-                                }
-                                const size_t segments = cuts.size() - 1;
-                                std::vector<ByteWriter> blocks(segments);
-                                tbb::parallel_for(size_t{0}, segments, [&](size_t i) {
-                                    append_block(blocks[i], column.bytes().data() + cuts[i], cuts[i + 1] - cuts[i], options.compression_level);
-                                });
-                                payload.string(member.name);
-                                payload.fixed<uint32_t>(static_cast<uint32_t>(segments));
-                                for (size_t i = 0; i < segments; ++i)
-                                {
-                                    payload.fixed<uint64_t>(std::min<uint64_t>(kSegmentRows, order.size() - i * kSegmentRows));
-                                    payload.raw(blocks[i].bytes().data(), blocks[i].size());
-                                }
-                            }(),
-                            ...);
-                    },
-                    nt::Fields<typename P::Data>::members);
+                ClassOps<P>::encode_columns(payload, root, order, ctx, options.compression_level);
                 out.chunk(kClassTag, payload.bytes());
                 report.objects += order.size();
                 timer.lap("encode " + std::string(P::name));
@@ -1037,7 +958,7 @@ namespace le::persistence
             // - slower single-threaded (4.4s) and slower still with every
             // segment in parallel (6.4s, page-fault/allocator contention).
             Root loaded;
-            std::vector<std::pair<size_t, std::function<void()>>> jobs; // (stored bytes, job)
+            std::vector<DecodeJob> jobs;
             nt::for_each_pooled([&]<class P>(P) {
                 const FileClass *klass = by_index[P::index];
                 if (!klass)
@@ -1047,88 +968,26 @@ namespace le::persistence
                     throw FormatError("class " + klass->name + " is stored but not described as a pooled class");
                 const FileStruct &described = *file_struct->second;
 
-                using Data = typename P::Data;
-                P::pool(loaded).load_dense(static_cast<size_t>(klass->rows));
-                auto &slots = P::pool(loaded).slots();
                 report.objects += klass->rows;
-
-                std::vector<bool> filled(std::tuple_size_v<std::remove_cvref_t<decltype(nt::Fields<Data>::members)>>);
-                for (const FileColumn &column : klass->columns)
-                {
-                    const std::string &column_name = column.name;
-                    const FileField *field = nullptr;
-                    for (const FileField &f : described.fields)
-                        if (f.name == column_name)
-                            field = &f;
-                    if (!field)
-                        throw FormatError(klass->name + " has a column " + column_name + " its schema doesn't describe");
-
-                    bool matched = false;
-                    int member_index = 0;
-                    std::apply(
-                        [&](const auto &...member) {
-                            (
-                                [&] {
-                                    const int this_index = member_index++;
-                                    if (matched || member.name != column_name)
-                                        return;
-                                    matched = true;
-                                    // Two stored columns feeding one member would be two decode
-                                    // jobs writing the same memory at once - refuse (a corrupt file,
-                                    // or a rename onto a name the file also stores).
-                                    if (filled[this_index])
-                                        throw FormatError(klass->name + "." + column_name + " is stored twice");
-                                    filled[this_index] = true;
-                                    using M = typename std::remove_cvref_t<decltype(member)>::type;
-                                    const std::string problem = incompatibility<M>(field->type, field->type.presence, field->type.list);
-                                    if (!problem.empty())
-                                        throw FormatError(klass->name + "." + column_name + " " + problem + " - a migration is needed to read this file");
-                                    jobs.emplace_back(column.stored_bytes, [&slots, &ctx, field, &column, what = klass->name + "." + column_name, ptr = member.ptr] {
-                                        DecodeContext local;
-                                        local.strings = ctx.strings;
-                                        local.row_counts = ctx.row_counts;
-                                        local.enum_renames = ctx.enum_renames;
-                                        for (const Segment &segment : column.segments)
-                                        {
-                                            ByteReader block_reader(segment.block.data, segment.block.size, what);
-                                            const std::vector<uint8_t> raw = read_block(block_reader);
-                                            ByteReader r(raw.data(), raw.size(), what);
-                                            for (uint64_t row = segment.first_row; row < segment.first_row + segment.rows; ++row)
-                                                decode_value(r, field->type, field->type.presence, field->type.list, slots[row].value.*ptr, local);
-                                            if (!r.at_end())
-                                                r.fail("trailing bytes in column segment");
-                                        }
-                                    });
-                                }(),
-                                ...);
-                        },
-                        nt::Fields<Data>::members);
-                    if (!matched)
-                    {
-                        const std::string name = klass->name + "." + column_name;
-                        dropped.emplace(name, DroppedColumn{klass, &column, field});
+                ClassOps<P>::match_columns(
+                    *klass, described, loaded, ctx, jobs,
+                    [&](const FileColumn &column, const FileField &field) {
+                        const std::string name = klass->name + "." + column.name;
+                        dropped.emplace(name, DroppedColumn{klass, &column, &field});
                         if (!handled_by_step(name, true))
                             report.warnings.push_back("field " + name + " no longer exists; dropped");
-                    }
-                }
-                if (!report.schema_matches)
-                {
-                    int member_index = 0;
-                    std::apply(
-                        [&](const auto &...member) {
-                            ((filled[member_index++] || handled_by_step(klass->name + "." + std::string(member.name), false)
-                                  ? void()
-                                  : report.warnings.push_back("field " + klass->name + "." + std::string(member.name) + " is not in the file; left at its default")),
-                             ...);
-                        },
-                        nt::Fields<Data>::members);
-                }
+                    },
+                    [&](std::string_view member) {
+                        const std::string name = klass->name + "." + std::string(member);
+                        if (!report.schema_matches && !handled_by_step(name, false))
+                            report.warnings.push_back("field " + name + " is not in the file; left at its default");
+                    });
             });
             timer.lap("match");
 
             // Biggest columns first, so the longest jobs don't start last.
-            std::stable_sort(jobs.begin(), jobs.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
-            tbb::parallel_for(size_t{0}, jobs.size(), [&](size_t j) { jobs[j].second(); }, tbb::simple_partitioner{});
+            std::stable_sort(jobs.begin(), jobs.end(), [](const auto &a, const auto &b) { return a.stored_bytes > b.stored_bytes; });
+            tbb::parallel_for(size_t{0}, jobs.size(), [&](size_t j) { jobs[j].run(); }, tbb::simple_partitioner{});
             timer.lap("decode");
 
             if (!steps.empty())
@@ -1273,7 +1132,7 @@ namespace le::persistence
         return empty;
     }
 
-        // --- byte_io.hpp / codec.hpp out-of-line pieces ----------------------------
+    // --- byte_io.hpp / codec.hpp out-of-line pieces ----------------------------
 
     uint32_t crc32(const uint8_t *data, size_t size)
     {

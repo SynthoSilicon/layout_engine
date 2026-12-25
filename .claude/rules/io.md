@@ -22,7 +22,10 @@ paths:
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
 - `native_format.*`: the native `.led` database file (`write_db`/
   `read_db`), columnar and zstd-compressed, driven by codegen's
-  `native_tables.hpp`; loads older schema versions by name plus the
+  `native_tables.hpp`; what is compiled per class is `ClassOps`
+  (`native_class_ops.hpp`), instantiated in codegen's
+  `native_class_ops_<n>.cpp` so `native_format.cpp` doesn't compile every
+  class's; loads older schema versions by name plus the
   migration chain (renames, and `RunCode` data steps hand-written in
   `migration_steps.hpp`). An optional `SESS` chunk keeps the session (open
   view, viewport, current objects, layer/purpose/filter visibility;

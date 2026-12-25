@@ -1,4 +1,5 @@
 import logging
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,46 @@ class TestPersistent(unittest.TestCase):
         self.assertNotIn("Fields<Line>", tables)
         self.assertNotIn("EnumInfo<Kind>", tables)
         self.assertIn("NoteId create_note(NoteData data)", root)
+
+    def test_native_class_ops_files_split_the_persistent_classes(self):
+        schema = Schema(
+            name="t",
+            description="test",
+            namespace="t",
+            version="1.0.0",
+            classes=[
+                Klass(name=f"Klass{i}", description="A class", persistent=i != 3, fields=[Field(name="name", description="Name", type="str")]) for i in range(5)
+            ],
+        )
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(generate(schema, out, logging.getLogger("test"), split=3), 0)
+            files = [(Path(out) / f"native_class_ops_{n}.cpp").read_text() for n in range(3)]
+            self.assertFalse((Path(out) / "native_class_ops_3.cpp").exists())
+        found = sorted(re.findall(r"template struct ClassOps<nt::Pooled<t::(\w+)Tag>>;", "".join(files)))
+        self.assertEqual(found, ["Klass0", "Klass1", "Klass2", "Klass4"])
+        self.assertTrue(all("template struct" in text for text in files))
+
+    def test_native_class_ops_are_written_for_every_part_even_an_empty_one(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(generate(_schema(), out, logging.getLogger("test"), split=2), 0)
+            files = [(Path(out) / f"native_class_ops_{n}.cpp").read_text() for n in range(2)]
+        self.assertEqual("".join(files).count("template struct"), 1)
+
+    def test_a_struct_holding_a_list_of_itself_generates(self):
+        node = [Field(name="value", description="Value", type="int"), Field(name="children", description="Children", type="Node", is_list=True)]
+        schema = Schema(
+            name="t",
+            description="test",
+            namespace="t",
+            version="1.0.0",
+            classes=[
+                Klass(name="Tree", description="A tree", fields=[Field(name="nodes", description="Nodes", type="Node", is_list=True)]),
+                Klass(name="Node", description="A node", has_pool=False, fields=node),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(generate(schema, out, logging.getLogger("test"), split=1), 0)
+            self.assertIn("t::TreeTag", (Path(out) / "native_class_ops_0.cpp").read_text())
 
     def test_a_persistent_class_cant_store_a_non_persistent_one(self):
         errors = SchemaRuleSet().validate(_linked(design_refers_to_note=True))
