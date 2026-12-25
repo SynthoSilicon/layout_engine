@@ -148,6 +148,8 @@ namespace le::api_detail
     double screen_x_sign(const LeHandle *handle);
     double screen_y_sign(const LeHandle *handle);
     void fit_scene_unlocked(LeHandle *handle, int32_t padding_px);
+    /// @brief Does the fit waiting for a viewport (LeHandle::pending_fit), if there is one with room for it.
+    void apply_pending_fit_unlocked(LeHandle *handle);
     /// @brief Fits the view to the current selection; a no-op with nothing selected.
     void fit_selected_unlocked(LeHandle *handle, int32_t padding_px);
     /// @brief The dbu point shown to the user as (0, 0).

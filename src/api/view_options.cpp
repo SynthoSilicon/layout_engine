@@ -389,6 +389,15 @@ namespace le::api_detail
     void fit_scene_unlocked(LeHandle *handle, int32_t padding_px)
     {
         handle->fit_to_content(view_boundary_unlocked(handle), padding_px);
+        if (!handle->viewport_has_room(padding_px))
+            handle->set_pending_fit(LeHandle::PendingFit{.area = std::nullopt, .padding_px = padding_px});
+    }
+
+    void apply_pending_fit_unlocked(LeHandle *handle)
+    {
+        const std::optional<LeHandle::PendingFit> fit = handle->pending_fit();
+        if (fit && handle->viewport_has_room(fit->padding_px))
+            handle->fit_to_content(fit->area ? fit->area : view_boundary_unlocked(handle), fit->padding_px);
     }
 
     // The dbu point shown to the user as (0, 0): the centre of the view's
@@ -633,7 +642,11 @@ namespace le::edit
         handle.set_object_filter_selectable(filter, value, selectable);
     }
 
-    void set_viewport_size(LeHandle &handle, int width_px, int height_px) { handle.set_viewport_size(width_px, height_px); }
+    void set_viewport_size(LeHandle &handle, int width_px, int height_px)
+    {
+        handle.set_viewport_size(width_px, height_px);
+        api_detail::apply_pending_fit_unlocked(&handle);
+    }
 
     std::array<double, 2> display_point(const LeHandle &handle, Point p) { return display_point_unlocked(&handle, p); }
 

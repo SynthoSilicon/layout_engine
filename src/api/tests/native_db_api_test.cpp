@@ -10,6 +10,7 @@
 #include <iterator>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 #include <unistd.h>
 
@@ -254,13 +255,53 @@ TEST_F(NativeDbApi, TheSessionComesBackWithTheFile)
     EXPECT_EQ(without_session.read().view().flip, le::ViewFlip::NONE);
 }
 
+// A script opens a design and saves it with no window: whoever loads the file
+// sees the design framed.
+TEST_F(NativeDbApi, AFitWaitingForAViewportComesBackWithTheFile)
+{
+    ASSERT_TRUE(source.open_layout(source.design_at(source.design_count() - 1)));
+    const auto framed = [&](le::test::SessionHelpers &session) {
+        session.write().set_viewport_size(400, 300);
+        const le::ViewState view = session.read().view();
+        return std::tuple(view.scale, view.visible_area.ll.x, view.visible_area.ll.y);
+    };
+    const le::Rect area{.ll = {100, 200}, .ur = {1100, 700}};
+    for (const bool boundary : {true, false})
+    {
+        source.write().set_viewport_size(0, 0);
+        if (boundary)
+            source.write().fit_view(10);
+        else
+            source.write().fit_rect(area, 10);
+        ASSERT_TRUE(source.write().write_db(path, true).has_value());
+
+        le::test::SessionHelpers loaded;
+        ASSERT_TRUE(loaded.write().read_db(path, true).has_value());
+        // A window already open has a size when the file is read.
+        le::test::SessionHelpers windowed;
+        windowed.write().set_viewport_size(400, 300);
+        ASSERT_TRUE(windowed.write().read_db(path, true).has_value());
+
+        const auto expected = framed(source);
+        EXPECT_NE(std::get<0>(expected), 1.0);
+        EXPECT_EQ(framed(loaded), expected);
+        EXPECT_EQ(framed(windowed), expected);
+    }
+
+    // Once shown, the view is saved as it is.
+    ASSERT_TRUE(source.write().write_db(path, true).has_value());
+    le::test::SessionHelpers shown;
+    ASSERT_TRUE(shown.write().read_db(path, true).has_value());
+    EXPECT_FALSE(shown.handle->pending_fit().has_value());
+}
+
 TEST_F(NativeDbApi, AMistypedSessionLoadsTheDesignAndSkipsWhatItCantRead)
 {
     // Not object references, so the save stores them as they are.
     const std::string session = R"({"format": "one",
         "current": {"layout": {"index": 0, "generation": "g"}},
         "view": {"layout": {"index": "zero"}, "abstract": {"index": 99999999999}},
-        "viewport": {"pan": ["x", 1], "scale": "big", "flip": 3},
+        "viewport": {"pan": ["x", 1], "scale": "big", "flip": 3, "fit": {"padding": "p", "area": [1, 2, "x", 4]}},
         "layers": {"visible": {"M1": "no"}}})";
     ASSERT_TRUE(le::persistence::save_native(source.handle->root, path, le::persistence::SaveOptions{.session_json = session}).ok());
 
