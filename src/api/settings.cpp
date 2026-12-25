@@ -30,16 +30,7 @@ namespace
         const int32_t clamped = std::max(2, max_concurrency);
         if (clamped == handle->max_concurrency_)
             return;
-        handle->max_concurrency_ = clamped;
-        // No setter on global_control itself - destroy the old limit
-        // before constructing the new one (a live global_control's own
-        // limit is the min across every currently-constructed instance,
-        // so leaving the old one alive while constructing a new one could
-        // never raise the effective limit, only lower it).
-        handle->concurrency_control_.reset();
-        handle->concurrency_control_.emplace(oneapi::tbb::global_control::max_allowed_parallelism, static_cast<size_t>(clamped));
-        // Blend2D's render threads are its own, outside TBB's arena.
-        handle->view_render_pipeline.set_render_thread_count(static_cast<uint32_t>(clamped));
+        handle->apply_max_concurrency(clamped);
     }
 
     // Sets grid spacing given in um (a value <= 0 leaves that one alone).

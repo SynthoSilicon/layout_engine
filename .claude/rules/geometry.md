@@ -18,7 +18,8 @@ write `Geometry::name`. Nothing here writes to a Root.
   both `api` and `pipelines`.
 
 `src/core/` is header-only code needed by more than one other module that
-isn't geometry: `saved_value_check.hpp`, `flightlines.hpp`,
+isn't geometry: `saved_value_check.hpp`, `flightlines.hpp`
+(its index and line types are in `flightline_index.hpp`, free of Boost),
 `object_filters.hpp` (the Layers panel's value filters: Placement type/status,
 Route use, routing status, SHAPE) and `session_types.hpp` (session state the
 SDK also names). Code only one module uses lives in that module.

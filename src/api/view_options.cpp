@@ -1,5 +1,7 @@
 #include "api_internal.hpp"
 #include "edit_ops.hpp"
+#include "placement_move.hpp"
+#include "../core/flightlines.hpp"
 #include "../geometry/geometry.hpp"
 #include "../geometry/row_geometry.hpp"
 #include "le/extension.hpp"

@@ -5,6 +5,7 @@
 #include "../geometry/geometry.hpp"
 #include "../geometry/row_geometry.hpp"
 #include "../pipelines/via_shapes.hpp"
+#include "../pipelines/view_render_pipeline.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <functional>
@@ -324,7 +325,7 @@ namespace
     {
         const le::Root &root = handle->root;
         const le::LayoutId layout_id = handle->current_layout();
-        const le::HierarchyResolverStage::OutputHandle output = handle->view_render_pipeline.resolved_output();
+        const le::HierarchyResolverStage::OutputHandle output = handle->view_render_pipeline->resolved_output();
         if (!output || !output->view_layers || output->root != &root || output->top_level != le::HierarchyId{layout_id} ||
             output->hierarchy_depth != handle->hierarchy_depth() || !root.change_log().covers(output->log_end))
             return std::nullopt;

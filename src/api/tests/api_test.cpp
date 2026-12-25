@@ -1,6 +1,7 @@
 #include "session_test.hpp"
 #include "../../database/library_helpers.hpp"
 #include "../le_handle.hpp"
+#include "../../pipelines/view_render_pipeline.hpp"
 #include "../../test_support/scratch_dir.hpp"
 #include "generated/pipelines/renderable_classes.hpp"
 #include <algorithm>
@@ -700,7 +701,7 @@ TEST_F(ApiFixture, MaxConcurrencyDefaultsToEightAndRoundTrips)
 TEST_F(ApiFixture, MaxConcurrencySetsTheRenderThreadCount)
 {
     const auto render_threads = [&]
-    { return handle->view_render_pipeline.rasterize_stage().thread_count(); };
+    { return handle->view_render_pipeline->rasterize_stage().thread_count(); };
     EXPECT_EQ(render_threads(), static_cast<uint32_t>(read().max_concurrency()));
     write().set_max_concurrency(3);
     EXPECT_EQ(render_threads(), 3u);

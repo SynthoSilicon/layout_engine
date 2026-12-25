@@ -18,7 +18,8 @@ Files by concern: `api.cpp` (I/O, properties and paths, netlist edits, undo),
 `input.cpp` (the mouse/key state machine, modes, rulers, Move, Resize,
 Delete), `selection.cpp`, `view_options.cpp` (`ViewRenderOptions` from handle
 state, pan/zoom/fit, visibility), `settings.cpp` (settings JSON and its
-migration), `session.cpp` (the `.led` session JSON), `extension.cpp`,
+migration), `session.cpp` (the `.led` session JSON), `renderer.cpp`
+(`Renderer`, `LeHandle`'s constructor), `extension.cpp`,
 `parasitics_ops.cpp` (`check_net_parasitics`) and `report_ops.cpp` (report
 tables, session-only). Shared helpers are in `api_internal.hpp`
 (`le::api_detail`).
@@ -49,6 +50,10 @@ tables, session-only). Shared helpers are in `api_internal.hpp`
   a `render=` class's shape selects its object whole (`RenderedObject`).
   Renders and `ReadView`s take `shared_mutex` shared, so the GUI stays live
   during a render; edits take it exclusive.
+- Nearly every api file compiles `le_handle.hpp`, so it includes neither
+  `view_render_pipeline.hpp` (the handle holds a pointer) nor `geometry.hpp`:
+  they take it from 0.9 to 2 GB of compiler memory. Include them in the `.cpp`
+  that needs them.
 - Vias and via arrays are selectable pieces hit-tested in selection.cpp: their
   geometry comes from `pipelines/via_shapes.hpp`, which `core` can't depend on.
 - **Settings:** `settings.json` is versioned by `kSettingsVersion`

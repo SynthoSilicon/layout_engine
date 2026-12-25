@@ -799,7 +799,8 @@ target_link_libraries(io
 # --- api: the C++ API (views.hpp: Session and its locked views) and the C
 # API (api.hpp) every front end calls. Compiled: LeHandle's real definition
 # (le_handle.hpp) stays out of both public headers. ---
-add_library(api STATIC src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
+add_library(api STATIC src/api/renderer.cpp
+    src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
     src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
     src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
