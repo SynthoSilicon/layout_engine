@@ -31,7 +31,7 @@ cd toolchain && pixi install --frozen
 ```
 
 `toolchain/pixi.toml` lists the toolchain (GCC 14, CMake, make, bison,
-SWIG, Boost, oneTBB, Tcl, readline, X11, Mesa, ccache, Python with jinja2
+SWIG, Boost, oneTBB, Tcl, X11, Mesa, ccache, Python with jinja2
 and click, ...); `toolchain/pixi.lock` pins every package. The environment
 (about 1.7 GB) goes in `toolchain/.pixi/`.
 
