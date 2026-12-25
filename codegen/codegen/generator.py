@@ -2,11 +2,11 @@
 
 from logging import Logger
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 import shutil
 import jinja2
 
-from codegen.split import split_by_size
+from codegen.split import split_to_size
 from codegen.templates import (
     root_hpp_j2,
     struct_hpp_j2,
@@ -68,27 +68,44 @@ HEADER_ONLY_CLASSES = [
     "native_tables",
 ]
 
-# How many root_<n>.cpp files Root's per-class members are spread across, and
-# native_class_ops_<n>.cpp files the .led code (--split): enough that each
-# compiles in a fraction of what one file of
-# every class would need, few enough that root.hpp, which each includes,
-# isn't compiled many more times over.
-DEFAULT_SPLIT = 8
+# About how much generated code goes in one root_<n>.cpp, in characters, and
+# in one native_class_ops_<n>.cpp, in stored values (_stored_value_count).
+# There are as many files as that takes, however many classes extensions
+# add: small enough that three compile at once on a CI runner, large enough
+# that root.hpp, which each includes, isn't compiled many more times.
+ROOT_FILE_SIZE = 70_000
+NATIVE_CLASS_OPS_FILE_SIZE = 95
 
 
-def write_root(schema: Schema, output_dir: str, split: int) -> None:
-    """root.hpp, root.cpp and root_0.cpp ... root_<split - 1>.cpp
-    (root_hpp_j2.py), each class's members in the file the split gives it.
-    Every file is written, an empty one if it gets no class, so the build
-    can list them."""
+def root_groups(schema: Schema) -> List[List[Klass]]:
+    """The classes whose members each root_<n>.cpp holds."""
+    template = jinja2.Template(root_hpp_j2.SOURCE_CLASSES_TEMPLATE)
+    classes = schema.get_pool_classes()
+    sizes = [len(template.render(schema=schema, emit=emitters, classes=[klass])) for klass in classes]
+    return split_to_size(classes, sizes, ROOT_FILE_SIZE)
+
+
+def native_class_ops_groups(schema: Schema) -> List[List[Klass]]:
+    """The classes whose .led code each native_class_ops_<n>.cpp holds."""
+    classes = schema.get_persistent_pool_classes()
+    sizes = [_stored_value_count(schema, klass) for klass in classes]
+    return split_to_size(classes, sizes, NATIVE_CLASS_OPS_FILE_SIZE)
+
+
+def file_counts(schema: Schema) -> Dict[str, int]:
+    """How many <stem>_<n>.cpp files generate() writes, by stem. `schema`
+    must be valid and linked."""
+    return {"root": len(root_groups(schema)), "native_class_ops": len(native_class_ops_groups(schema))}
+
+
+def write_root(schema: Schema, output_dir: str) -> None:
+    """root.hpp, root.cpp and each root_<n>.cpp (root_hpp_j2.py)."""
     with open(f"{output_dir}/root.hpp", "w") as f:
         f.write(jinja2.Template(root_hpp_j2.TEMPLATE).render(schema=schema, emit=emitters))
     with open(f"{output_dir}/root.cpp", "w") as f:
         f.write(jinja2.Template(root_hpp_j2.SOURCE_COMMON_TEMPLATE).render(schema=schema, emit=emitters))
     classes_template = jinja2.Template(root_hpp_j2.SOURCE_CLASSES_TEMPLATE)
-    classes = schema.get_pool_classes()
-    sizes = [len(classes_template.render(schema=schema, emit=emitters, classes=[klass])) for klass in classes]
-    for n, group in enumerate(split_by_size(classes, sizes, split)):
+    for n, group in enumerate(root_groups(schema)):
         with open(f"{output_dir}/root_{n}.cpp", "w") as f:
             f.write(classes_template.render(schema=schema, emit=emitters, classes=group))
 
@@ -103,14 +120,10 @@ def _stored_value_count(schema: Schema, klass: Klass, within: frozenset = frozen
     return 1 + sum(_stored_value_count(schema, embedded[f.type], within) if f.type in embedded else 1 for f in klass.get_struct_fields())
 
 
-def write_native_class_ops(schema: Schema, output_dir: str, split: int) -> None:
-    """native_class_ops_0.cpp ... native_class_ops_<split - 1>.cpp: each
-    persistent pooled class's .led save and load code in one of them. Every
-    file is written, as write_root's are."""
+def write_native_class_ops(schema: Schema, output_dir: str) -> None:
+    """Each native_class_ops_<n>.cpp, with its classes' .led save and load code."""
     template = jinja2.Template(native_class_ops_cpp_j2.TEMPLATE)
-    classes = schema.get_persistent_pool_classes()
-    sizes = [_stored_value_count(schema, klass) for klass in classes]
-    for n, group in enumerate(split_by_size(classes, sizes, split)):
+    for n, group in enumerate(native_class_ops_groups(schema)):
         with open(f"{output_dir}/native_class_ops_{n}.cpp", "w") as f:
             f.write(template.render(schema=schema, classes=group))
 
@@ -209,7 +222,6 @@ def generate(
     update_snapshot: bool = False,
     migrations_dir: Optional[str] = None,
     extensions: Optional[List[extension_schema.ExtensionSchema]] = None,
-    split: int = DEFAULT_SPLIT,
 ) -> int:
     """
     Generate C++ code based on the schema.
@@ -330,8 +342,8 @@ def generate(
         header_file = f"{output_dir}/{klass}.hpp"
         with open(header_file, "w") as f:
             f.write(supplementary_templates[f"{klass}.hpp"].render(schema=schema, emit=emitters))
-    write_root(schema, output_dir, split)
-    write_native_class_ops(schema, output_dir, split)
+    write_root(schema, output_dir)
+    write_native_class_ops(schema, output_dir)
 
     descriptor_json = schema_descriptor.descriptor_json(descriptor)
     delimiter = "LEDESC"

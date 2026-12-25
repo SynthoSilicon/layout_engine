@@ -1,5 +1,5 @@
 TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
-// (codegen --target tcl --split N). One of N search_<n>.cpp files, each
+// (codegen --target tcl). One of several search_<n>.cpp files, each
 // with a share of the classes' le::edit get_<type> searches. The default
 // scope, when no `of_` parent is valid, comes from codegen/codegen/tcl_scope.py.
 #include "api_internal.hpp"

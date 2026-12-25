@@ -1,5 +1,5 @@
 TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
-// (codegen --target tcl --split N). One of N edit_ops_<n>.cpp files, each
+// (codegen --target tcl). One of several edit_ops_<n>.cpp files, each
 // with a share of the classes' le::edit create/update/delete ops.
 // Bodies: codegen/emitters/edit_ops.py.
 #include "edit_ops_internal.hpp"

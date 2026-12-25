@@ -23,11 +23,13 @@ codegen --schema <path to schema file> --output <backend src dir> --target tcl
 @click.option(
     "-t",
     "--target",
-    type=click.Choice(["database", "tcl", "render", "makemigration", "checkmigrations"]),
+    type=click.Choice(["database", "tcl", "render", "filecounts", "makemigration", "checkmigrations"]),
     default="database",
     help="'database' (default): the object-pool database (structs/pools/root) into --output directly. "
     "'tcl' - the generated TCL/SWIG property-reading surface into {output}/api and {output}/tcl. "
     "'render' - the renderer's purpose registry (view_layer_purpose.hpp) into --output directly. "
+    "'filecounts' - write nothing, and print how many numbered files each per-class source takes "
+    "(root=8: root_0.cpp to root_7.cpp), which CMake lists at configure time. "
     "'makemigration' - draft the migration to the current schema version (needs --name). "
     "'checkmigrations' - only check the migration chain.",
 )
@@ -63,14 +65,6 @@ codegen --schema <path to schema file> --output <backend src dir> --target tcl
     help="An extension directory whose le_extension.toml declares a schema; repeat in dependency order. "
     "Its classes are merged into the generated code.",
 )
-@click.option(
-    "--split",
-    type=click.IntRange(min=1),
-    default=None,
-    help="How many files per-class code is spread across: root_<n>.cpp and native_class_ops_<n>.cpp ('database' target, default "
-    f"{generator.DEFAULT_SPLIT}); edit_ops_<n>.cpp, search_<n>.cpp and edit_ops_generated_test_<n>.cpp ('tcl' target, "
-    f"default {tcl_generator.DEFAULT_SPLIT}).",
-)
 def cli(
     schema: str,
     output: str | None,
@@ -83,7 +77,6 @@ def cli(
     non_interactive: bool,
     extension_dirs: tuple,
     migrate_extension: str | None,
-    split: int | None,
 ):
     """
     Generate code from a schema file.
@@ -93,7 +86,8 @@ def cli(
         format="%(levelname)s: %(message)s",
     )
     logger: logging.Logger = logging.getLogger("codegen")
-    logger.info(f"Generating {target} code from schema {schema} to output directory {output}")
+    if target != "filecounts":
+        logger.info(f"Generating {target} code from schema {schema} to output directory {output}")
     schema_dir = Path(schema).resolve().parent
     history_dir = history or str(schema_dir / "schema_history")
     migrations_dir = migrations or str(schema_dir / "migrations")
@@ -130,7 +124,13 @@ def cli(
     elif target == "checkmigrations":
         exit_code = generator.check_migrations_only(load_schema(), history_dir, migrations_dir, logger, extensions)
     elif target == "tcl":
-        exit_code = tcl_generator.generate(load_schema(), output, logger, split=split or tcl_generator.DEFAULT_SPLIT)
+        exit_code = tcl_generator.generate(load_schema(), output, logger)
+    elif target == "filecounts":
+        loaded = load_schema()
+        exit_code = 0 if tcl_generator.link_and_check(loaded, logger) else 1
+        if exit_code == 0:
+            for stem, count in {**generator.file_counts(loaded), **tcl_generator.file_counts(loaded)}.items():
+                click.echo(f"{stem}={count}")
     elif target == "render":
         exit_code = render_generator.generate(load_schema(), output, logger)
     else:
@@ -142,7 +142,6 @@ def cli(
             update_snapshot=update_snapshot,
             migrations_dir=migrations_dir,
             extensions=extensions,
-            split=split or generator.DEFAULT_SPLIT,
         )
     if exit_code != 0:
         logger.error(f"codegen {target} failed.")
