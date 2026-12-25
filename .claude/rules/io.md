@@ -16,7 +16,10 @@ paths:
 - `SVReader`: SystemVerilog/Verilog into the logical model via the slang
   frontend. `read_netlist` elaborates (accurate, intolerant of errors);
   `read_rtl` is syntax-only and stores unsupported content on
-  `Instance.rtl_text`. Both end with `link_unresolved_instances`, which is
+  `Instance.rtl_text`. Before elaborating, `read_netlist` takes simple
+  instances of leaf cells out of the syntax trees and connects them itself
+  (`leaf_instances.*`), which is most of a flat netlist's memory; whatever
+  it isn't sure slang would connect the same way stays for slang. Both end with `link_unresolved_instances`, which is
   re-runnable so a later LEF read can resolve standard cells.
 - Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
