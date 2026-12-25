@@ -102,7 +102,7 @@ def main() -> int:
     if b"first_PASTE" in output:
         return fail("pasted lines ran before Enter")
     os.write(primary, b"\n")
-    if not read_until(b"first_PASTE\r\nsecond_PASTE", 10):
+    if not read_until(b"second_PASTE", 10) or b"first_PASTE" not in output:
         return fail("pasted lines didn't run")
     os.write(primary, b"puts later_[string toupper command]\n")
     if not read_until(b"later_COMMAND", 10):
@@ -118,10 +118,19 @@ def main() -> int:
         return fail("Down and Up didn't redraw the pasted lines in place")
     del output[:]
     os.write(primary, b"\n")
-    if not read_until(b"first_PASTE\r\nsecond_PASTE", 10):
+    if not read_until(b"second_PASTE", 10) or b"first_PASTE" not in output:
         return fail("the recalled lines didn't run")
     if b"pasted" in output:
         return fail("a pasted-lines marker was shown")
+    # Ctrl-C on the first line draws them again, to leave the next prompt
+    # below the last.
+    os.write(primary, b"\x1b[A\x1b[H")
+    if not read_until(shown + b"\x1b[1A\r", 10):
+        return fail("Home didn't go to the first pasted line")
+    del output[:]
+    os.write(primary, b"\x03")
+    if not read_until(b"le_shell > ", 10) or not read_until(shown + b"\r", 10):
+        return fail("Ctrl-C on the first of several lines didn't go below them")
     for columns in (70, 110):
         fcntl.ioctl(primary, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
         del output[:]

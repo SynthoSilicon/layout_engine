@@ -213,7 +213,7 @@ TEST(LineDisplay, RedrawsMatchWhatTheTerminalShowsForTheText)
     for (int run = 0; run < 300; ++run)
     {
         const std::size_t columns = 6 + below(30);
-        Terminal terminal(columns, 200);
+        Terminal terminal(columns, 60);
         EditedLine line(columns);
         for (int step = 0; step < 10; ++step)
         {
@@ -246,13 +246,13 @@ TEST(LineDisplay, RedrawsMatchWhatTheTerminalShowsForTheText)
 
             ++compared;
             line.set(text, cursor);
-            terminal.send(draw_line(line.state, 200, true, true));
+            terminal.send(draw_line(line.state, 60, true, true));
 
-            Terminal expected(columns, 200);
+            Terminal expected(columns, 60);
             expected.send(raw);
             ASSERT_EQ(terminal.text(), expected.text()) << "run " << run << " step " << step << ": " << text;
 
-            Terminal at_cursor(columns, 200);
+            Terminal at_cursor(columns, 60);
             at_cursor.send(raw.substr(0, raw_cursor));
             std::size_t row = at_cursor.row;
             std::size_t column = at_cursor.column;
