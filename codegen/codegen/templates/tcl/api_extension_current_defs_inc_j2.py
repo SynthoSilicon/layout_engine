@@ -6,6 +6,7 @@ TEMPLATE = """// GENERATED - do not edit by hand. The build regenerates it
 {% set snake = klass.to_snake_case() %}
 {{klass.name}}Id ExtensionContext::current_{{snake}}() const
 {
+    deliver_waiting_edits(handle_);
     std::shared_lock<std::shared_mutex> lock(handle_->mutex_);
     return handle_->current_{{snake}}_id;
 }

@@ -63,6 +63,8 @@ namespace le::editing
                 return;
             recording_.emplace(std::move(label));
             recalled_ = recalled;
+            step_began_at_ = root_.change_log().end_sequence();
+            scopes_.clear();
         }
 
         /// @brief Ends the recording step (a no-op if none is open). A
@@ -76,7 +78,7 @@ namespace le::editing
             if (!recording_)
                 return 0;
 
-            const size_t failed = succeeded ? 0 : rollback_to(0);
+            const size_t failed = succeeded ? 0 : roll_back(0, step_began_at_);
             Transaction txn = std::move(*recording_);
             recording_.reset();
             if (recalled_)
@@ -108,6 +110,8 @@ namespace le::editing
             recording_.emplace(std::move(undo_stack_.back()));
             undo_stack_.pop_back();
             recalled_ = false;
+            step_began_at_ = root_.change_log().end_sequence();
+            scopes_.clear();
             return true;
         }
 
@@ -116,7 +120,10 @@ namespace le::editing
         StepScope open_scope(std::string label, bool recalled = true)
         {
             if (recording_)
+            {
+                scopes_.push_back({recording_->size(), root_.change_log().end_sequence()});
                 return {.owns = false, .mark = recording_->size()};
+            }
             begin(std::move(label), recalled);
             return {.owns = true};
         }
@@ -128,8 +135,23 @@ namespace le::editing
         {
             if (scope.owns)
                 return end(succeeded);
-            return succeeded ? 0 : rollback_to(scope.mark);
+            // Scopes close newest first, so any above this one were never
+            // closed.
+            while (!scopes_.empty() && scopes_.back().mark > scope.mark)
+                scopes_.pop_back();
+            uint64_t began_at = step_began_at_;
+            if (!scopes_.empty() && scopes_.back().mark == scope.mark)
+            {
+                began_at = scopes_.back().began_at;
+                scopes_.pop_back();
+            }
+            return succeeded ? 0 : roll_back(scope.mark, began_at);
         }
+
+        /// @brief The change-log sequences of the last failed step or scope,
+        /// its edits and their reversal both, once: [begin, end), if it had
+        /// edits to undo.
+        std::optional<std::pair<uint64_t, uint64_t>> take_rolled_back() { return std::exchange(rolled_back_, std::nullopt); }
 
         /// @brief Undoes and drops the recording step's steps after the
         /// first `mark`, newest first. Returns how many couldn't be undone.
@@ -166,6 +188,10 @@ namespace le::editing
         {
             if (recording_)
                 recording_->clear(root_);
+            // What the open scopes did before now can't be rolled back.
+            step_began_at_ = root_.change_log().end_sequence();
+            for (OpenScope &scope : scopes_)
+                scope.began_at = step_began_at_;
             ended_at_.reset();
             release_all(undo_stack_);
             release_all(redo_stack_);
@@ -192,6 +218,15 @@ namespace le::editing
             return result;
         }
 
+        size_t roll_back(size_t mark, uint64_t began_at)
+        {
+            if (!recording_ || recording_->size() <= mark)
+                return 0;
+            const size_t failed = rollback_to(mark);
+            rolled_back_ = {began_at, root_.change_log().end_sequence()};
+            return failed;
+        }
+
         void release_all(std::deque<Transaction> &stack)
         {
             for (Transaction &txn : stack)
@@ -211,7 +246,17 @@ namespace le::editing
 
         Root &root_;
         size_t undo_limit_ = kDefaultUndoLimit;
+        // An open joining scope, and the change-log sequence it opened at.
+        struct OpenScope
+        {
+            size_t mark;
+            uint64_t began_at;
+        };
+
         std::optional<Transaction> recording_;
+        uint64_t step_began_at_ = 0;
+        std::vector<OpenScope> scopes_;
+        std::optional<std::pair<uint64_t, uint64_t>> rolled_back_;
         bool recalled_ = true;
         // The change-log sequence when end() last pushed a step, until an
         // undo or redo: resume_last() reopens it only if nothing followed.

@@ -30,6 +30,15 @@ expect "cleared" [demo_clear_markers] 1
 undo
 expect "after undo" [demo_marker_count] 1
 
+# What the mutation listener counts is up to date later in the same line.
+expect "a change seen in its own line" [le_repl_eval {
+    set before [get_properties [get_layouts] .demo_marker_changes]
+    demo_add_marker same_line -at {2 2} -size 2
+    set after [get_properties [get_layouts] .demo_marker_changes]
+    expr {$after - $before}
+}] 1
+undo
+
 # Help is registered like a core command's.
 if {![string match "*-size*" [man demo_add_marker]]} {
     error "demo_add_marker has no help"

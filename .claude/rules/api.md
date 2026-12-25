@@ -81,5 +81,12 @@ typed LEF/DEF/Verilog read is one step over its creation journal
   history releases its slots.
 - `dispatch_mutation_listeners` (extension.cpp) runs after the lock is released
   (at the end of a typed command) and reopens the step that made the changes
-  (`resume_last`), so a listener's edits undo with them. An undo's or redo's
-  changes are flagged `MutationEvent::replay`.
+  (`resume_last`), so a listener's edits undo with them. An undo's, a redo's
+  or a rollback's changes are flagged `MutationEvent::replay`.
+- Inside a step, `le::ext::deliver_waiting_edits` calls listeners early, on the
+  step's own thread: `ExtensionContext` before it opens a view, `Session::read`,
+  and Tcl before an extension's command or one that reads computed properties.
+  `Transaction` calls it before its savepoint, so that failing doesn't undo what
+  listeners did about earlier edits. A new way for an extension to read has to
+  call it too; core reads (`ReadView(handle)`) don't, so a loop of edits stays
+  one call.

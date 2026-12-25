@@ -1540,8 +1540,12 @@ int end_command(int succeeded)
     return 0;
 }
 
-long long command_scope_begin(const char *label)
+long long command_scope_begin(const char *label, int reads)
 {
+    // Before the savepoint, so what listeners edit in response to earlier
+    // commands outlives this one failing.
+    if (reads == 2 || (reads == 1 && le::ext::registry().computes_properties()))
+        le::ext::deliver_waiting_edits(session());
     const le::editing::StepScope scope = write_view().begin_command_scope(label ? label : "");
     return scope.owns ? -1 : static_cast<long long>(scope.mark);
 }

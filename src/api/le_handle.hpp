@@ -160,8 +160,12 @@ struct LeHandle
     // the dispatching thread loops on. `delivered` is the change-log
     // sequence listeners have been told up to (under `mutex`);
     // `own_changes` the [begin, end) sequences listeners made themselves,
-    // left out of the next event, and `replays` those an undo or redo made,
-    // delivered with MutationEvent::replay set (both under mutex_).
+    // left out of the next event, and `replays` those an undo, a redo
+    // or a rollback made, delivered with MutationEvent::replay set (both
+    // under mutex_). `edited` is the sequence after the last edit that
+    // wasn't a listener's, `told` the one listeners have finished being told
+    // up to, so edits are waiting while edited > told: read without a lock
+    // by le::ext::deliver_waiting_edits.
     // A dispatch reopens the step that made the changes it delivers
     // (CommandHistory::resume_last), so listeners' edits join it.
     struct MutationDispatch
@@ -170,6 +174,8 @@ struct LeHandle
         std::atomic<bool> pending{false};
         std::atomic<std::thread::id> thread{};
         uint64_t delivered = 0;
+        std::atomic<uint64_t> edited{0};
+        std::atomic<uint64_t> told{0};
         std::vector<std::pair<uint64_t, uint64_t>> own_changes;
         std::vector<std::pair<uint64_t, uint64_t>> replays;
     } mutation_dispatch;
@@ -180,10 +186,13 @@ struct LeHandle
     void note_write_finished(uint64_t begin)
     {
         const uint64_t end = root.change_log().end_sequence();
-        if (end != begin && mutation_dispatch.thread.load(std::memory_order_relaxed) == std::this_thread::get_id())
+        if (end == begin)
+            return;
+        if (mutation_dispatch.thread.load(std::memory_order_relaxed) == std::this_thread::get_id())
             mutation_dispatch.own_changes.emplace_back(begin, end);
-        if (end != begin)
-            patch_connectivity();
+        else
+            mutation_dispatch.edited.store(end);
+        patch_connectivity();
     }
 
     // Brings each cached connectivity nobody else holds up to date with
@@ -233,6 +242,9 @@ struct LeHandle
     // mutation it makes. Written under render_needed_mutex_; read
     // lock-free by renders_held().
     std::atomic<bool> renders_held_{false};
+    // The thread running that command, or none: the one whose reads
+    // deliver waiting edits to mutation listeners before it ends.
+    std::atomic<std::thread::id> renders_held_by_{};
     // Set by cancel_render_wait; wakes a waiter even while renders are
     // held, so window teardown never waits on a command that won't end
     // (a typed `exit` never reaches end_command). Under
@@ -298,6 +310,7 @@ struct LeHandle
     {
         std::lock_guard<std::mutex> lock(render_needed_mutex_);
         renders_held_ = true;
+        renders_held_by_ = std::this_thread::get_id();
     }
 
     void release_renders()
@@ -305,11 +318,13 @@ struct LeHandle
         {
             std::lock_guard<std::mutex> lock(render_needed_mutex_);
             renders_held_ = false;
+            renders_held_by_ = std::thread::id{};
         }
         render_needed_cv_.notify_one();
     }
 
     bool renders_held() const { return renders_held_.load(std::memory_order_relaxed); }
+    bool renders_held_by_this_thread() const { return renders_held_by_.load(std::memory_order_relaxed) == std::this_thread::get_id(); }
 
     // Process-wide cap on how many threads
     // oneTBB's default arena may use for this handle's pipeline flow

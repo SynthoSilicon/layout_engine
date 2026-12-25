@@ -110,8 +110,19 @@ proc le_repl_eval {command} {
 # they are. A proc redefined later loses its trace.
 set ::_rollback_scopes {}
 
-proc _rollback_enter {command op} {
-    lappend ::_rollback_scopes [command_scope_begin $command]
+# `reads` is command_scope_begin's: extensions hear of earlier edits before
+# a command that may read what they keep.
+proc _rollback_enter {reads command op} {
+    lappend ::_rollback_scopes [command_scope_begin $command $reads]
+}
+
+proc _rollback_traced {name} {
+    foreach trace [trace info execution ::$name] {
+        if {[lindex $trace 1 0] eq "_rollback_enter"} {
+            return 1
+        }
+    }
+    return 0
 }
 
 proc _rollback_leave {command code result op} {
@@ -121,14 +132,21 @@ proc _rollback_leave {command code result op} {
 }
 
 # Traces every registered command that isn't traced yet. Called at the
-# end of this file and again by le_shell after extensions' procs files.
-proc _trace_rollback_commands {} {
+# end of this file for the core's (`owner` core) and again by le_shell for
+# extensions' after sourcing their procs files.
+proc _trace_rollback_commands {{owner extension}} {
     foreach name [dict keys $::command_help] {
         if {$name in {le_repl_eval source undo redo} || [info commands ::$name] eq ""
-            || {enter _rollback_enter} in [trace info execution ::$name]} {
+            || [_rollback_traced $name]} {
             continue
         }
-        trace add execution $name enter _rollback_enter
+        # dump_png draws extensions' overlays.
+        if {$owner ne "core" || $name eq "dump_png"} {
+            set reads 2
+        } else {
+            set reads [expr {[string match get_* $name] || $name eq "report_properties"}]
+        }
+        trace add execution $name enter [list _rollback_enter $reads]
         trace add execution $name leave _rollback_leave
     }
 }
@@ -3652,4 +3670,4 @@ proc update_instance {id args} {
 }
 register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known; an empty value clears it}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance; an empty value clears it}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it}}} {-source_file {type str required 0 description {The file rtl_text came from, if known; an empty value clears it}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available; an empty value clears it}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
-_trace_rollback_commands
+_trace_rollback_commands core

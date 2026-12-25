@@ -122,12 +122,14 @@ namespace
         ctx.canvas().stroke_circle(origin.x, origin.y, 8.0);
     }
 
-    // Called after every database change, from any source (Tcl, the GUI,
-    // undo, another extension), with what changed. It runs with no lock
-    // held, so it may read() and write(). Its edits join the undo step of
-    // the change that triggered them. `event.replay` marks an undo or redo:
-    // update your own state then, but don't edit, since your earlier edits
-    // are replayed with it. Here it only counts marker changes, replays
+    // Called after the database changes, from any source (Tcl, the GUI,
+    // undo, another extension), with what changed: once for a typed line,
+    // or sooner if an extension's command or a view of its ExtensionContext
+    // follows an edit in it, so the state kept here is up to date there. It
+    // runs with no lock held, so it may read() and write(). Its edits join
+    // the undo step of the change that triggered them. `event.replay` marks
+    // an undo, a redo or a failed command's rollback: update your own state
+    // then, but don't edit, since your earlier edits are replayed with it. Here it only counts marker changes, replays
     // included.
     void on_mutation(le::ext::ExtensionContext &ctx, const le::ext::MutationEvent &event)
     {

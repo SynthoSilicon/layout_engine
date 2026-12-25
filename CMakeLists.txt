@@ -1334,6 +1334,13 @@ foreach directory [::tcl::tm::path list] {
     target_link_libraries(random_edits_tests PRIVATE le_sdk_tcl_shim api pipelines editing le::extension_sdk fmt::fmt spdlog::spdlog GTest::gtest_main)
     gtest_discover_tests(random_edits_tests)
 
+    # An extension's listener and the edits of one typed line
+    # (src/tcl/tests/extension_edits_test.cpp), through the linked shim too.
+    add_executable(extension_edits_tests src/tcl/tests/extension_edits_test.cpp)
+    target_include_directories(extension_edits_tests PRIVATE src/api src/tcl)
+    target_link_libraries(extension_edits_tests PRIVATE le_sdk_tcl_shim api pipelines editing le::extension_sdk fmt::fmt spdlog::spdlog GTest::gtest_main)
+    gtest_discover_tests(extension_edits_tests)
+
     # `le`, the package manager, frozen by PyInstaller into one executable
     # with Layout Engine's release key and version, so a release user needs
     # no Python of their own.
