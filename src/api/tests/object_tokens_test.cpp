@@ -73,12 +73,42 @@ TEST_F(TokenFixture, ANameWithASlashResolvesPlainOrEscapedInTheCurrentSchematic)
         le::WriteView view = session.write();
         slash = view.unrecorded_root().create_instance({.schematic = top_schematic, .name = "u/slash"});
     }
-    EXPECT_EQ(token(slash), "instance:u/slash");
+    EXPECT_EQ(token(slash), "instance:u\\/slash");
     const le::ReadView view = session.read();
     EXPECT_EQ(view.resolve_token("instance:u/slash"), le::ObjectId(slash));
     EXPECT_EQ(view.resolve_token("instance:u\\/slash"), le::ObjectId(slash));
     EXPECT_FALSE(view.resolve_token("instance:u\\/nope"));
     EXPECT_FALSE(view.resolve_token("instance:"));
+}
+
+// A flattened netlist's names hold "/", so one can read the same as the
+// path to another object.
+TEST_F(TokenFixture, AFlatNameAndAPathThatReadTheSameHaveTheirOwnTokens)
+{
+    le::InstanceId flat;
+    le::NetId flat_net, backslash_net;
+    le::PinId nested_pin, flat_pin, slash_pin;
+    {
+        le::WriteView view = session.write();
+        le::Root &root = view.unrecorded_root();
+        flat = root.create_instance({.schematic = top_schematic, .name = "u_mid/u_leaf"});
+        flat_net = root.create_net({.schematic = top_schematic, .name = "u_mid/n3"});
+        backslash_net = root.create_net({.schematic = top_schematic, .name = "a\\b"});
+        nested_pin = root.create_pin({.instance = u_leaf, .name = "Z"});
+        flat_pin = root.create_pin({.instance = flat, .name = "Z"});
+        slash_pin = root.create_pin({.instance = u_mid, .name = "u_leaf/Z"});
+    }
+    const std::vector<std::pair<le::ObjectId, std::string>> expected = {
+        {u_leaf, "instance:u_mid/u_leaf"},   {flat, "instance:u_mid\\/u_leaf"},     {n3, "net:u_mid/n3"},
+        {flat_net, "net:u_mid\\/n3"},        {backslash_net, "net:a\\\\b"},         {nested_pin, "pin:u_mid/u_leaf/Z"},
+        {flat_pin, "pin:u_mid\\/u_leaf/Z"}, {slash_pin, "pin:u_mid/u_leaf\\/Z"},
+    };
+    for (const auto &[id, text] : expected)
+    {
+        EXPECT_EQ(token(id), text);
+        EXPECT_EQ(session.read().resolve_token(text), id) << text;
+    }
+    EXPECT_EQ(session.read().resolve_token("net:a\\b"), le::ObjectId(backslash_net)) << "typed as it is, with no `ab` to name";
 }
 
 TEST_F(TokenFixture, FriendlyNamesResolveAsTheCommandsResolveThem)

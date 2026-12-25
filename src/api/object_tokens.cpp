@@ -60,7 +60,7 @@ namespace le::tokens
     std::string schematic_token_name(const Lookup &lk, SchematicId owner, const std::string &name)
     {
         if (owner == lk.schematic)
-            return name;
+            return hierarchy::escape_segment(name);
         if (!lk.occurrence.empty())
         {
             const std::vector<SchematicId> reached = hierarchy::occurrence_schematics(lk.root, lk.schematic, lk.occurrence);
@@ -74,7 +74,7 @@ namespace le::tokens
         }
         const auto &paths = schematic_paths(lk);
         const auto it = paths.find(owner);
-        return it == paths.end() ? name : it->second + hierarchy::escape_segment(name);
+        return (it == paths.end() ? std::string() : it->second) + hierarchy::escape_segment(name);
     }
 
     Occurrence named_occurrence(const Lookup &lk, const ObjectId &id)

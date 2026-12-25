@@ -90,10 +90,11 @@ namespace le::tokens
         return std::string(prefix) + std::to_string(pack(id));
     }
 
-    /// @brief `name` as named from the current Schematic: itself when
-    /// `owner` is current, else its escaped Instance path from there - the
-    /// path of `lk.occurrence` when that walk reaches `owner`, else the
-    /// shortest.
+    /// @brief `name` as named from the current Schematic, a '/' or '\' in it
+    /// escaped so that it can't be read as a path: `u\/slash` for the
+    /// current Schematic's `u/slash`. When `owner` isn't current, below its
+    /// escaped Instance path from there - the path of `lk.occurrence` when
+    /// that walk reaches `owner`, else the shortest.
     std::string schematic_token_name(const Lookup &lk, SchematicId owner, const std::string &name);
 
     /// @brief The occurrence `id`'s token names it in: the Instances from
@@ -109,25 +110,28 @@ namespace le::tokens
     /// which is in the current one); invalid for a path that leads nowhere.
     SchematicId schematic_of_token_name(const Lookup &lk, const std::string &name, std::string &leaf, Occurrence &walked);
 
-    /// @brief An exact name in the current Schematic first, so a name that
-    /// itself contains "/" still resolves, else an exact Instance path
-    /// from there, its segments escaped as in a path (`u\/slash` is the
-    /// current Schematic's `u/slash`). Sets `lk.occurrence` to the path
-    /// walked to a found object.
+    /// @brief The object an Instance path from the current Schematic names,
+    /// its segments escaped as schematic_token_name writes them; else the
+    /// current Schematic's object of exactly that name, so a name holding
+    /// "/" can be typed unescaped when no path reads the same. Sets
+    /// `lk.occurrence` to the path walked to a found object.
     template <typename IdT, typename ByNameFn>
     IdT schematic_object_by_token_name(const Lookup &lk, const std::string &name, ByNameFn &&by_name)
     {
-        if (const IdT id = by_name(lk.root, lk.schematic, name); id.valid())
+        if (name.find_first_of("/\\") != std::string::npos)
         {
-            lk.occurrence = {};
-            return id;
+            std::string leaf;
+            Occurrence walked;
+            const SchematicId owner = schematic_of_token_name(lk, name, leaf, walked);
+            if (const IdT id = owner.valid() ? by_name(lk.root, owner, leaf) : IdT{}; id.valid())
+            {
+                lk.occurrence = std::move(walked);
+                return id;
+            }
         }
-        std::string leaf;
-        Occurrence walked;
-        const SchematicId owner = schematic_of_token_name(lk, name, leaf, walked);
-        const IdT id = owner.valid() ? by_name(lk.root, owner, leaf) : IdT{};
+        const IdT id = by_name(lk.root, lk.schematic, name);
         if (id.valid())
-            lk.occurrence = std::move(walked);
+            lk.occurrence = {};
         return id;
     }
 

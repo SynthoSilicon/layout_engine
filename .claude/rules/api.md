@@ -33,7 +33,8 @@ tables, session-only). Shared helpers are in `api_internal.hpp`
 - **Tokens** (`layer:M1`, `net:u1/n3`) resolve and format in
   `object_tokens.hpp` (`le::tokens`), shared by Tcl and `resolve_token`. A
   token below the current Schematic names an occurrence (`le::Occurrence`, the
-  Instances walked): resolving sets `Lookup::occurrence`, and formatting names
+  Instances walked), and a `/` within a name is escaped (`net:u1\/n3`), in the
+  current Schematic too: resolving sets `Lookup::occurrence`, and formatting names
   objects of Schematics on that walk by its path, so results stay in the
   placement the input named (Schematics are shared per Design). Path searches
   return one token per occurrence.
