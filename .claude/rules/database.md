@@ -43,10 +43,12 @@ an `XxxId` `{index, generation}` handle and a generational `Pool`, unless
 `has_pool=False` (an embedded value type like `Point`). `Root` owns every
 pool and index: `create_x`/`get_x`/`update_x`/`delete_x`, each `update_x`
 parameter a `std::optional` (present means apply). Its per-class members
-compile once, in `LE_ROOT_SPLIT` `root_<n>.cpp` files, since every
-translation unit includes `root.hpp`: don't make them inline. Each class's
-`.led` save and load code is in as many `native_class_ops_<n>.cpp`, which the
-`io` library compiles.
+compile once, in the `root_<n>.cpp` files, since every translation unit
+includes `root.hpp`: don't make them inline. Each class's `.led` save and
+load code is in `native_class_ops_<n>.cpp`, which the `io` library compiles.
+How many files of each numbered kind there are follows from the size of the
+code (`codegen/codegen/split.py`): CMake asks codegen (`--target filecounts`)
+each time it configures, so extensions' classes add files, not bigger ones.
 
 To change the schema, use the `regen-database` skill: codegen fingerprints it
 against `src/database/schema_history/` and fails the build on a change

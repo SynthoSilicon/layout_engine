@@ -603,11 +603,9 @@ include(cmake/le_extension_manifests.cmake)
 # history and migrations, beside its schema file.
 set(LE_CODEGEN_EXTENSION_ARGS "")
 set(LE_EXTENSION_SCHEMA_FILES "")
-set(LE_GENERATED_TESTS "")
 foreach(name IN LISTS LE_EXTENSIONS)
     if(LE_EXTENSION_${name}_SCHEMA)
         list(APPEND LE_CODEGEN_EXTENSION_ARGS --extension ${LE_EXTENSION_${name}_DIR})
-        list(APPEND LE_GENERATED_TESTS ${PROJECT_BINARY_DIR}/generated/api/edit_ops_generated_${name}_test.cpp)
         get_filename_component(schema_dir ${LE_EXTENSION_${name}_SCHEMA} DIRECTORY)
         file(GLOB extension_history CONFIGURE_DEPENDS ${schema_dir}/schema_history/*.json ${LE_EXTENSION_${name}_MIGRATIONS}/*.py)
         list(APPEND LE_EXTENSION_SCHEMA_FILES ${LE_EXTENSION_${name}_SCHEMA} ${LE_EXTENSION_${name}_MANIFEST} ${extension_history})
@@ -615,31 +613,6 @@ foreach(name IN LISTS LE_EXTENSIONS)
 endforeach()
 
 set(LE_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated)
-# Root's members are compiled in root.cpp plus LE_ROOT_SPLIT root_<n>.cpp
-# files, each class's in one of them, so no translation unit compiles every
-# class's and none that includes root.hpp compiles any.
-# Each class's .led save and load code is in as many
-# native_class_ops_<n>.cpp, which io compiles.
-set(LE_ROOT_SPLIT 8)
-set(LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root.cpp)
-set(LE_NATIVE_CLASS_OPS_SOURCES "")
-math(EXPR le_root_last "${LE_ROOT_SPLIT} - 1")
-foreach(n RANGE ${le_root_last})
-    list(APPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root_${n}.cpp)
-    list(APPEND LE_NATIVE_CLASS_OPS_SOURCES ${LE_GENERATED_DIR}/database/native_class_ops_${n}.cpp)
-endforeach()
-# The classes' le::edit ops and searches likewise, in LE_API_SPLIT
-# edit_ops_<n>.cpp and search_<n>.cpp, and core classes' generated tests
-# (backend_tests) in as many edit_ops_generated_test_<n>.cpp.
-set(LE_API_SPLIT 4)
-set(LE_API_SOURCES "")
-set(LE_EDIT_OPS_TEST_SOURCES "")
-math(EXPR le_api_last "${LE_API_SPLIT} - 1")
-foreach(n RANGE ${le_api_last})
-    list(APPEND LE_API_SOURCES ${LE_GENERATED_DIR}/api/edit_ops_${n}.cpp ${LE_GENERATED_DIR}/api/search_${n}.cpp)
-    list(APPEND LE_EDIT_OPS_TEST_SOURCES ${LE_GENERATED_DIR}/api/edit_ops_generated_test_${n}.cpp)
-endforeach()
-list(APPEND LE_GENERATED_TESTS ${LE_EDIT_OPS_TEST_SOURCES})
 set(LE_SCHEMA ${CMAKE_CURRENT_SOURCE_DIR}/src/database/schema.py)
 file(GLOB_RECURSE LE_CODEGEN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/codegen/codegen/*.py)
 file(GLOB LE_SCHEMA_HISTORY CONFIGURE_DEPENDS
@@ -648,10 +621,56 @@ file(GLOB LE_SCHEMA_HISTORY CONFIGURE_DEPENDS
 )
 set(LE_CODEGEN ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/codegen
     ${Python3_EXECUTABLE} -m codegen.cli)
+
+# Per-class code is spread across numbered files, <stem>_0.cpp upwards, so no
+# translation unit compiles every class's. Codegen decides how many from the
+# size of the code, extensions' classes included, and CMake asks it here,
+# again whenever anything codegen reads has changed.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${LE_SCHEMA} ${LE_CODEGEN_SOURCES} ${LE_SCHEMA_HISTORY} ${LE_EXTENSION_SCHEMA_FILES})
+execute_process(
+    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --target filecounts ${LE_CODEGEN_EXTENSION_ARGS}
+    RESULT_VARIABLE le_file_counts_result
+    OUTPUT_VARIABLE le_file_counts
+    ERROR_VARIABLE le_file_counts_error
+)
+if(NOT le_file_counts_result EQUAL 0)
+    message(FATAL_ERROR "codegen can't generate code from ${LE_SCHEMA}:\n${le_file_counts_error}")
+endif()
+# The <dir>/<stem>_<n>.cpp files codegen writes, none for a stem it doesn't name.
+function(le_numbered_sources out dir stem)
+    set(sources "")
+    if(le_file_counts MATCHES "(^|\n)${stem}=([0-9]+)")
+        math(EXPR last "${CMAKE_MATCH_2} - 1")
+        foreach(n RANGE ${last})
+            list(APPEND sources ${LE_GENERATED_DIR}/${dir}/${stem}_${n}.cpp)
+        endforeach()
+    endif()
+    set(${out} ${sources} PARENT_SCOPE)
+endfunction()
+# Root's members: every class's in one of the numbered files, so nothing that
+# includes root.hpp compiles any.
+le_numbered_sources(LE_ROOT_SOURCES database root)
+list(PREPEND LE_ROOT_SOURCES ${LE_GENERATED_DIR}/database/root.cpp)
+# The .led save and load code, which io compiles.
+le_numbered_sources(LE_NATIVE_CLASS_OPS_SOURCES database native_class_ops)
+# The le::edit ops and searches.
+le_numbered_sources(LE_EDIT_OPS_SOURCES api edit_ops)
+le_numbered_sources(LE_SEARCH_SOURCES api search)
+set(LE_API_SOURCES ${LE_EDIT_OPS_SOURCES} ${LE_SEARCH_SOURCES})
+# The generated tests: core classes' in backend_tests, each extension's in its
+# <name>_generated_tests (cmake/le_extensions.cmake).
+le_numbered_sources(LE_EDIT_OPS_TEST_SOURCES api edit_ops_generated_test)
+set(LE_GENERATED_TESTS ${LE_EDIT_OPS_TEST_SOURCES})
+foreach(name IN LISTS LE_EXTENSIONS)
+    le_numbered_sources(LE_EXTENSION_${name}_GENERATED_TESTS api edit_ops_generated_${name}_test)
+    list(APPEND LE_GENERATED_TESTS ${LE_EXTENSION_${name}_GENERATED_TESTS})
+endforeach()
+
 add_custom_command(
     OUTPUT ${LE_GENERATED_DIR}/codegen.stamp
-    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/database --target database --split ${LE_ROOT_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
-    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl --split ${LE_API_SPLIT} ${LE_CODEGEN_EXTENSION_ARGS}
+    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/database --target database ${LE_CODEGEN_EXTENSION_ARGS}
+    COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR} --target tcl ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${LE_CODEGEN} --schema ${LE_SCHEMA} --output ${LE_GENERATED_DIR}/pipelines --target render ${LE_CODEGEN_EXTENSION_ARGS}
     COMMAND ${CMAKE_COMMAND} -E touch ${LE_GENERATED_DIR}/codegen.stamp
     BYPRODUCTS ${LE_GENERATED_TESTS} ${LE_ROOT_SOURCES} ${LE_NATIVE_CLASS_OPS_SOURCES} ${LE_API_SOURCES}

@@ -207,8 +207,8 @@ foreach(name IN LISTS LE_EXTENSIONS)
     endforeach()
     # Its classes' generated create/update/delete/undo tests (codegen, from
     # each field's example).
-    if(LE_EXTENSION_${name}_SCHEMA)
-        add_executable(${name}_generated_tests ${PROJECT_BINARY_DIR}/generated/api/edit_ops_generated_${name}_test.cpp)
+    if(LE_EXTENSION_${name}_GENERATED_TESTS)
+        add_executable(${name}_generated_tests ${LE_EXTENSION_${name}_GENERATED_TESTS})
         target_link_libraries(${name}_generated_tests PRIVATE le_extensions pipelines editing GTest::gtest_main)
         target_compile_options(${name}_generated_tests PRIVATE ${LE_COMPILE_OPTIONS})
         gtest_discover_tests(${name}_generated_tests TEST_PREFIX "${name}.")

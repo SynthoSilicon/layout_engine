@@ -7,6 +7,7 @@ codegen, invoked via `codegen --target tcl`.
 from logging import Logger
 from pathlib import Path
 import shutil
+from typing import Dict, List
 
 import jinja2
 
@@ -38,7 +39,7 @@ from codegen.templates.tcl import (
     le_tcl_shim_generated_hpp_j2,
     le_tcl_shim_generated_inc_j2,
 )
-from codegen.schema import TCL_CATEGORIES, Schema
+from codegen.schema import TCL_CATEGORIES, Klass, Schema
 from codegen.tcl_scope import (
     compute_search_scope,
     render_default_scope_cpp,
@@ -46,7 +47,7 @@ from codegen.tcl_scope import (
     render_of_check_cpp_query,
 )
 from codegen import edit_op_tests
-from codegen.split import split_by_size
+from codegen.split import split_to_size
 from codegen.validation import SchemaRuleSet
 
 
@@ -77,24 +78,69 @@ def get_search_scopes(classes, current_access_classes) -> dict:
     }
 
 
-# How many edit_ops_<n>.cpp, search_<n>.cpp and edit_ops_generated_test_<n>.cpp
-# files the classes' le::edit ops, searches and generated tests are each
-# spread across (--split). Each includes le_handle.hpp, which alone costs
-# about as much to compile as one file's share of the classes does.
-DEFAULT_SPLIT = 4
+# The per-class C++ sources: by stem, the template and about how much
+# generated code, in characters, goes in one <stem>_<n>.cpp. There are as
+# many files as that takes, however many classes extensions add. Each
+# includes le_handle.hpp, which alone costs about as much to compile as one
+# file's share of the classes does.
+CLASS_SOURCES = {
+    "edit_ops": (api_edit_ops_cpp_j2.TEMPLATE, 110_000),
+    "search": (api_search_cpp_j2.TEMPLATE, 30_000),
+}
 
 
-def generate(schema: Schema, output_dir: str, logger: Logger, split: int = DEFAULT_SPLIT) -> int:
-    """Generate the per-class surface into `output_dir`'s api/ (C++ view
-    and edit-op fragments) and tcl/ (SWIG, shim and procs) subdirectories,
-    each recreated from scratch."""
+def _template_context(schema: Schema, classes: List[Klass]) -> dict:
+    """What every template renders with. `schema` must be linked."""
+    current_access_classes = get_current_access_classes(schema)
+    by_name = {k.name: k for k in classes}
+    # Each class's parent fields paired with the parent class, for the
+    # generic parent dispatch - only parents that are TCL-readable have a kind.
+    parent_fields = {
+        k.name: [(f, by_name[f.type]) for f in k.get_parent_fields() if f.type in by_name] for k in classes
+    }
+    return dict(
+        parent_fields=parent_fields,
+        schema=schema,
+        classes=classes,
+        readable_classes=classes,
+        current_access_classes=current_access_classes,
+        search_scopes=get_search_scopes(classes, current_access_classes),
+        render_of_check_cpp=render_of_check_cpp,
+        render_of_check_cpp_query=render_of_check_cpp_query,
+        render_default_scope_cpp=render_default_scope_cpp,
+        emit=emitters,
+    )
 
+
+def _class_source_template(stem: str) -> jinja2.Template:
+    return jinja2.Template(CLASS_SOURCES[stem][0], trim_blocks=True, lstrip_blocks=True)
+
+
+def class_source_groups(stem: str, context: dict) -> List[List[Klass]]:
+    """The classes each <stem>_<n>.cpp holds."""
+    template = _class_source_template(stem)
+    sizes = [len(template.render(**{**context, "classes": [klass]})) for klass in context["classes"]]
+    return split_to_size(context["classes"], sizes, CLASS_SOURCES[stem][1])
+
+
+def file_counts(schema: Schema) -> Dict[str, int]:
+    """How many <stem>_<n>.cpp files generate() writes, by stem. `schema`
+    must have passed link_and_check."""
+    context = _template_context(schema, get_generated_classes(schema))
+    counts = {stem: len(class_source_groups(stem, context)) for stem in CLASS_SOURCES}
+    groups = edit_op_tests.test_groups(context["classes"], context["search_scopes"])
+    counts.update({edit_op_tests.file_stem(extension): len(parts) for extension, parts in groups.items()})
+    return counts
+
+
+def link_and_check(schema: Schema, logger: Logger) -> bool:
+    """Validate and link `schema`, logging whatever stops it generating."""
     logger.info("Validating schema ...")
     errors = SchemaRuleSet().validate(schema)
     if len(errors) > 0:
         for error in errors:
             logger.error(error.message)
-        return 1
+        return False
 
     schema.link()
 
@@ -103,14 +149,23 @@ def generate(schema: Schema, output_dir: str, logger: Logger, split: int = DEFAU
     for klass in unknown:
         logger.error(f"{klass.name}: tcl_category {klass.tcl_category!r} must be one of {', '.join(TCL_CATEGORIES)}")
     if unknown:
-        return 1
+        return False
     missing_examples = edit_op_tests.example_errors(classes)
     for error in missing_examples:
         logger.error(error)
-    if missing_examples:
+    return not missing_examples
+
+
+def generate(schema: Schema, output_dir: str, logger: Logger) -> int:
+    """Generate the per-class surface into `output_dir`'s api/ (C++ view
+    and edit-op fragments) and tcl/ (SWIG, shim and procs) subdirectories,
+    each recreated from scratch."""
+
+    if not link_and_check(schema, logger):
         return 1
-    current_access_classes = get_current_access_classes(schema)
-    search_scopes = get_search_scopes(classes, current_access_classes)
+    classes = get_generated_classes(schema)
+    context = _template_context(schema, classes)
+    current_access_classes = context["current_access_classes"]
     logger.info(
         f"Generating TCL property-reading/search surface for {len(classes)} classes "
         f"({len(current_access_classes)} with current-instance access): "
@@ -154,24 +209,6 @@ def generate(schema: Schema, output_dir: str, logger: Logger, split: int = DEFAU
             le_tcl_procs_generated_tcl_j2.TEMPLATE,
         ),
     ]
-    by_name = {k.name: k for k in classes}
-    # Each class's parent fields paired with the parent class, for the
-    # generic parent dispatch - only parents that are TCL-readable have a kind.
-    parent_fields = {
-        k.name: [(f, by_name[f.type]) for f in k.get_parent_fields() if f.type in by_name] for k in classes
-    }
-    context = dict(
-        parent_fields=parent_fields,
-        schema=schema,
-        classes=classes,
-        readable_classes=classes,
-        current_access_classes=current_access_classes,
-        search_scopes=search_scopes,
-        render_of_check_cpp=render_of_check_cpp,
-        render_of_check_cpp_query=render_of_check_cpp_query,
-        render_default_scope_cpp=render_default_scope_cpp,
-        emit=emitters,
-    )
     for path, template_str, *trim in files:
         # The newer templates are written for trim_blocks/lstrip_blocks.
         trimmed = bool(trim and trim[0])
@@ -179,15 +216,14 @@ def generate(schema: Schema, output_dir: str, logger: Logger, split: int = DEFAU
         with open(path, "w") as f:
             f.write(content)
 
-    # Per-class definitions spread across `split` files each, rather than
-    # one file every class's are compiled in.
-    for stem, template_str in (("edit_ops", api_edit_ops_cpp_j2.TEMPLATE), ("search", api_search_cpp_j2.TEMPLATE)):
-        template = jinja2.Template(template_str, trim_blocks=True, lstrip_blocks=True)
-        sizes = [len(template.render(**{**context, "classes": [klass]})) for klass in classes]
-        for n, group in enumerate(split_by_size(classes, sizes, split)):
+    # Per-class definitions spread across several files, rather than one
+    # every class's are compiled in.
+    for stem in CLASS_SOURCES:
+        template = _class_source_template(stem)
+        for n, group in enumerate(class_source_groups(stem, context)):
             (api_dir / f"{stem}_{n}.cpp").write_text(template.render(**{**context, "classes": group}))
 
-    for name, source in edit_op_tests.test_files(classes, search_scopes, split).items():
+    for name, source in edit_op_tests.test_files(classes, context["search_scopes"]).items():
         (api_dir / name).write_text(source)
 
     return 0

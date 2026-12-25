@@ -1,5 +1,5 @@
 """
-The generated le::edit tests (edit_ops_generated_test.cpp), built from each
+The generated le::edit tests (edit_ops_generated_test_<n>.cpp), built from each
 field's `example`: per class, one test creating, deleting, undoing and
 redoing an object, and one per field update_<type> changes, setting it,
 undoing and redoing. A class's make_<type>() builds the object and
@@ -14,10 +14,14 @@ second value (_other).
 """
 
 import json
-from typing import Any, List
+from typing import Any, Dict, List, Optional
 
 from codegen.schema import UNIT_TYPES, Field, Klass
-from codegen.split import split_by_size
+from codegen.split import split_to_size
+
+# About how much generated test code goes in one file, in characters, each
+# class's with the make_<type>()s it needs.
+FILE_SIZE = 240_000
 
 _ZERO = {"str": "", "bool": False}
 
@@ -432,31 +436,41 @@ def _closure(classes: List[Klass]) -> List[Klass]:
     return list(seen.values())
 
 
-def test_files(classes: List[Klass], search_scopes: dict = None, split: int = 1) -> dict:
-    """File name -> source: core classes' tests spread across `split`
-    files, edit_ops_generated_test_0.cpp ... (each with the make_<type>()s
-    its classes need), each extension's in edit_ops_generated_<extension>_test.cpp,
-    which that extension's <name>_generated_tests builds. With
+def file_stem(extension: Optional[str]) -> str:
+    """A generated test file's name without its `_<n>.cpp`: core's, which
+    backend_tests builds, or an extension's, which its
+    <name>_generated_tests does."""
+    return "edit_ops_generated_test" if extension is None else f"edit_ops_generated_{extension}_test"
+
+
+def _test_source(classes: List[Klass], tested: List[Klass], search_scopes: dict = None) -> str:
+    """`tested`'s tests, with the make_<type>()s they need of all `classes`."""
+    order = {k.name: i for i, k in enumerate(classes)}
+    made = sorted(_closure(tested), key=lambda k: order[k.name])
+    return generate_test_source(tested, made, search_scopes)
+
+
+def test_groups(classes: List[Klass], search_scopes: dict = None) -> Dict[Optional[str], List[List[Klass]]]:
+    """Extension name (None: core) -> the classes each of its test files
+    tests, as many files as keep each at about FILE_SIZE."""
+    by_extension: dict = {}
+    for klass in classes:
+        by_extension.setdefault(klass.extension, []).append(klass)
+    return {
+        extension: split_to_size(tested, [len(_test_source(classes, [klass], search_scopes)) for klass in tested], FILE_SIZE)
+        for extension, tested in by_extension.items()
+    }
+
+
+def test_files(classes: List[Klass], search_scopes: dict = None) -> dict:
+    """File name -> source, for each group of test_groups. With
     `search_scopes` (Klass.name -> SearchScope), each class also gets a
     read-side test."""
-    groups: dict = {}
-    for klass in classes:
-        groups.setdefault(klass.extension, []).append(klass)
-    order = {k.name: i for i, k in enumerate(classes)}
-
-    def source(tested: List[Klass]) -> str:
-        made = sorted(_closure(tested), key=lambda k: order[k.name])
-        return generate_test_source(tested, made, search_scopes)
-
-    files = {}
-    for extension, tested in groups.items():
-        if extension is None:
-            sizes = [len(source([klass])) for klass in tested]
-            for n, part in enumerate(split_by_size(tested, sizes, split)):
-                files[f"edit_ops_generated_test_{n}.cpp"] = source(part)
-        else:
-            files[f"edit_ops_generated_{extension}_test.cpp"] = source(tested)
-    return files
+    return {
+        f"{file_stem(extension)}_{n}.cpp": _test_source(classes, tested, search_scopes)
+        for extension, groups in test_groups(classes, search_scopes).items()
+        for n, tested in enumerate(groups)
+    }
 
 
 def generate_test_source(classes: List[Klass], made: List[Klass] = None, search_scopes: dict = None) -> str:
