@@ -329,7 +329,8 @@ namespace le
     /// @brief `shape` (geometry on one layer: paths and plain vias only) as
     /// a Wire of `route`, keeping its routing status/SHAPE, or nullopt if
     /// any of it doesn't fit - so an edit made through wire_to_shape() can
-    /// be stored back. Via names resolve in the route's Layout.
+    /// be stored back. Via names resolve in the route's Layout; a via with
+    /// no width has the wire's default.
     inline std::optional<WireData> shape_to_wire(const Root &root, const ShapeData &shape, RouteId route)
     {
         if (!shape.layer.valid() || !shape.rects.empty() || !shape.polygons.empty() || !shape.rect_iterates.empty() ||
@@ -337,13 +338,14 @@ namespace le
             return std::nullopt;
         const RouteData *route_data = root.get_route(route);
         const LayoutId layout = route_data ? route_data->layout : LayoutId{};
-        WireBuilder builder(shape.layer, default_routing_width(root, route, shape.layer, shape));
+        const int64_t default_width = default_routing_width(root, route, shape.layer, shape);
+        WireBuilder builder(shape.layer, default_width);
         for (std::size_t i = 0; i < shape.paths.size(); ++i)
             if (!builder.add_path(shape.paths[i], i < shape.path_masks.size() ? shape.path_masks[i] : 0))
                 return std::nullopt;
         for (const ShapeVia &via : shape.vias)
             if (!builder.add_via(resolve_wire_via(root, layout, via.via_name), via.origin, via.orientation.value_or(Orientation::N),
-                                 via.mask.value_or(0), via.width.value_or(0)))
+                                 via.mask.value_or(0), via.width.value_or(default_width)))
                 return std::nullopt;
         WireData wire = std::move(builder).build(route);
         copy_route_wiring(shape, wire);

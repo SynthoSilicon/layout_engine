@@ -10,7 +10,9 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <limits>
 #include <span>
+#include <utility>
 
 namespace le::edit
 {
@@ -102,6 +104,44 @@ namespace
         if (changes.schematic)
             after.schematic = *changes.schematic;
         return check_net_join(root, after);
+    }
+
+    std::optional<std::string> check_wire_create(const Root &root, const WireData &data)
+    {
+        if (data.widths.size() > std::numeric_limits<unsigned char>::max())
+            return "a wire has at most 255 widths besides its default";
+        for (size_t i = 0; i < data.segments.size(); ++i)
+        {
+            const WireSegment &segment = data.segments[i];
+            if (segment.width_index > data.widths.size())
+                return fmt::format("segment {}'s width_index is {}, but the wire has {} widths", i, segment.width_index, data.widths.size());
+            if (!segment.continues)
+                continue;
+            if (i == 0)
+                return "segment 0 has nothing before it to continue";
+            const WireSegment &previous = data.segments[i - 1];
+            const Point end = wire_segment_end(previous);
+            if (end.x != segment.x || end.y != segment.y)
+                return fmt::format("segment {} doesn't start where the segment it continues ends", i);
+            if (segment.width_index != previous.width_index || segment.mask != previous.mask)
+                return fmt::format("segment {} has another width or mask than the segment it continues", i);
+        }
+        const RouteData *route = root.get_route(data.route);
+        for (size_t i = 0; i < data.vias.size(); ++i)
+        {
+            const WireVia &via = data.vias[i];
+            if (via.width_index > data.widths.size())
+                return fmt::format("via {}'s width_index is {}, but the wire has {} widths", i, via.width_index, data.widths.size());
+            if (via.layout_via.valid())
+            {
+                const LayoutViaData *layout_via = root.get_layout_via(via.layout_via);
+                if (!layout_via || !route || layout_via->layout != route->layout)
+                    return fmt::format("via {} places a via its route's layout doesn't have", i);
+            }
+            else if (!root.get_via(via.via))
+                return fmt::format("via {} places a via that doesn't exist", i);
+        }
+        return std::nullopt;
     }
 
     std::optional<double> dbu_per_um(const Root &root)
@@ -198,6 +238,18 @@ namespace
 
     namespace
     {
+        // Undo and redo of an edit that changes more of a Wire than
+        // update_wire does.
+        bool restore_wire(Root &root, WireId id, const WireData &snapshot)
+        {
+            WireData *wire = root.get_wire(id);
+            if (!wire)
+                return false;
+            *wire = snapshot;
+            root.note_wire_changed(id);
+            return true;
+        }
+
         // remove_shape_piece for a Wire: path `index` of the Shape it
         // converts to.
         std::expected<void, std::string> remove_wire_path(LeHandle &handle, WireId id, PieceKind kind, size_t index)
@@ -218,15 +270,7 @@ namespace
             if (handle.command_history.is_recording())
                 handle.command_history.current()->record_update<WireId, WireData>(
                     id, before, *wire,
-                    [](Root &r, WireId wire_id, const WireData &snapshot)
-                    {
-                        WireData *target = r.get_wire(wire_id);
-                        if (!target)
-                            return false;
-                        *target = snapshot;
-                        r.note_wire_changed(wire_id);
-                        return true;
-                    });
+                    &restore_wire);
             return {};
         }
     }
@@ -302,15 +346,7 @@ namespace
             for (const shape_ops::WireLayerChange &entry : changed->wires)
                 handle.command_history.current()->record_update<WireId, WireData>(
                     entry.id, entry.before, entry.after,
-                    [](Root &r, WireId id, const WireData &snapshot)
-                    {
-                        WireData *wire = r.get_wire(id);
-                        if (!wire)
-                            return false;
-                        *wire = snapshot;
-                        r.note_wire_changed(id);
-                        return true;
-                    });
+                    &restore_wire);
             for (const shape_ops::LayerChange &entry : changed->shapes)
                 handle.command_history.current()->record_update<ShapeId, Snapshot>(
                     entry.id, entry.before, entry.after,
@@ -324,6 +360,26 @@ namespace
                         return true;
                     });
         }
+        return {};
+    }
+
+    std::expected<void, std::string> set_wire_shape(LeHandle &handle, WireId id, const ShapeData &shape)
+    {
+        WireData *wire = handle.root.get_wire(id);
+        if (!wire)
+            return std::unexpected("unknown wire");
+        if (!handle.root.get_layer(shape.layer))
+            return std::unexpected("a wire needs a layer that exists");
+        if (shape.taper_rule.valid() && !handle.root.get_non_default_rule(shape.taper_rule))
+            return std::unexpected("unknown taper_rule - no such NonDefaultRule exists");
+        std::optional<WireData> after = shape_to_wire(handle.root, shape, wire->route);
+        if (!after)
+            return std::unexpected("a wire holds only horizontal and vertical paths and defined vias, in 32-bit coordinates");
+        const WireData before = std::exchange(*wire, std::move(*after));
+        handle.root.note_wire_changed(id);
+        handle.root.bump_mutation_version();
+        if (handle.command_history.is_recording())
+            handle.command_history.current()->record_update<WireId, WireData>(id, before, *wire, &restore_wire);
         return {};
     }
 }

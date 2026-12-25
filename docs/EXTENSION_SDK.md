@@ -416,6 +416,7 @@ it), in dbu (`le::shape_ops` types, from `<le/extension.hpp>`):
 | `shape_outline_paths(shapes, width, layer, parent)` | One path-only Shape per input, along its outline. |
 | `shape_change_layer(shapes, layer)` | Moves each input onto `layer` in place (a Wire onto a layer only). |
 | `remove_shape_piece(shape, kind, index)` | Removes one rect, polygon or path (`le::PieceKind`) and its mask; later ones shift down. A Wire has paths only. |
+| `set_wire_shape(wire, shape)` | Stores an `le::ShapeData` as an existing Wire: its layer, paths, vias and wiring. The Wire keeps its Route. |
 
 `shapes` is a `std::vector<le::GeometryId>`, each a `le::ShapeId` or
 `le::WireId`, so `{id}` or `{a, b}` works too. `layer` is a `le::shape_ops::LayerOrPurpose`,
@@ -426,6 +427,28 @@ shapes (never written to LEF/DEF), and an Obstruction, TerminalPort, Route,
 Blockage or PhysicalPortSegment in its own shapes. Left out, it's the open
 view's Abstract or Layout. The operations that create shapes return their
 ids and, like the rest of `WriteView`'s edits, are undoable.
+
+A router writes its wiring as Wires, which take much less memory than
+Shapes. `le::shape_to_wire` packs one layer's paths and vias, or returns
+nullopt if a Wire can't hold them: it takes horizontal and vertical paths
+and vias the layout or technology defines, in 32-bit coordinates. Keep the
+rest as a Shape of the route.
+
+```cpp
+le::ShapeData wiring{.layer = m1,
+                     .paths = {le::Path{.width = 100, .polygon = {.points = {{0, 0}, {5000, 0}, {5000, 3000}}}}},
+                     .vias = {le::ShapeVia{.via_name = "VIA1", .origin = {5000, 3000}}}};
+if (auto wire = le::shape_to_wire(view.root(), wiring, route))
+    const auto id = view.create_wire(std::move(*wire)); // or create_wire_batch, for many
+
+// Rerouted: change what the wire holds now.
+le::ShapeData changed = le::wire_to_shape(view.root(), *view.root().get_wire(wire_id));
+changed.paths[0].polygon.points.back().y = 4000;
+const auto stored = view.set_wire_shape(wire_id, changed);
+```
+
+A path as wide as `le::default_routing_width`, and a via with no width,
+follow the net's rule from then on.
 
 ### Selection, the design view, rulers and files
 
@@ -1476,6 +1499,8 @@ The first version.
   `shape_copy`, `shape_boolean`, `shape_to_polygons`, `shape_to_rects`,
   `shape_size`, `shape_outline_paths`, `shape_change_layer` and
   `remove_shape_piece` on `WriteView`.
+- Wires from Shapes: `le::shape_to_wire`, `le::wire_to_shape`, and
+  `set_wire_shape` on `WriteView`.
 - Microns: `units()` on `ReadView` and `WriteView` (`Units`, `PointUm`,
   `RectUm`), and `WriteView::build_shape` (`ShapeBuilder`).
 - GUI: `le::Icon` and `le::ext::icon` (the built-in icon set), `GuiRegistry` (`add_window`, `add_menu_item`, `add_toolbar_button`,

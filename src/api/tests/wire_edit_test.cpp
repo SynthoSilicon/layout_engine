@@ -1,9 +1,12 @@
 #include "session_test.hpp"
 #include "../le_handle.hpp"
+#include "../../test_support/scratch_dir.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 // Routed wiring held as a Wire selects, moves and deletes like a route
 // Shape: its pieces are those of the Shape it converts to (paths, then
@@ -214,4 +217,135 @@ TEST_F(WireEditFixture, ResizingAWireSegmentDragsTheRunsMeetingItInWiresAndShape
     ASSERT_EQ(write().undo(), 1);
     EXPECT_EQ(le::wire_to_shape(root, *root.get_wire(runs)).paths[1].polygon.points[0].y, 5000);
     EXPECT_EQ(root.get_shape(down)->paths[0].polygon.points[0].y, 5000);
+}
+
+// What a router extension does: pack paths and vias, create the Wire, then
+// reroute it.
+TEST_F(WireEditFixture, AWireMadeFromAShapeIsCreatedAndRerouted)
+{
+    const le::LayerId m1 = data()->layer;
+    const auto text = [this](le::WireId id) {
+        const le::WireData *stored = handle->root.get_wire(id);
+        return stored ? le::to_string(*stored) : std::string("gone");
+    };
+    le::ShapeData wiring{.layer = m1,
+                         .paths = {le::Path{.width = 1000, .polygon = {.points = {{0, 0}, {5000, 0}, {5000, 3000}}}},
+                                   le::Path{.width = 400, .polygon = {.points = {{0, 9000}, {0, 7000}}}}},
+                         .vias = {le::ShapeVia{.via_name = "VIA1", .origin = {5000, 3000}}}};
+    wiring.routing_status = le::RoutingStatus::FIXED;
+    std::optional<le::WireData> packed = le::shape_to_wire(handle->root, wiring, route);
+    ASSERT_TRUE(packed.has_value());
+    const auto created = write("create").create_wire(std::move(*packed));
+    ASSERT_TRUE(created.has_value()) << created.error();
+    const std::string before = text(*created);
+    write().undo();
+    EXPECT_EQ(text(*created), "gone");
+    write().redo();
+    EXPECT_EQ(text(*created), before);
+
+    // Rerouted, with a width dropped, and the status unset.
+    le::ShapeData changed = le::wire_to_shape(handle->root, *handle->root.get_wire(*created));
+    EXPECT_EQ(changed.paths.size(), 2u);
+    changed.paths.erase(changed.paths.begin() + 1);
+    changed.paths[0].polygon.points.back().y = 4000;
+    changed.vias[0].origin.y = 4000;
+    changed.routing_status.reset();
+    const uint64_t version = handle->root.mutation_version();
+    const uint64_t cursor = handle->root.change_log().end_sequence();
+    const auto stored = write("reroute").set_wire_shape(*created, changed);
+    ASSERT_TRUE(stored.has_value()) << stored.error();
+    EXPECT_NE(handle->root.mutation_version(), version);
+    EXPECT_NE(handle->root.change_log().end_sequence(), cursor);
+    const std::string after = text(*created);
+    const le::WireData &wire_now = *handle->root.get_wire(*created);
+    EXPECT_EQ(wire_now.route, route);
+    ASSERT_EQ(wire_now.segments.size(), 2u);
+    EXPECT_EQ(wire_now.segments[1].length, 4000);
+    EXPECT_TRUE(wire_now.widths.empty());
+    EXPECT_FALSE(wire_now.routing_status.has_value());
+    EXPECT_EQ(le::to_string(le::wire_to_shape(handle->root, wire_now)), le::to_string(changed));
+
+    write().undo();
+    EXPECT_EQ(text(*created), before);
+    write().redo();
+    EXPECT_EQ(text(*created), after);
+
+    // Saved and loaded.
+    const std::filesystem::path path = le::test::scratch_path("rerouted_wire.led");
+    ASSERT_TRUE(write().write_db(path.string(), false).has_value());
+    le::test::SessionHelpers loaded;
+    ASSERT_TRUE(loaded.write().read_db(path.string(), false).has_value());
+    std::vector<std::string> shapes;
+    for (const le::WireId id : loaded.handle->root.get_wire_ids())
+        shapes.push_back(le::to_string(le::wire_to_shape(loaded.handle->root, *loaded.handle->root.get_wire(id))));
+    // The layer's id is the same in both: each has the one Technology.
+    EXPECT_NE(std::ranges::find(shapes, le::to_string(changed)), shapes.end());
+}
+
+TEST_F(WireEditFixture, SetWireShapeRefusesWhatAWireCantHoldAndChangesNothing)
+{
+    const std::string before = le::to_string(*data());
+    const uint64_t version = handle->root.mutation_version();
+    const le::ShapeData good = le::wire_to_shape(handle->root, *data());
+
+    le::ShapeData diagonal = good;
+    diagonal.paths[0].polygon.points.back() = {12000, 6000};
+    EXPECT_FALSE(write().set_wire_shape(wire, diagonal).has_value());
+    le::ShapeData rect = good;
+    rect.rects.push_back({.ll = {0, 0}, .ur = {1, 1}});
+    EXPECT_FALSE(write().set_wire_shape(wire, rect).has_value());
+    le::ShapeData via = good;
+    via.vias[0].via_name = "NOPE";
+    EXPECT_FALSE(write().set_wire_shape(wire, via).has_value());
+    le::ShapeData layer = good;
+    layer.layer = le::LayerId{.index = 9999};
+    EXPECT_FALSE(write().set_wire_shape(wire, layer).has_value());
+    le::ShapeData rule = good;
+    rule.is_taper = true;
+    rule.taper_rule = le::NonDefaultRuleId{.index = 9999};
+    EXPECT_FALSE(write().set_wire_shape(wire, rule).has_value());
+    EXPECT_FALSE(write().set_wire_shape(le::WireId{}, good).has_value());
+
+    EXPECT_EQ(le::to_string(*data()), before);
+    EXPECT_EQ(handle->root.mutation_version(), version);
+}
+
+TEST_F(WireEditFixture, CreateWireRefusesPackedFieldsThatDontAgree)
+{
+    const le::WireData good = *data();
+    const auto refused = [&](auto &&change) {
+        le::WireData bad = good;
+        change(bad);
+        const auto result = write().create_wire(std::move(bad));
+        return !result.has_value();
+    };
+    EXPECT_FALSE(refused([](le::WireData &) {}));
+    EXPECT_TRUE(refused([](le::WireData &w) { w.segments[0].width_index = 1; }));
+    EXPECT_TRUE(refused([](le::WireData &w) { w.vias[0].width_index = 1; }));
+    EXPECT_TRUE(refused([](le::WireData &w) { w.segments[0].continues = true; }));
+    EXPECT_TRUE(refused([](le::WireData &w) { w.widths = std::vector<int64_t>(256, 5); }));
+    EXPECT_TRUE(refused([](le::WireData &w) { w.vias[0].via = le::ViaId{.index = 9999}; }));
+
+    const le::WireSegment first = good.segments[0]; // (1000,5000) to (11000,5000)
+    const le::WireSegment next{.x = 11000, .y = 5000, .length = 2000, .vertical = true, .continues = true};
+    const auto append = [&](le::WireSegment segment) {
+        return refused([&](le::WireData &w) { w.segments = {first, segment}; });
+    };
+    EXPECT_FALSE(append(next));
+    le::WireSegment apart = next;
+    apart.x = 10000;
+    EXPECT_TRUE(append(apart));
+    le::WireSegment masked = next;
+    masked.mask = 1;
+    EXPECT_TRUE(append(masked));
+
+    // A via of the route's own layout, and one of another.
+    le::Root &root = handle->root;
+    const le::LayoutId own = root.get_route(route)->layout;
+    const le::LibraryId library = root.get_design(root.get_layout(own)->design)->library;
+    const le::LayoutId other = root.create_layout({.design = root.create_design({.library = library, .name = "OTHER"})});
+    const le::LayoutViaId own_via = root.create_layout_via({.layout = own, .name = "V"});
+    const le::LayoutViaId other_via = root.create_layout_via({.layout = other, .name = "V"});
+    EXPECT_FALSE(refused([&](le::WireData &w) { w.vias[0].layout_via = own_via; }));
+    EXPECT_TRUE(refused([&](le::WireData &w) { w.vias[0].layout_via = other_via; }));
 }

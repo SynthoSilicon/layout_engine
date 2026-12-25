@@ -301,6 +301,11 @@ namespace le
         return edit::remove_shape_piece(*handle_, shape, kind, index);
     }
 
+    std::expected<void, std::string> WriteView::set_wire_shape(WireId wire, const ShapeData &shape)
+    {
+        return edit::set_wire_shape(*handle_, wire, shape);
+    }
+
     std::span<const SelectedObject> ReadView::selection() const { return handle_->selection(); }
     uint64_t ReadView::selection_version() const { return handle_->selection_version(); }
     std::span<const Ruler> ReadView::rulers() const { return handle_->rulers(); }

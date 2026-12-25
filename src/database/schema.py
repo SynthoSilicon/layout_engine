@@ -3055,6 +3055,7 @@ schema = Schema(
         Klass(
             name="Wire",
             tcl_category="Layout",
+            create_check="check_wire_create",
             description="A route's wiring and vias on one layer with one status and shape, in a compact form: Manhattan segments and references to defined vias.",
             compact_lists=True,
             fields=[

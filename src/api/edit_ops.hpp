@@ -93,6 +93,11 @@ namespace le::edit
     /// check_net_create, and a Net isn't joined to itself.
     std::optional<std::string> check_net_update(const Root &root, const NetData &before, const NetChanges &changes);
 
+    /// @brief create_wire's check (Klass.create_check): every width index
+    /// names a width, a segment continues from the end of the one before
+    /// it, and every via exists where the route is.
+    std::optional<std::string> check_wire_create(const Root &root, const WireData &data);
+
     /// @brief create_report_table's check (Klass.create_check): a name
     /// usable as a file name, a status on every row and one cell per column.
     std::optional<std::string> check_report_table_create(const Root &root, const ReportTableData &data);
@@ -146,6 +151,12 @@ namespace le::edit
     /// Wire has paths only), with its mask if it has one; later pieces'
     /// indexes shift down by one.
     std::expected<void, std::string> remove_shape_piece(LeHandle &handle, GeometryId shape, PieceKind kind, size_t index);
+
+    /// @brief Stores `shape` as Wire `wire`: its layer, paths, vias and
+    /// wiring (status, SHAPE, taper), as wire_to_shape reads them back. The
+    /// Wire keeps its Route. An error, changing nothing, if a Wire can't
+    /// hold it (shape_to_wire).
+    std::expected<void, std::string> set_wire_shape(LeHandle &handle, WireId wire, const ShapeData &shape);
 
     // --- Selection ---
     // Neither undoable nor a database change: selection is session state.
