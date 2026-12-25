@@ -481,10 +481,12 @@ le_fetch_declare(
 )
 FetchContent_MakeAvailable(nlohmann_json_header)
 # Its license text for the release bundle (cmake/bundle_licenses.cmake):
-# the header carries only an SPDX line.
+# the header carries only an SPDX line. CMake tries the second address when
+# the first fails, as raw.githubusercontent.com does under load.
 le_fetch_declare(
     nlohmann_json_license
     URL https://raw.githubusercontent.com/nlohmann/json/v3.11.3/LICENSE.MIT
+        https://cdn.jsdelivr.net/gh/nlohmann/json@v3.11.3/LICENSE.MIT
     URL_HASH SHA256=86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14
     DOWNLOAD_NO_EXTRACT TRUE
 )
@@ -510,10 +512,12 @@ FetchContent_MakeAvailable(zstd)
 
 # portable-file-dialogs - le_gui's Settings panel's Save As/Load dialogs.
 # Header-only; at runtime it drives the platform's own dialog
-# (zenity/kdialog) - no build-time GTK/Qt dependency. Pinned to a commit.
+# (zenity/kdialog) - no build-time GTK/Qt dependency. Pinned to a commit,
+# with a second address like the license above.
 le_fetch_declare(
     portable_file_dialogs_header
     URL https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/7f852d88a480020d7f91957cbcefe514fc95000c/portable-file-dialogs.h
+        https://cdn.jsdelivr.net/gh/samhocevar/portable-file-dialogs@7f852d88a480020d7f91957cbcefe514fc95000c/portable-file-dialogs.h
     URL_HASH SHA256=5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a
     DOWNLOAD_NO_EXTRACT TRUE
 )
