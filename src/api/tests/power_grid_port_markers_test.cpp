@@ -1,5 +1,6 @@
 #include "session_test.hpp"
 #include "../le_handle.hpp"
+#include "../../pipelines/view_render_pipeline.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -30,7 +31,7 @@ TEST_F(PowerGridPortMarkers, EachPinGetsOneSmallMarkerOnItsLabelledStripe)
     write().set_viewport_size(100, 100);
     render();
 
-    const auto resolved = handle->view_render_pipeline.resolved_output();
+    const auto resolved = handle->view_render_pipeline->resolved_output();
     ASSERT_NE(resolved, nullptr);
     const ViewData &top = resolved->view_data.at(HierarchyId{handle->current_layout()});
     const ViewLayerId marker_layer = handle->view_layers.port_marker_view_layer();

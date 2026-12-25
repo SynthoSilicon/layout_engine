@@ -1,7 +1,6 @@
 #pragma once
 #include "interaction_types.hpp"
 #include "../database/database.hpp"
-#include "../geometry/geometry.hpp"
 #include "fin_grid.hpp"
 #include <algorithm>
 #include <cmath>

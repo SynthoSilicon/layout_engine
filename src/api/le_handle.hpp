@@ -1,17 +1,16 @@
 #pragma once
 
 
-#include "../core/flightlines.hpp"
+#include "../core/flightline_index.hpp"
 #include "../core/object_filters.hpp"
 #include "../core/session_types.hpp"
 #include "interaction_types.hpp"
-#include "placement_move.hpp"
 #include "shape_resize.hpp"
 #include "../database/database.hpp"
 #include "../database/flat_connectivity.hpp"
 #include "../database/wire_helpers.hpp"
 #include "../editing/editing.hpp"
-#include "../pipelines/view_render_pipeline.hpp"
+#include "../pipelines/pipeline_options.hpp"
 #include "../pipelines/view_style.hpp"
 
 #include <oneapi/tbb/global_control.h>
@@ -36,6 +35,11 @@
 #include <unordered_set>
 #include <variant>
 #include <vector>
+
+namespace le
+{
+    class ViewRenderPipeline;
+}
 
 // The definition behind the opaque LeHandle that le::Session owns. Owns
 // everything needed to load a design and render it: the pipelines
@@ -71,6 +75,10 @@
 // a brief unique_lock only right after a real edit.
 struct LeHandle
 {
+    // Defined in renderer.cpp, where ViewRenderPipeline is complete.
+    LeHandle();
+    ~LeHandle();
+
     le::Root root;
     le::ViewLayerSet view_layers;
 
@@ -113,7 +121,10 @@ struct LeHandle
     // truncated, bottom-
     // left-anchored placement-name labels) is drawn via a monospace font
     // (rasterize_blend2d_stage.hpp).
-    le::ViewRenderPipeline view_render_pipeline;
+    // Behind a pointer because view_render_pipeline.hpp brings in the oneTBB
+    // flow graph, Blend2D and Boost.Geometry, which nearly every api file
+    // would then compile. Never null.
+    std::unique_ptr<le::ViewRenderPipeline> view_render_pipeline;
     // Held for a whole Renderer::render call, before mutex_: the
     // pipeline's stages and flow graph can't run on two threads at once.
     // Nothing that holds mutex_ renders, so the order can't invert.
@@ -318,6 +329,8 @@ struct LeHandle
     int32_t max_concurrency_ = 8;
     std::optional<oneapi::tbb::global_control> concurrency_control_{
         std::in_place, oneapi::tbb::global_control::max_allowed_parallelism, 8};
+    // Sets both of the above and Blend2D's render threads (renderer.cpp).
+    void apply_max_concurrency(int32_t threads);
 
     // A Tcl console's own `show_gui` command sets this to signal the process's dedicated
     // GUI-owning thread (see src/gui/le_gui.hpp) that it should open its
