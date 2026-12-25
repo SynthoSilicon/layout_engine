@@ -516,16 +516,39 @@ struct LeHandle
         // viewport size by value.
         uint64_t viewport_version() const { return view_.viewport_version; }
 
+        // A fit asked for while the viewport had no room for it, as when a
+        // design is opened before there is a window: le::edit's
+        // set_viewport_size does it once there is. Another fit or a restored
+        // session replaces it; zoom and pan, which mean nothing without a
+        // viewport, don't.
+        struct PendingFit
+        {
+            std::optional<le::Rect> area; // nullopt: the open view's boundary, as it is by then
+            int64_t padding_px = 0;
+        };
+        const std::optional<PendingFit> &pending_fit() const { return view_.pending_fit; }
+        void set_pending_fit(std::optional<PendingFit> fit) { view_.pending_fit = fit; }
+        bool viewport_has_room(int64_t padding_px) const
+        {
+            const int64_t padding = std::max<int64_t>(0, 2 * padding_px);
+            return view_.viewport_width_px > padding && view_.viewport_height_px > padding;
+        }
+
         // Fits `bbox` into the current viewport (already set via
         // set_viewport_size) with `padding_px` of margin on every side:
         // uniform scale (no stretch, bounded by whichever axis is tighter)
         // and pan centering the content. Falls back to scale 1.0 / pan
         // (0, 0) if bbox is nullopt (nothing to fit, e.g. an empty
-        // Abstract) or the viewport has non-positive size, rather than
-        // dividing by zero.
+        // Abstract) or the viewport has no room inside the padding, rather
+        // than dividing by zero. With no room the fit also stays pending
+        // (pending_fit), for when the viewport gets a size.
         void fit_to_content(std::optional<le::Rect> bbox, int64_t padding_px)
         {
-            if (!bbox || view_.viewport_width_px <= 0 || view_.viewport_height_px <= 0)
+            const bool has_room = viewport_has_room(padding_px);
+            view_.pending_fit.reset();
+            if (!has_room && bbox)
+                view_.pending_fit = PendingFit{.area = bbox, .padding_px = padding_px};
+            if (!bbox || !has_room)
             {
                 set_scale(1.0);
                 set_pan(le::Point{0, 0});
@@ -1679,6 +1702,7 @@ struct LeHandle
             double scale = 1.0;
             int viewport_width_px = 0;
             int viewport_height_px = 0;
+            std::optional<PendingFit> pending_fit;
             le::ViewFlip view_flip = le::ViewFlip::NONE;
             uint64_t viewport_version = 0;
             std::unordered_map<std::string, bool> layer_name_visible;

@@ -442,7 +442,7 @@ database change, except reading a file. Every read is on `ReadView` and
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
-| `fit_view(padding_px)`, `fit_rect(rect, padding_px)` | Fits the open view's boundary, or a dbu rect, into the viewport. |
+| `fit_view(padding_px)`, `fit_rect(rect, padding_px)` | Fits the open view's boundary, or a dbu rect, into the viewport: when it first gets a size, if it has none yet. |
 | `zoom(factor, x_px, y_px)`, `pan(x_factor, y_factor)`, `set_view_flip(flip)` | As `le_zoom`, `le_pan` and `le_set_view_flip`. |
 | `rulers()` | Every `le::Ruler` (dbu points, and whether it's finished), the one being drawn last. |
 | `add_ruler(points)`, `finish_ruler()`, `clear_rulers()` | Adds a finished ruler (at least 2 points), finishes the one being drawn, or removes them all. |

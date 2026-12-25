@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -440,6 +441,55 @@ TEST_F(ApiFixture, FitSceneWithNoDesignSelectedFallsBackToDefaultScaleAndPan)
     le::RenderedFrame buffer = render();
     EXPECT_EQ(buffer.width, 100);
     EXPECT_EQ(buffer.height, 100);
+}
+
+// Opening a design fits the view, often before there is a window to fit it to.
+TEST_F(ApiFixture, AFitWithNoViewportIsDoneWhenItGetsASize)
+{
+    ASSERT_TRUE(read_lef(fixture_path("testcell.lef"), "testcell"));
+    ASSERT_TRUE(open_abstract(size_t(0)));
+    const auto shown = [this] {
+        const le::ViewState view = read().view();
+        return std::tuple(view.scale, view.visible_area.ll.x, view.visible_area.ll.y);
+    };
+    write().set_viewport_size(200, 200);
+    write().fit_view(10);
+    const auto boundary = shown();
+    const le::Rect area{.ll = {2000, 2000}, .ur = {8000, 8000}};
+    write().fit_rect(area, 10);
+    const auto rect = shown();
+    ASSERT_NE(boundary, rect);
+
+    write().set_viewport_size(0, 0);
+    write().fit_view(10);
+    write().zoom(1.0, 0, 0); // means nothing without a viewport
+    write().set_viewport_size(1, 1); // no room inside the padding
+    write().set_viewport_size(200, 200);
+    EXPECT_EQ(shown(), boundary);
+
+    // The last fit asked for is the one done.
+    write().set_viewport_size(0, 0);
+    write().fit_view(10);
+    write().fit_rect(area, 10);
+    write().set_viewport_size(200, 200);
+    EXPECT_EQ(shown(), rect);
+
+    // Done once: a window resized later keeps the view it shows.
+    write().zoom(1.0, 100, 100);
+    const auto zoomed = shown();
+    write().set_viewport_size(300, 200);
+    EXPECT_EQ(shown(), zoomed);
+}
+
+TEST_F(ApiFixture, AFitWithNoViewportUsesTheBoundaryTheViewHasByThen)
+{
+    ASSERT_TRUE(read_lef(fixture_path("testcell.lef"), "testcell"));
+    ASSERT_TRUE(open_abstract(size_t(0)));
+    write().fit_view(10);
+    const le::AbstractId abstract = read().view().abstract;
+    ASSERT_TRUE(write().update_abstract(abstract, {.size = le::Point{40000, 20000}}).has_value());
+    write().set_viewport_size(200, 200);
+    EXPECT_DOUBLE_EQ(read().view().scale, 180.0 / 40000.0);
 }
 
 TEST_F(ApiFixture, FitSceneFillsTheViewportWithThePinVisible)
