@@ -206,6 +206,14 @@ TEST(LeafInstances, InstancesKeepTheirOrderAndWarningsTheirCount)
     EXPECT_EQ(text, read_everything(netlist(body, false)));
 }
 
+TEST(LeafInstances, InstancesFromAMacroKeepTheirPlace)
+{
+    const std::string body = "`define SUB(n) block n (.i(a), .o(n1));\n`define LEAF(n) AND n (.A(a), .B(b), .Z(n2));\n"
+                             "`SUB(u1) AND u2 (.A(a), .B(b), .Z(y));\n`LEAF(u3) block u4 (.i(a), .o(n1));\nAND u5 (.A(a), .B(b), .Z(y));\n`SUB(u6)";
+    EXPECT_EQ(taken(netlist(body)), 4u);
+    EXPECT_EQ(read_everything(netlist(body)), read_everything(netlist(body, false)));
+}
+
 TEST(LeafInstances, EveryBodyOfAModuleWithParametersGetsThem)
 {
     const std::string source = "module BUF (A, Z); input A; output Z; endmodule\n"

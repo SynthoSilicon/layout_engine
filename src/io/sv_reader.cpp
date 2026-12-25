@@ -1726,11 +1726,12 @@ namespace le
                     connection_errors.add(member.location, fmt::format("instance array {} can't be read: {}", name_in_module(member), unreadable)); });
 
             // The instances taken from the module's text go back among the
-            // others in the order the file has them.
+            // others in the order the file has them. A macro's instances are
+            // where it is used.
             auto child = children.begin();
             const auto visit_children_before = [&](std::optional<slang::SourceLocation> location)
             {
-                for (; child != children.end() && (!location || (*child)->location < *location); ++child)
+                for (; child != children.end() && (!location || source_manager.getFullyExpandedLoc((*child)->location) < *location); ++child)
                     visit_instance(**child, name_in_module(**child), own_schematic_id);
             };
             const auto *syntax = body.getDefinition().getSyntax()->as_if<slang::syntax::ModuleDeclarationSyntax>();
@@ -1738,7 +1739,7 @@ namespace le
             {
                 for (const auto *leaf : leaves->second.instances)
                 {
-                    visit_children_before(leaf->decl->name.location());
+                    visit_children_before(source_manager.getFullyExpandedLoc(leaf->decl->name.location()));
                     visit_leaf(*leaf, own_schematic_id);
                 }
                 // slang reports a warning once however many bodies have it.

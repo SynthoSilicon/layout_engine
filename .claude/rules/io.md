@@ -19,8 +19,8 @@ paths:
   `Instance.rtl_text`. Before elaborating, `read_netlist` takes simple
   instances of leaf cells out of the syntax trees and connects them itself
   (`leaf_instances.*`), which is most of a flat netlist's memory; whatever
-  it isn't sure slang would connect the same way stays for slang. Both end with `link_unresolved_instances`, which is
-  re-runnable so a later LEF read can resolve standard cells.
+  it isn't sure slang would connect the same way stays for slang. Both end
+  with `link_unresolved_instances`, which is re-runnable so a later LEF read can resolve standard cells.
 - Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
 - `native_format.*`: the native `.led` database file (`write_db`/
