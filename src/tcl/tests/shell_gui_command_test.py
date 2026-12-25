@@ -4,17 +4,21 @@ The test queues a command with `le_shell_enqueue_tcl_command`, as a GUI
 action does, while a half-typed line sits at the prompt: the command must
 run, the shell must survive, and the half-typed line must still be there
 to finish. Then Up recalls the last line, Tab completes a command name,
-and Ctrl-C drops a half-typed line. HOME points at the work directory so
+Ctrl-C drops a half-typed line, and `help` fits the terminal's width as it
+is when the command runs. HOME points at the work directory so
 the user's saved settings are neither read nor written.
 
 Usage: shell_gui_command_test.py <le_shell> <le_tcl module> <procs> <work dir>
 """
 
+import fcntl
 import os
 import pty
 import select
+import struct
 import subprocess
 import sys
+import termios
 import time
 
 
@@ -87,6 +91,16 @@ def main() -> int:
         return fail("the line after Ctrl-C didn't run")
     if b"never_RUN" in output:
         return fail("Ctrl-C didn't drop the line")
+    for columns in (70, 110):
+        fcntl.ioctl(primary, termios.TIOCSWINSZ, struct.pack("HHHH", 40, columns, 0, 0))
+        del output[:]
+        os.write(primary, b"help get_p*\nputs help_[string toupper done]\n")
+        if not read_until(b"help_DONE", 20):
+            return fail("help didn't finish")
+        entries = [line for line in output.decode().replace("\r", "").split("\n") if line.startswith(("get_p", "    "))]
+        longest = max((len(line) for line in entries), default=0)
+        if not columns - 25 < longest < columns:
+            return fail(f"help's longest line is {longest} on a terminal {columns} wide")
     # ::le_shell_builtin_exit skips the interactive `exit`'s unsaved-changes prompt.
     os.write(primary, b"::le_shell_builtin_exit 3\n")
     try:
