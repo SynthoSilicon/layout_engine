@@ -29,6 +29,7 @@ extension may own children of an earlier extension's classes.
 
 import copy
 from dataclasses import dataclass
+import traceback
 import types
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -110,9 +111,19 @@ def apply(schema: Schema, extensions: List[ExtensionSchema], core_renames: Optio
         if not callable(getattr(module, "extend", None)):
             errors.append(f"extension {ext.name}: {ext.schema_path} must define extend(schema)")
             continue
-        module.extend(schema)
+        try:
+            module.extend(schema)
+        except Exception as e:  # a misspelled option is a TypeError
+            errors.append(f"extension {ext.name}: extend() failed at {_location(e, ext.schema_path)}: {type(e).__name__}: {e}")
+            continue
         errors += _check_and_mark(schema, ext, before, core_renames or {})
     return errors
+
+
+def _location(error: Exception, path: Path) -> str:
+    """The innermost line of `path` that raised `error`, as path:line."""
+    lines = [frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == str(path)]
+    return f"{path}:{lines[-1]}" if lines else str(path)
 
 
 def _check_and_mark(schema: Schema, ext: ExtensionSchema, before: Dict[str, tuple], core_renames: Dict[str, str]) -> List[str]:

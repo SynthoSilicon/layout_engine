@@ -961,11 +961,11 @@ proc undo {args} {
     if {$result < 0} {
         error "undo: some steps could not be applied - see the log"
     }
-    return $result
+    return [expr {$result ? "true" : "false"}]
 }
 register_command_help undo \
     "undo \[-help\] - Undoes the most recently recorded command or edit" \
-    "Undoes the last change - a typed command or a GUI edit such as a Move. Returns 1 if something was undone, 0 if there was nothing to undo. An error if some of its steps could not be applied (it still counts as undone)." \
+    "Undoes the last change - a typed command or a GUI edit such as a Move. Returns true if something was undone, false if there was nothing to undo. An error if some of its steps could not be applied (it still counts as undone)." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -976,11 +976,11 @@ proc redo {args} {
     if {$result < 0} {
         error "redo: some steps could not be applied - see the log"
     }
-    return $result
+    return [expr {$result ? "true" : "false"}]
 }
 register_command_help redo \
     "redo \[-help\] - Redoes the most recently undone command or edit" \
-    "Redoes the last undone change. Returns 1 if something was redone, 0 otherwise. An error if some of its steps could not be applied (it still counts as redone)." \
+    "Redoes the last undone change. Returns true if something was redone, false otherwise. An error if some of its steps could not be applied (it still counts as redone)." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -1157,7 +1157,7 @@ proc get_layer_visible { layer_name } {
 }
 register_command_help get_layer_visible \
     "get_layer_visible <layer_name> \[-help\] - Returns a layer row's own current visibility" \
-    "Returns 1 if the layer <layer_name> is visible, 0 if it's hidden. An unknown layer reads as visible." \
+    "Returns true if the layer <layer_name> is visible, false if it's hidden. An unknown layer reads as visible." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1186,7 +1186,7 @@ proc get_layer_selectable { layer_name } {
 }
 register_command_help get_layer_selectable \
     "get_layer_selectable <layer_name> \[-help\] - Returns a layer row's own current selectability" \
-    "Returns 1 if shapes on the layer <layer_name> can be selected, 0 otherwise." \
+    "Returns true if shapes on the layer <layer_name> can be selected, false otherwise." \
     {
         {<layer_name> {type str required 1 description {Layer name, e.g. "M1"}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1252,7 +1252,7 @@ proc get_purpose_visible { purpose } {
 }
 register_command_help get_purpose_visible \
     "get_purpose_visible <purpose> \[-help\] - Returns one purpose column's own current visibility" \
-    "Returns 1 if the purpose <purpose> is visible, 0 if it's hidden - see set_purpose_visible." \
+    "Returns true if the purpose <purpose> is visible, false if it's hidden - see set_purpose_visible." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1281,7 +1281,7 @@ proc get_purpose_selectable { purpose } {
 }
 register_command_help get_purpose_selectable \
     "get_purpose_selectable <purpose> \[-help\] - Returns one purpose column's own current selectability" \
-    "Returns 1 if shapes of the purpose <purpose> can be selected, 0 otherwise." \
+    "Returns true if shapes of the purpose <purpose> can be selected, false otherwise." \
     "
         {<purpose> {type str required 1 description {One of [join $::_le_purpose_labels {, }]}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1315,10 +1315,10 @@ proc _le_define_object_filter_commands {filter noun arg objects hides value_help
         }]
         if {$axis eq "visible"} {
             set set_description "Shows or hides $objects - $hides. Everything is visible by default."
-            set get_description "Returns 1 if $objects are visible, 0 otherwise - see $set_name."
+            set get_description "Returns true if $objects are visible, false otherwise - see $set_name."
         } else {
             set set_description "Sets whether $objects can be selected. Everything is selectable by default."
-            set get_description "Returns 1 if $objects can be selected, 0 otherwise - see $set_name."
+            set get_description "Returns true if $objects can be selected, false otherwise - see $set_name."
         }
         register_command_help $set_name "$set_name <$arg> <$axis> \[-help\] - Sets one $label's $verb" $set_description [list \
             [list <$arg> [list type str required 1 description $value_help]] \
@@ -1576,11 +1576,11 @@ proc placement_snap_mode_available { mode } {
     if {![info exists ::placement_snap_names($mode)]} {
         error "placement_snap_mode_available: unknown mode \"$mode\" - expected one of [lsort [array names ::placement_snap_names]]"
     }
-    return [expr {[is_placement_snap_mode_available_cmd $::placement_snap_names($mode)] ? 1 : 0}]
+    return [is_placement_snap_mode_available_cmd $::placement_snap_names($mode)]
 }
 register_command_help placement_snap_mode_available \
     "placement_snap_mode_available <mode> \[-help\] - Returns whether a placement snap mode has anything to snap to" \
-    "Returns 1 if <mode> has something to snap to: rows in the current layout for site, a FinFET grid for fin, a manufacturing grid for manufacturing; none always returns 1." \
+    "Returns true if <mode> has something to snap to: rows in the current layout for site, a FinFET grid for fin, a manufacturing grid for manufacturing; none always returns true." \
     {
         {<mode> {type str required 1 description {One of site, fin, manufacturing, none}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1659,11 +1659,11 @@ proc shape_snap_mode_available {kind args} {
         error "shape_snap_mode_available: expected exactly 2 arguments (kind, mode), got [expr {1 + [llength $args]}]"
     }
     set mode [lindex $args 0]
-    return [expr {[is_shape_snap_mode_available_cmd [_shape_kind_code shape_snap_mode_available $kind] [_shape_snap_code shape_snap_mode_available $mode]] ? 1 : 0}]
+    return [is_shape_snap_mode_available_cmd [_shape_kind_code shape_snap_mode_available $kind] [_shape_snap_code shape_snap_mode_available $mode]]
 }
 register_command_help shape_snap_mode_available \
     "shape_snap_mode_available <kind> <mode> \[-help\] - Returns whether a resize snap mode has anything to snap to" \
-    "Returns 1 if <kind> offers <mode> and there's something to snap to: always for none and user, a manufacturing grid for manufacturing, a FinFET grid for fin, and routing tracks on a selected path's layer for tracks." \
+    "Returns true if <kind> offers <mode> and there's something to snap to: always for none and user, a manufacturing grid for manufacturing, a FinFET grid for fin, and routing tracks on a selected path's layer for tracks." \
     {
         {<kind> {type str required 1 description {rect, polygon or path}}}
         {<mode> {type str required 1 description {none, user, manufacturing, fin or tracks}}}
@@ -3122,7 +3122,7 @@ proc get_confirm_overwrite {args} {
 }
 register_command_help get_confirm_overwrite \
     "get_confirm_overwrite \[-help\] - Returns whether the GUI asks before a Save overwrites a design file" \
-    "Returns 1 if the GUI asks before a Save overwrites an existing design file, else 0." \
+    "Returns true if the GUI asks before a Save overwrites an existing design file, else false." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }

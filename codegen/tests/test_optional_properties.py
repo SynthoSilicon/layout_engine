@@ -41,7 +41,7 @@ class TestOptionalProperties(unittest.TestCase):
         )
         self.assertEqual(
             self.field("flag").wrap_with_to_display_property("value.flag", "le"),
-            '(value.flag.has_value() ? le::PropertyValue::make_int("flag", static_cast<int64_t>((*value.flag))) : le::PropertyValue::make_none("flag"))',
+            '(value.flag.has_value() ? le::PropertyValue::make_bool("flag", (*value.flag)) : le::PropertyValue::make_none("flag"))',
         )
         self.assertEqual(
             self.field("direction").wrap_with_to_display_property("value.direction", "le"),

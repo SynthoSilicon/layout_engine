@@ -16,7 +16,7 @@ namespace le::gui
     {
         const char *tcl_bool(bool value)
         {
-            return value ? "1" : "0";
+            return value ? "true" : "false";
         }
 
         // Layer/purpose visibility+selectability changes go through a Tcl

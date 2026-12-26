@@ -219,4 +219,4 @@ install(FILES ${le_sdk_dir}/LayoutEngineConfig.cmake ${le_sdk_dir}/LayoutEngineC
     DESTINATION lib/cmake/LayoutEngine COMPONENT sdk)
 install(FILES ${le_sdk_dir}/sdk.json DESTINATION . COMPONENT sdk)
 # The extension author's references (an AI agent's too: AGENTS.md points here).
-install(FILES docs/EXTENSION_SDK.md docs/TCL_COMMANDS.md DESTINATION docs COMPONENT sdk)
+install(FILES docs/EXTENSION_SDK.md docs/SCHEMA.md docs/TCL_COMMANDS.md DESTINATION docs COMPONENT sdk)

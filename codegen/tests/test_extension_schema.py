@@ -100,6 +100,14 @@ class TestExtensionSchema(unittest.TestCase):
         ext_descriptor = build_extension_descriptor(schema, "hello_ext", "0.1.0")
         self.assertEqual([k["name"] for k in ext_descriptor["classes"]], ["HelloNote"])
 
+    def test_a_misspelled_option_names_its_line(self):
+        ext = self.extension(body=NOTE.replace('example="hi"', 'exampel="hi"'))
+        errors = extension_schema.apply(_core(), [ext])
+        self.assertEqual(len(errors), 1, errors)
+        line = NOTE.splitlines().index(next(text for text in NOTE.splitlines() if 'example="hi"' in text)) + 1
+        self.assertIn(f"extension hello_ext: extend() failed at {ext.schema_path}:{line}: TypeError: ", errors[0])
+        self.assertIn("unexpected keyword argument 'exampel'", errors[0])
+
     def test_generated_code_and_snapshots(self):
         schema = _core()
         ext = self.extension()

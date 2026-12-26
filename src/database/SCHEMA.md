@@ -1,5 +1,8 @@
 # Schema Overview
 
+How the core classes fit together. For the syntax of `schema.py`, see
+[docs/SCHEMA.md](../../docs/SCHEMA.md).
+
 LEF/DEF and Verilog both use different terminology for various aspects of a database. In our database we use the following:
 
 | Class/Struct name | Description                                              | Equivalent           |
