@@ -50,6 +50,13 @@ How many files of each numbered kind there are follows from the size of the
 code (`codegen/codegen/split.py`): CMake asks codegen (`--target filecounts`)
 each time it configures, so extensions' classes add files, not bigger ones.
 
+`docs/SCHEMA.md` is the users' reference for `Klass`/`Field`: update it with
+any change to their options or types (`test_schema_doc.py` checks it lists
+them all and that its examples generate). A type or option value codegen
+can't handle gets a check in `codegen/codegen/validation.py`, so it fails as
+an error naming the class and field, not as a Python exception or C++ that
+doesn't compile.
+
 To change the schema, use the `regen-database` skill: codegen fingerprints it
 against `src/database/schema_history/` and fails the build on a change
 without a version bump, or a version without its migration.

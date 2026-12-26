@@ -11,9 +11,6 @@ The key is the type in the schema, the value is a tuple with the C++ type and th
 """
 TYPEMAP = {
     "str": ("std::string", str),
-    "signed char*": ("std::string", str),
-    "unsigned char*": ("std::string", str),
-    "char*": ("std::string", str),
     "signed char": ("signed char", int),
     "unsigned char": ("unsigned char", int),
     "char": ("char", int),
@@ -102,6 +99,17 @@ SHARED_ARRAY_TYPES = ("float", "unsigned int")
 # Unsigned integer types narrower than int a create/update field may use:
 # each crosses the Tcl shim as an int32_t, range-checked against its maximum.
 SMALL_UINT_MAX = {"unsigned char": 255, "unsigned short": 65535}
+
+
+# The scalar types a single create/update field may have, and those a list
+# of plain values may have (Field.scalar_list_kind): each has a conversion
+# to and from Tcl, in the C++ edit ops' and Tcl shim's own types.
+SINGLE_FIELD_TYPES = ("str", "bool", "int", "double") + tuple(SMALL_UINT_MAX) + DBU_TYPES + tuple(UNIT_TYPES)
+LIST_FIELD_TYPES = SINGLE_FIELD_TYPES + SHARED_ARRAY_TYPES
+
+# The leaf types an embedded struct may have when it's a single create/update
+# field (Klass.compound_leaf_kind): all of these, or all bool.
+NUMERIC_LEAF_TYPES = ("int", "double", "dbu", "dbu2")
 
 
 def _to_dbu_fn(type_name: str) -> str:
@@ -494,7 +502,8 @@ class Klass:
 
         description (str): The description of the class.
 
-        fields (List[Field]): The fields in the class.
+        fields (List[Field]): The fields in the class. An enum's (is_enum=True)
+            are its values, each with its number as value=.
 
         has_pool (bool): Store this kclass in a pool. Defaults to true.
 
@@ -505,7 +514,6 @@ class Klass:
     fields: List["Field"] = field(default_factory=list)
     has_pool: bool = True
     is_enum: bool = False
-    enum_values: List["EnumValue"] = field(default_factory=list)
 
     # TCL codegen (src/tcl) - not database codegen. `None` means
     # "default to has_pool": every pool-backed class is TCL-readable
@@ -835,7 +843,7 @@ class Klass:
         if not leaves:
             raise ValueError(f"compound_leaf_kind: {self.name} has no flattenable leaves")
         types = {leaf.type for _, leaf in leaves}
-        if types <= {"dbu", "dbu2", "int", "double"}:
+        if types <= set(NUMERIC_LEAF_TYPES):
             return "numeric"
         if types == {"bool"}:
             return "flags"
@@ -1566,7 +1574,8 @@ class Field:
 
         is_optional (bool): Whether the field is optional.
 
-        index (bool): Create an index for this field.
+        index (bool): Create an index for this field: a single,
+            non-optional str (IndexFieldsRule).
 
         unique_per_parent (bool): Requires index=True. Instead of a single
             flat index shared by every instance of this Klass, uniqueness
@@ -2122,9 +2131,7 @@ class Field:
             return "str" if tk.is_enum else None
         if self.type == "str":
             return "str"
-        if self.type in ("int", "double", "bool") + SHARED_ARRAY_TYPES or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES:
-            return "number"
-        return None
+        return "number" if self.type in LIST_FIELD_TYPES else None
 
     def scalar_list_c_param_names(self) -> List[str]:
         """The C parameter name(s) of this scalar-list create field's value:
@@ -3094,12 +3101,6 @@ class Field:
         if self.type in ("float", "double", "long double"):
             return f'{namespace}::PropertyValue::make_double("{name}", static_cast<double>({value}))'
         return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'  # int/bool/etc.
-
-
-@dataclass
-class EnumValue:
-    name: str
-    value: int
 
 
 @dataclass

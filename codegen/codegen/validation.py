@@ -4,7 +4,17 @@ from abc import ABC
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from codegen.schema import DBU_TYPES, SHARED_ARRAY_TYPES, TYPEMAP, UNIT_TYPES, Schema
+from codegen.schema import (
+    DBU_TYPES,
+    LIST_FIELD_TYPES,
+    NUMERIC_LEAF_TYPES,
+    SHARED_ARRAY_TYPES,
+    SINGLE_FIELD_TYPES,
+    TYPEMAP,
+    UNIT_TYPES,
+    Klass,
+    Schema,
+)
 
 
 @dataclass
@@ -169,6 +179,36 @@ class FieldDefaultMatchesTypeRule(BaseRule):
                     value_ok = isinstance(field.default, expected) and (expected is bool or not isinstance(field.default, bool))
                     if not value_ok:
                         errors.append(RuleError(f"{where} has a default value {field.default!r} that does not match the type {field.type}"))
+        return errors
+
+
+class EnumValuesRule(BaseRule):
+    """
+    Rule that checks an enum (is_enum=True) has values: a Field each, whose
+    value= is its number, unique and from 0 to 255 (the generated enum is a
+    uint8_t).
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        errors = []
+        for klass in schema.classes:
+            if not klass.is_enum:
+                continue
+            if not klass.fields:
+                errors.append(RuleError(f"Enum {klass.name} has no values: give it a Field for each, in fields="))
+            seen = {}
+            for field in klass.fields:
+                where = f"Value {field.name} of enum {klass.name}"
+                if not isinstance(field.value, int) or isinstance(field.value, bool) or not 0 <= field.value <= 255:
+                    errors.append(RuleError(f"{where} needs value= a number from 0 to 255, got {field.value!r}"))
+                elif field.value in seen:
+                    errors.append(RuleError(f"{where} has the same number, {field.value}, as {seen[field.value]}"))
+                else:
+                    seen[field.value] = field.name
         return errors
 
 
@@ -346,6 +386,25 @@ class UniquePerParentRequiresIndexAndSingleParentRule(BaseRule):
                         )
                     )
         return errors
+
+
+class IndexFieldsRule(BaseRule):
+    """
+    Rule that checks index=True is on a single, non-optional str field: the
+    generated lookup is keyed by it and Tcl names the object with it.
+
+    Attributes:
+        name: The name of the rule
+        description: The description of the rule
+    """
+
+    def validate(self, schema) -> List[RuleError]:
+        return [
+            RuleError(f"Field {field.name} in klass {klass.name}: index=True needs a single str field that isn't is_optional")
+            for klass in schema.classes
+            for field in klass.fields
+            if field.index and (field.type != "str" or field.is_list or field.is_optional)
+        ]
 
 
 class OwnerFieldsRule(BaseRule):
@@ -599,9 +658,17 @@ class SchemaRuleSet(RuleSet):
                 "FieldExampleMatchesTypeRule",
                 "Checks if the example matches the field type",
             ),
+            EnumValuesRule(
+                "EnumValuesRule",
+                "Checks enums have values, each with its own number",
+            ),
             ParentFieldExistsRule(
                 "ParentFieldExistsRule",
                 "Checks if the parent field exists",
+            ),
+            IndexFieldsRule(
+                "IndexFieldsRule",
+                "Checks index=True is on a single, non-optional str field",
             ),
             OwnerFieldsRule(
                 "OwnerFieldsRule",
@@ -664,3 +731,50 @@ class SchemaRuleSet(RuleSet):
         ]
 
         super().__init__(rules)
+
+
+def unsupported_type_errors(klass: Klass) -> List[RuleError]:
+    """
+    Every field of the pooled `klass` that create_<type>/update_<type> would
+    take a value for (one without create_excluded), but whose type they
+    can't convert. A TYPEMAP type is still usable in a create_excluded field
+    or an embedded struct stored in a list. `klass` must be linked.
+    """
+    errors = []
+    for field in klass.fields:
+        if field.create_excluded or field.is_child or field.has_parent():
+            continue
+        where = f"Field {field.name} in klass {klass.name}"
+        if field._type_klass is None:
+            supported = LIST_FIELD_TYPES if field.is_list else SINGLE_FIELD_TYPES
+            if field.type not in supported:
+                kind = "a list" if field.is_list else "a single field"
+                hint = f" ({field.type} is only supported in a list)" if field.type in LIST_FIELD_TYPES else ""
+                errors.append(RuleError(f"{where}: type {field.type} isn't supported for {kind}{hint}; use one of {', '.join(supported)}"))
+        elif field.is_compound_create_field():
+            leaves = field._type_klass.embedded_scalar_leaves()
+            types = {leaf.type for _, leaf in leaves}
+            if not types or not (types <= set(NUMERIC_LEAF_TYPES) or types == {"bool"}):
+                found = ", ".join(f"{name}: {leaf.type}" for name, leaf in leaves) or "no fields"
+                errors.append(
+                    RuleError(
+                        f"{where}: struct {field.type} ({found}) isn't supported for a single field, whose struct must hold only "
+                        f"{', '.join(NUMERIC_LEAF_TYPES)}, or only bool; make them separate fields, or set create_excluded=True"
+                    )
+                )
+    return errors
+
+
+def validate_and_link(schema: Schema) -> List[RuleError]:
+    """
+    Checks `schema` against every rule and links it. Returns the errors,
+    empty if it's ready to generate from; it's only linked if the rules that
+    don't need that pass.
+    """
+    errors = SchemaRuleSet().validate(schema)
+    if errors:
+        return errors
+    schema.link()
+    for klass in schema.get_pool_classes():
+        errors += unsupported_type_errors(klass)
+    return errors
