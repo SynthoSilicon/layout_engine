@@ -1110,6 +1110,114 @@ namespace
     }
 }
 
+namespace
+{
+    // Every NetBus of `design` and the Nets that are its bits, in name
+    // order: "w[3:0]=w[2],w[3]".
+    std::string buses(const SourceRead &read, const std::string &design = "top")
+    {
+        std::map<std::string, std::string> found;
+        for (const NetBusId id : read.root.get_schematic_net_buses(read.schematic(design)))
+        {
+            const NetBusData *bus = read.root.get_net_bus(id);
+            std::map<int, std::string> bits;
+            for (const NetId net_id : read.root.get_schematic_nets(read.schematic(design)))
+                if (const NetData *net = read.root.get_net(net_id); net->bus == id)
+                    bits[net->bit_index.value_or(-1)] = net->name;
+            std::string &text = found[fmt::format("{}[{}:{}]", bus->name, bus->msb, bus->lsb)];
+            for (const auto &[bit, name] : bits)
+                text += (text.empty() ? "" : ",") + name;
+        }
+        std::string text;
+        for (const auto &[bus, bits] : found)
+            text += (text.empty() ? "" : " ") + bus + "=" + bits;
+        return text;
+    }
+
+    // `body` in a module with a cell to connect, defined or not.
+    std::string bus_source(const std::string &body, bool defined = true)
+    {
+        return std::string(defined ? "module INV (input A, output Y); endmodule\n" : "") + "module top (input a, output y);\n" + body + "\nendmodule\n";
+    }
+}
+
+TEST(SVReaderBuses, ADeclaredVectorsNetsAreBitsOfItsBus)
+{
+    const std::pair<const char *, const char *> cases[] = {
+        {"wire [3:0] w; INV u (.A(w[2]), .Y(w[3]));", "w[3:0]=w[2],w[3]"},
+        {"wire [0:3] w; INV u (.A(w[1]), .Y(y));", "w[0:3]=w[1]"},
+        {"wire [-1:-2] w; INV u (.A(w[-2]), .Y(y));", "w[-1:-2]=w[-2]"},
+        {"logic [1:0] w; INV u (.A(w[1]), .Y(y));", "w[1:0]=w[1]"},
+        {"wire [0:0] w; INV u (.A(w[0]), .Y(y));", "w[0:0]=w[0]"},
+        {"wire [1:0] w; assign w[1] = a; INV u (.A(a), .Y(y));", "w[1:0]=w[1]"},
+        {"wire [1:0] w; INV u (.A(a), .Y(y));", ""},                       // nothing connects to it
+        {"wire \\w[1] ; INV u (.A(\\w[1] ), .Y(y));", ""},                 // a net of that name
+        {"wire [1:0] \\r[0] ; INV u (.A(\\r[0] [1]), .Y(y));", "r[0][1:0]=r[0][1]"},
+        {"if (1) begin : b wire [1:0] w; INV u (.A(w[1]), .Y(y)); end", "b.w[1:0]=b.w[1]"},
+        {"wire [1:0][1:0] w; INV u (.A(w[1][0]), .Y(y));", ""},            // not one vector
+    };
+    for (const auto &[body, expected] : cases)
+        for (const bool defined : {true, false})
+        {
+            const SourceRead read(bus_source(body, defined));
+            EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+            EXPECT_EQ(buses(read), expected) << body << (defined ? "" : " with no INV");
+        }
+}
+
+TEST(SVReaderBuses, APortsInternalNetHasItsBus)
+{
+    const SourceRead read("module INV (input A, output Y); endmodule\n"
+                          "module top (.p(n), q); input [1:0] n; output [1:0] q; INV u (.A(n[0]), .Y(q[1])); endmodule\n");
+    ASSERT_EQ(read.result, 0) << read.messages();
+    EXPECT_EQ(buses(read), "n[1:0]=n[0],n[1] q[1:0]=q[0],q[1]");
+}
+
+// \w[0] is not bit 0 of w in Verilog, but their Nets have one name.
+TEST(SVReaderBuses, ANameThatIsAlsoABusBitIsAnError)
+{
+    const char *clashes[] = {
+        "wire [1:0] w; wire \\w[0] ; INV u (.A(a), .Y(w[0])); INV v (.A(\\w[0] ), .Y(y));",
+        "wire \\w[0] ; wire [1:0] w; INV u (.A(a), .Y(w[0])); INV v (.A(\\w[0] ), .Y(y));",
+        "wire [1:0] \\w[0] ; wire [1:0][1:0] w; INV u (.A(a), .Y(w[0][1])); INV v (.A(\\w[0] [1]), .Y(y));",
+        "wire \\w[0][1] ; wire [1:0] w [0:1]; INV u (.A(a), .Y(w[0][1])); INV v (.A(\\w[0][1] ), .Y(y));",
+        "wire \\b.w ; if (1) begin : b wire w; INV u (.A(a), .Y(w)); end INV v (.A(\\b.w ), .Y(y));",
+        "wire [1:0] \\b.w ; if (1) begin : b wire [1:0] w; INV u (.A(a), .Y(w[0])); end INV v (.A(\\b.w [0]), .Y(y));",
+    };
+    for (const char *body : clashes)
+    {
+        const SourceRead read(bus_source(body));
+        EXPECT_NE(read.result, 0) << body;
+        EXPECT_NE(read.messages().find("Rename one of them"), std::string::npos) << body << "\n" << read.messages();
+        EXPECT_FALSE(read.schematic("top").valid()) << body;
+    }
+
+    const char *fine[] = {
+        "wire [1:0] w; wire \\w[2] ; INV u (.A(a), .Y(w[0])); INV v (.A(\\w[2] ), .Y(y));",  // w has no bit 2
+        "wire [1:0] w; wire \\w[00] ; INV u (.A(a), .Y(w[0])); INV v (.A(\\w[00] ), .Y(y));", // another name
+        "wire w; wire \\w[0] ; INV u (.A(a), .Y(w)); INV v (.A(\\w[0] ), .Y(y));",
+        "wire [1:0] w; wire \\w[0] ; assign w[0] = \\w[0] ; INV u (.A(a), .Y(w[0])); INV v (.A(\\w[0] ), .Y(y));", // one signal
+    };
+    for (const char *body : fine)
+    {
+        const SourceRead read(bus_source(body));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+    }
+}
+
+TEST(SVReaderBuses, TwoInstancesOfOneNameAreAnError)
+{
+    for (const char *body : {"INV u [1:0] (.A(a), .Y()); INV \\u[1] (.A(a), .Y(y));", "INV u (.A(a), .Y(y)); INV u (.A(y), .Y());",
+                             "if (1) begin : b INV u (.A(a), .Y()); end INV \\b.u (.A(a), .Y(y));"})
+    {
+        const SourceRead read(bus_source(body));
+        EXPECT_NE(read.result, 0) << body;
+        EXPECT_NE(read.messages().find("has the name of another instance of its module"), std::string::npos) << body << "\n" << read.messages();
+    }
+    const SourceRead undefined(bus_source("NONE u (.A(a)); if (1) begin : b NONE u (.A(a)); end NONE \\b.u (.A(a));", false));
+    EXPECT_NE(undefined.result, 0);
+}
+
 // A name declared in a generate block is that block's own, whether or not
 // the cells in it are defined.
 TEST(SVReaderGenerate, NetsAndInstancesAreNamedWithTheirBlock)
