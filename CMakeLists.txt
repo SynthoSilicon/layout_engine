@@ -839,7 +839,7 @@ target_link_libraries(io
 # (le_handle.hpp) stays out of both public headers. ---
 add_library(api STATIC src/api/renderer.cpp
     src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
-    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
+    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/global_route_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
     src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
 # need the build tree's root on their include path (and the codegen step)
@@ -1093,6 +1093,15 @@ if(SWIG_FOUND AND TCL_FOUND)
         NAME le_tcl_net_rule
         COMMAND ${TCL_TCLSH}
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/net_rule_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+    )
+
+    # Global routes (src/tcl/tests/global_route_test.tcl).
+    add_test(
+        NAME le_tcl_global_route
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/global_route_test.tcl
             $<TARGET_FILE:le_tcl>
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
     )
@@ -1546,6 +1555,7 @@ add_executable(backend_tests
     src/api/tests/def_placements_test.cpp
     src/api/tests/report_tables_test.cpp
     src/api/tests/spef_test.cpp
+    src/api/tests/global_route_test.cpp
     src/api/tests/selection_test.cpp
     src/api/tests/power_grid_port_markers_test.cpp
     src/api/tests/delete_pieces_test.cpp

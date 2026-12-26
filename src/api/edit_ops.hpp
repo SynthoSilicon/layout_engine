@@ -113,6 +113,13 @@ namespace le::edit
     /// (<le/parasitics.hpp>) and readers do.
     std::optional<std::string> check_net_parasitics(const Root &root, const NetParasiticsData &data);
 
+    /// @brief What's wrong with a GlobalRoute's geometry
+    /// (docs/GLOBAL_ROUTES.md), or nullopt: paired arrays the same length,
+    /// layers in order and in range, straight wires, and one connected piece.
+    /// Edits don't enforce it, since each array updates alone;
+    /// GlobalRouteBuilder (<le/global_route.hpp>) and readers do.
+    std::optional<std::string> check_global_route(const Root &root, const GlobalRouteData &data);
+
 #include "generated/api/edit_ops_decls.inc"
 
     /// @brief The Technology's dbu per micron (DATABASE MICRONS), if one

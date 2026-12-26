@@ -1483,6 +1483,9 @@ release without notice.
 - `<le/parasitics.hpp>` (`le::ext::ParasiticsBuilder`) and
   `le::edit::check_net_parasitics`, for the core parasitics classes
   (`docs/PARASITICS.md`)
+- `<le/global_route.hpp>` (`le::ext::GlobalRouteBuilder`) and
+  `le::edit::check_global_route`, for the core `GlobalRoute` class
+  (`docs/GLOBAL_ROUTES.md`)
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1797,5 +1800,9 @@ The first version.
   `get_<type>s -of {}` is an error instead of a search of the default
   scope, so `get_pins -of [get_instances nope]` fails. Check a list that
   may be empty before passing it, or leave `-of` out for the default scope.
+- Global routes (added after 0.3.1, without a version bump: it can't break
+  an extension): the core `GlobalRoute` class, which global routers write and
+  RC estimators read, `<le/global_route.hpp>`'s `GlobalRouteBuilder` and
+  `le::edit::check_global_route` (`docs/GLOBAL_ROUTES.md`).
 - `OverlayContext::current_layout()` (added after 0.3.1, without a version
   bump): the Layout on show, so an overlay draws only over its own.

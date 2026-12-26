@@ -20,7 +20,8 @@ Delete), `selection.cpp`, `view_options.cpp` (`ViewRenderOptions` from handle
 state, pan/zoom/fit, visibility), `settings.cpp` (settings JSON and its
 migration), `session.cpp` (the `.led` session JSON), `renderer.cpp`
 (`Renderer`, `LeHandle`'s constructor), `extension.cpp`,
-`parasitics_ops.cpp` (`check_net_parasitics`) and `report_ops.cpp` (report
+`parasitics_ops.cpp` (`check_net_parasitics`), `global_route_ops.cpp`
+(`check_global_route`) and `report_ops.cpp` (report
 tables, session-only). Shared helpers are in `api_internal.hpp`
 (`le::api_detail`).
 
