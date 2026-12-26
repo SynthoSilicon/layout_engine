@@ -164,7 +164,7 @@ What the struct holds decides whether Tcl and `update_<type>` can set it:
 | The field | Can be set with a flag when the struct holds |
 | --- | --- |
 | A single struct | only `int`, `double`, `dbu` and `dbu2`, or only `bool`, including in structs inside it |
-| A list of structs | only `int`, `double`, `dbu`, `dbu2` and `bool`, including in structs inside it; or a list of points, as `Polygon` and `Path` do |
+| A list of structs | only `int`, `double`, `dbu`, `dbu2` and `bool`, including in structs inside it; or a list of points, as `Polygon` does, with or without plain members of those types beside it, as `Path` has |
 
 - A single struct holding other plain types, such as `str`, or mixing `bool`
   with numbers, is an error. Make them separate fields, or set

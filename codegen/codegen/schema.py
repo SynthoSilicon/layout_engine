@@ -1997,8 +1997,7 @@ class Field:
           one bracketed point per Point.
         - "points_plus_scalars": the element Klass has exactly one
           point-list-wrapper-typed field (e.g. Path.polygon) plus one or
-          more other flattenable scalar/compound fields (e.g. Path.width)
-          of the types "flat" takes
+          more plain fields (e.g. Path.width) of the types "flat" takes
           - see list_compound_point_field()/list_compound_scalar_fields().
           The wire format prefixes each record's scalar field(s) (in
           declaration order) before its own point-count/coordinates:
@@ -2046,10 +2045,7 @@ class Field:
             and not f.has_parent()
             and not f.is_child
             and not f.is_optional
-            and (
-                f.type in flag_leaf_types
-                or (f.is_compound_create_field() and all(leaf.type in flag_leaf_types for _, leaf in f._type_klass.embedded_scalar_leaves()))
-            )
+            and f.type in flag_leaf_types
             for f in others
         )
         return "points_plus_scalars" if others_ok else None
