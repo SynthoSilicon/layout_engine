@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <functional>
 #include <map>
 #include <unordered_map>
@@ -597,7 +598,7 @@ namespace le
                 for (const std::string &line : shown_)
                     log(line);
                 if (count_ > shown_.size())
-                    log(fmt::format("read_verilog: {} more connections that can't be read not shown", count_ - shown_.size()));
+                    log(fmt::format("read_verilog: {} more connections or names that can't be read not shown", count_ - shown_.size()));
                 return count_ > 0;
             }
 
@@ -608,6 +609,16 @@ namespace le
             std::vector<std::string> shown_;
             size_t count_ = 0;
         };
+
+        // Creates an Instance, or adds an error if another in its Schematic
+        // has its name: `u[1]` of an array and an escaped \u[1] , say.
+        InstanceId create_instance_or_error(Root &root, const InstanceData &data, slang::SourceLocation location, ConnectionErrors &errors)
+        {
+            const InstanceId id = root.create_instance(data);
+            if (!id.valid())
+                errors.add(location, fmt::format("instance {} has the name of another instance of its module. Rename one of them", data.name));
+            return id;
+        }
 
         // One bit of a connection: a net, a constant ('0', '1', 'x' or 'z'),
         // or neither when unconnected.
@@ -1507,8 +1518,10 @@ namespace le
 
         // Joins the nets of `assign y = a`, bit by bit. Both Nets stay, so
         // either name still finds the signal.
+        // `self_joined` gets the names of nets assigned to one of the same
+        // name: `assign w[0] = \w[0] ;`.
         void populate_assigns(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body, const std::string &design_name,
-                              const slang::SourceManager &source_manager, AssignReport &report)
+                              const slang::SourceManager &source_manager, AssignReport &report, std::unordered_set<std::string> &self_joined)
         {
             // Without instances the module is a cell's model: its logic is
             // what the cell does, not wiring.
@@ -1526,6 +1539,8 @@ namespace le
                         report.constants.add(fmt::format("{}.{} = 1'b{}", design_name, left[i].net, right[i].constant));
                     if (right[i].net.empty())
                         continue;
+                    if (left[i].net == right[i].net)
+                        self_joined.insert(left[i].net);
                     joiner.join(get_or_create_net(root, schematic_id, left[i].net), get_or_create_net(root, schematic_id, right[i].net));
                     joins = true;
                 }
@@ -1579,6 +1594,110 @@ namespace le
                 report.cells.add(design_name);
             if (logic && is_cell)
                 report.models.add(design_name);
+        }
+
+        // Whether `type` is one vector of single bits.
+        bool is_plain_vector(const slang::ast::Type &type)
+        {
+            return type.isIntegral() && !type.isScalar() && type.getFixedRange().width() == type.getBitWidth();
+        }
+
+        // Whether a signal of type `type` has an element [indices...].
+        bool has_element(const slang::ast::Type &type, const std::vector<std::string> &indices)
+        {
+            const slang::ast::Type *element = &type;
+            for (const std::string &text : indices)
+            {
+                int index = 0;
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), index);
+                if (error != std::errc{} || end != text.data() + text.size() || std::to_string(index) != text || !element || element->isScalar() ||
+                    !element->hasFixedRange() || !element->getFixedRange().containsPoint(index))
+                    return false;
+                element = element->getArrayElementType(); // null for a bit of a struct or integer
+            }
+            return true;
+        }
+
+        // An escaped name can spell another net's bit, or a net of a generate
+        // block: \w[0] and bit 0 of w are two nets to Verilog, but one name
+        // here. That is an error unless they are assigned to each other.
+        class NameClashes
+        {
+        public:
+            void add(const slang::ast::ValueSymbol &symbol, const std::string &name)
+            {
+                const bool has_parts = !symbol.getType().isScalar() || name != symbol.name;
+                const bool taken = has_parts && !parts_.try_emplace(name, &symbol).second;
+                if (taken || symbol.name.find_first_of("[.") != std::string_view::npos)
+                    escaped_.emplace_back(&symbol, name);
+            }
+
+            void report(const std::unordered_set<std::string> &self_joined, ConnectionErrors &errors) const
+            {
+                if (parts_.empty())
+                    return;
+                for (const auto &[symbol, name] : escaped_)
+                {
+                    std::string rest = name;
+                    std::vector<std::string> indices;
+                    for (;;)
+                    {
+                        if (const auto it = parts_.find(rest); it != parts_.end() && it->second != symbol && has_element(it->second->getType(), indices))
+                        {
+                            report(*symbol, name, *it->second, self_joined, errors);
+                            break;
+                        }
+                        const size_t bracket = rest.empty() || rest.back() != ']' ? std::string::npos : rest.rfind('[');
+                        if (bracket == std::string::npos)
+                            break;
+                        indices.insert(indices.begin(), rest.substr(bracket + 1, rest.size() - bracket - 2));
+                        rest.resize(bracket);
+                    }
+                }
+            }
+
+        private:
+            static void report(const slang::ast::ValueSymbol &symbol, const std::string &name, const slang::ast::ValueSymbol &other,
+                               const std::unordered_set<std::string> &self_joined, ConnectionErrors &errors)
+            {
+                std::vector<std::string> bits;
+                if (append_bit_names(name, symbol.getType(), bits) && std::ranges::all_of(bits, [&](const std::string &bit) { return self_joined.contains(bit); }))
+                    return;
+                errors.add(symbol.location, fmt::format("net \\{} would be one net with part of {}, declared on line {}, as both are named {} here. Rename one of them",
+                                                        symbol.name, name_in_module(other), errors.source_manager().getLineNumber(other.location), name));
+            }
+
+            std::unordered_map<std::string, const slang::ast::ValueSymbol *> parts_; // nets with parts, or in a block
+            std::vector<std::pair<const slang::ast::ValueSymbol *, std::string>> escaped_;
+        };
+
+        // Gives the Nets that are bits of a vector declared in the module
+        // their NetBus, and reports names that clash. Ports have theirs.
+        void populate_net_buses(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body,
+                                const std::unordered_set<std::string> &self_joined, ConnectionErrors &errors)
+        {
+            NameClashes clashes;
+            for_each_member(body, [&](const slang::ast::Symbol &member)
+                            {
+                if (member.kind != slang::ast::SymbolKind::Net && member.kind != slang::ast::SymbolKind::Variable)
+                    return;
+                const auto &symbol = member.as<slang::ast::ValueSymbol>();
+                const std::string name = name_in_module(symbol);
+                clashes.add(symbol, name);
+                const slang::ast::Type &type = symbol.getType();
+                if (!is_plain_vector(type) || root.get_net_bus_by_name(schematic_id, name).valid())
+                    return;
+                const slang::ConstantRange range = type.getFixedRange();
+                NetBusId bus; // made for its first bit that something connects to
+                for (int bit = range.lower(); bit <= range.upper(); ++bit)
+                {
+                    if (!root.get_net_by_name(schematic_id, fmt::format("{}[{}]", name, bit)).valid())
+                        continue;
+                    if (!bus.valid())
+                        bus = get_or_create_net_bus(root, schematic_id, name, range.left, range.right);
+                    get_or_create_bus_bit_net(root, schematic_id, name, bit, bus);
+                } });
+            clashes.report(self_joined, errors);
         }
     }
 
@@ -1763,15 +1882,19 @@ namespace le
             // in one.
             for (const auto *undefined : undefined_children)
             {
-                const InstanceId instance_id = root.create_instance(InstanceData{
-                    .schematic = own_schematic_id,
-                    .name = name_in_module(*undefined),
-                    .reference_name = std::string(undefined->definitionName),
-                });
+                const InstanceId instance_id = create_instance_or_error(
+                    root, {.schematic = own_schematic_id, .name = name_in_module(*undefined), .reference_name = std::string(undefined->definitionName)},
+                    undefined->location, connection_errors);
+                if (!instance_id.valid())
+                    continue;
                 populate_pins_for_uninstantiated(root, instance_id, own_schematic_id, *undefined, connection_errors);
             }
             // After the instances, which say whether it's a cell.
-            populate_assigns(root, own_schematic_id, body, design_name, source_manager, assign_report);
+            std::unordered_set<std::string> self_joined;
+            populate_assigns(root, own_schematic_id, body, design_name, source_manager, assign_report, self_joined);
+            // Last, when every Net exists.
+            if (!root.get_schematic_nets(own_schematic_id).empty())
+                populate_net_buses(root, own_schematic_id, body, self_joined, connection_errors);
         };
 
         std::unordered_map<std::string_view, LeafCell> leaf_cells;
@@ -1794,13 +1917,14 @@ namespace le
                 }
             }
             const SchematicId schematic_id = inserted ? get_or_create_schematic(root, cell.design) : SchematicId{};
-            const InstanceId instance_id = root.create_instance(InstanceData{
-                .schematic = parent_schematic_id,
-                .name = std::string(instance.decl->name.valueText()),
-                .reference_name = std::string(name),
-                .reference_design = cell.design,
-            });
-            populate_leaf_pins(root, instance_id, parent_schematic_id, cell, instance);
+            const InstanceId instance_id = create_instance_or_error(root,
+                                                                    {.schematic = parent_schematic_id,
+                                                                     .name = std::string(instance.decl->name.valueText()),
+                                                                     .reference_name = std::string(name),
+                                                                     .reference_design = cell.design},
+                                                                    instance.decl->name.location(), connection_errors);
+            if (instance_id.valid())
+                populate_leaf_pins(root, instance_id, parent_schematic_id, cell, instance);
             if (inserted)
                 populate_design(std::string(name), schematic_id, *body);
         };
@@ -1833,13 +1957,11 @@ namespace le
                 // Can't make the hierarchy recursive: slang refuses that
                 // within one read, and every module instantiated here is
                 // defined by this read (check_no_existing_schematics).
-                const InstanceId instance_id = root.create_instance(InstanceData{
-                    .schematic = parent_schematic_id,
-                    .name = qualified_name,
-                    .reference_name = design_name,
-                    .reference_design = design_id,
-                });
-                populate_pins(root, instance_id, parent_schematic_id, instance, connection_errors);
+                const InstanceId instance_id = create_instance_or_error(
+                    root, {.schematic = parent_schematic_id, .name = qualified_name, .reference_name = design_name, .reference_design = design_id},
+                    instance.location, connection_errors);
+                if (instance_id.valid())
+                    populate_pins(root, instance_id, parent_schematic_id, instance, connection_errors);
             }
 
             populate_design(design_name, own_schematic_id, instance.body);
