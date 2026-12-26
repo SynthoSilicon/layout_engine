@@ -236,6 +236,34 @@ class TestScalarListFields(unittest.TestCase):
         self.assertEqual(self.fields["hidden"].wrap_with_to_property_string("value.hidden", "t"),
                          "t::tcl_list_element(t::to_tcl_list(value.hidden, [&](const auto &item) { return std::to_string(static_cast<int64_t>(item)); }))")
 
+    def test_bools_are_true_and_false(self):
+        flags = Field(name="flags", description="", type="bool", is_list=True, example=True)
+        flag = Field(name="flag", description="", type="bool", example=True)
+        klass = Klass(name="Note", description="", fields=[flags, flag])
+        Schema(name="t", description="", namespace="t", version="1.0.0", classes=[klass]).link()
+        self.assertEqual(flag.wrap_with_to_property("value.flag", "t"), 't::PropertyValue::make_bool("flag", value.flag)')
+        self.assertEqual(flag.wrap_with_to_property_string("value.flag", "t"), "t::bool_text(value.flag)")
+        self.assertIn("return t::bool_text(item);", flags.wrap_with_to_display_property("value.flags", "t"))
+        self.assertIn("return t::bool_text(item);", flags.wrap_with_to_property_string("value.flags", "t"))
+        self.assertEqual(tcl_procs.cmd_tcl_call_args(flags, "update"),
+                         ["[_flag_given $args -flags]", "[lmap item $opts(-flags) {expr {$item ? 1 : 0}}]"])
+
+    def test_bools_in_structs_cross_as_numbers(self):
+        point = Klass(name="Point", description="", has_pool=False, fields=[
+            Field(name="x", description="", type="dbu", example=1), Field(name="y", description="", type="dbu", example=1)])
+        polygon = Klass(name="Polygon", description="", has_pool=False, fields=[Field(name="points", description="", type="Point", is_list=True)])
+        track = Klass(name="Track", description="", has_pool=False, fields=[
+            Field(name="closed", description="", type="bool", example=True), Field(name="polygon", description="", type="Polygon")])
+        switch = Klass(name="Switch", description="", has_pool=False, fields=[
+            Field(name="index", description="", type="int", example=1), Field(name="on", description="", type="bool", example=True)])
+        tracks = Field(name="tracks", description="", type="Track", is_list=True)
+        switches = Field(name="switches", description="", type="Switch", is_list=True)
+        Schema(name="t", description="", namespace="t", version="1.0.0",
+               classes=[point, polygon, track, switch, Klass(name="Note", description="", fields=[tracks, switches])]).link()
+        self.assertIn("lappend tracks_flat [expr {$closed ? 1 : 0}]", tcl_procs.list_compound_tcl_preamble(tracks, "create_note"))
+        self.assertIn("lappend switches_flat [lindex $entry 0] [expr {[lindex $entry 1] ? 1 : 0}]",
+                      tcl_procs.list_compound_tcl_preamble(switches, "create_note"))
+
     def test_nested_string_is_quoted(self):
         # A string with spaces, or an empty one, stays one element.
         name = Field(name="name", description="", type="str")

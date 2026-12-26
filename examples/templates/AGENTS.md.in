@@ -127,7 +127,9 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   (`1`/`0`, any case; another literal or operator is an error), or stand
   alone: `{.flag}` means `== true`, `{!.flag}` the opposite. Through a
   list, `.pins.flag` holds if any pin's does, so `!.pins.flag` means no
-  pin's does. `get_properties` prints them as `1`/`0`.
+  pin's does. `get_properties` returns them as `true`/`false`, and so do
+  commands that return a bool: in a script test `if {$x}` or
+  `$x == true`, not `$x == 1`. C++ sees `PropertyValue::Type::BOOL`.
 - **Unset optional fields** read as `{}` in `get_properties`, not 0,
   and in `-filter` equal only `{}` (`.load == {}`; `!=` a value matches
   them, `<`/`>` never do). In C++ their `PropertyValue` is

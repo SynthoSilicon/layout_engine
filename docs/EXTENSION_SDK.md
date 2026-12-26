@@ -784,7 +784,8 @@ registry.add_property<le::PinId>(
   hop (`.instance.my_ext_pin_count`).
 - **Its value:** `ComputedValue` is `std::monostate` (no value: left out of
   the property list, `{}` from `get_properties`, never matching a filter),
-  `int64_t`, `double` or `std::string`. `PropertyInfo::unit` `DBU`/`DBU2`
+  `int64_t`, `double`, `std::string` or `bool` (shown as `true` or
+  `false`). `PropertyInfo::unit` `DBU`/`DBU2`
   marks an integer length or area in database units, shown and compared in
   microns or square microns.
 - **Naming:** lowercase letters, digits and underscores. On a class you
@@ -1256,6 +1257,7 @@ free.
 
    Keep parameters and results to plain C types (`int`, `double`,
    `const char *`, `bool`) and return status codes rather than throwing.
+   A `bool` result is `true` or `false` in Tcl.
 
 3. **Procs** (`tcl_procs`): the user-facing command. It parses flags, calls
    the `_cmd` function, raises Tcl errors, and registers its help right
@@ -1796,3 +1798,15 @@ The first version.
   `get_<type>s -of {}` is an error instead of a search of the default
   scope, so `get_pins -of [get_instances nope]` fails. Check a list that
   may be empty before passing it, or leave `-of` out for the default scope.
+- Bools as `true` and `false` (changed after 0.3.1, without a version bump):
+  `get_properties`, `report_properties`, the Properties panel and every
+  command returning a bool (`undo`, `redo`, `get_layer_visible`, an
+  extension's own SWIG function) give `true`/`false` instead of `1`/`0`.
+  Every flag, setter and `-filter` still takes `1` and `0`, and a list of
+  bools now also takes `true` and `false`. In a script, `if {$x}`, `!$x`
+  and `$x && $y` work as before, but a comparison with a number
+  (`$x == 1`, `$x != 0`) is now wrong without an error, and arithmetic (`$x + 1`, `incr`) fails:
+  write `$x == true`, or `[expr {bool($x)}]` for a 1 or 0. In C++, a bool's
+  `PropertyValue` is the new `PropertyValue::Type::BOOL` (`make_bool`),
+  still with its 1 or 0 in `int_value`, so a `switch` on the type needs a
+  `BOOL` case, and `ComputedValue` holds a `bool` too.

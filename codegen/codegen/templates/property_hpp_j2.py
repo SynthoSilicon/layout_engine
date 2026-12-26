@@ -21,6 +21,7 @@ namespace {{schema.namespace}}
             INT,
             DOUBLE,
             NONE,
+            BOOL,
         };
 
         // What a value measures - DBU (a length in database units) or
@@ -66,6 +67,12 @@ namespace {{schema.namespace}}
             return PropertyValue{.name = std::move(name), .type = Type::DOUBLE, .double_value = value, .unit = unit};
         }
 
+        /// @brief A bool, read back as int_value 1 or 0.
+        static PropertyValue make_bool(std::string name, bool value)
+        {
+            return PropertyValue{.name = std::move(name), .type = Type::BOOL, .int_value = value};
+        }
+
         /// @brief No value: an unset optional field.
         static PropertyValue make_none(std::string name)
         {
@@ -76,8 +83,11 @@ namespace {{schema.namespace}}
         bool has_value() const { return type != Type::NONE; }
     };
 
+    /// @brief A bool as Tcl and every property table show it.
+    inline std::string bool_text(bool value) { return value ? "true" : "false"; }
+
     /// @brief `value` as text: a double in the shortest form that reads
-    /// back exactly.
+    /// back exactly, a bool as true or false.
     inline std::string format_property_text(const PropertyValue &value)
     {
         switch (value.type)
@@ -88,6 +98,8 @@ namespace {{schema.namespace}}
             return std::to_string(value.int_value);
         case PropertyValue::Type::DOUBLE:
             return std::format("{}", value.double_value);
+        case PropertyValue::Type::BOOL:
+            return bool_text(value.int_value != 0);
         case PropertyValue::Type::NONE:
             return {};
         }

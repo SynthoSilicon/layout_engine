@@ -226,27 +226,35 @@ expect_error "a refused delete" {delete_hello_result $result} "*marked \"keep\"*
 # A 32-bit length crosses Tcl in microns, a list of bools as a Tcl list, and
 # a struct holding text has no flag.
 create_library -name sketches
-set sketch [create_hello_sketch -library library:sketches -margin 1.5 -visible {1 0}]
+set sketch [create_hello_sketch -library library:sketches -margin 1.5 -visible {true 0}]
 expect "the plural" [get_hello_sketches] $sketch
 expect "a margin in microns" [expr {[dict get [get_properties $sketch] margin] == 1.5}] 1
 expect "an optional gap left out" [dict get [get_properties $sketch] gap] {}
-update_hello_sketch $sketch -gap 0.25 -visible {0 0 1}
+expect "a list of bools" [get_properties $sketch .visible] {true false}
+update_hello_sketch $sketch -gap 0.25 -visible {0 off true}
+expect "a new one" [get_properties $sketch .visible] {false false true}
+update_hello_sketch $sketch -visible [get_properties $sketch .visible]
+expect "it takes what it shows" [get_properties $sketch .visible] {false false true}
+undo
+expect_error "a word that isn't a bool" {update_hello_sketch $sketch -visible {true maybe}} "*expected boolean value*maybe*"
 expect "the margin is unchanged" [expr {[dict get [get_properties $sketch] margin] == 1.5}] 1
 expect "a gap in microns" [expr {[dict get [get_properties $sketch] gap] == 0.25}] 1
 undo
 expect "undo unsets the gap" [dict get [get_properties $sketch] gap] {}
+update_hello_sketch $sketch -switches {{0 on} {1 0} {2 true}}
+expect "structs with a bool" [get_properties $sketch .switches] {{0 true} {1 false} {2 true}}
 expect_error "a struct with text" {update_hello_sketch $sketch -traces {}} "*-traces*"
 
 # Defaults: a field with one takes it when its flag is left out, and the
 # flag is optional; given flags override them.
 set corner [create_hello_corner -name typ]
 set props [get_properties $corner]
-foreach {field want} {enabled 1 temperature 25 supply 0.9 paths 10 process typical direction OUTPUT derate 1} {
+foreach {field want} {enabled true temperature 25 supply 0.9 paths 10 process typical direction OUTPUT derate 1} {
     expect "$field left out" [dict get $props $field] $want
 }
 set corner [create_hello_corner -name ff -enabled false -temperature -40 -supply 1.1 -paths 3 -process fast -direction INPUT -derate 0.95 -signoff true]
 set props [get_properties $corner]
-foreach {field want} {enabled 0 temperature -40 supply 1.1 paths 3 process fast direction INPUT derate 0.95 signoff 1} {
+foreach {field want} {enabled false temperature -40 supply 1.1 paths 3 process fast direction INPUT derate 0.95 signoff true} {
     expect "$field given" [dict get $props $field] $want
 }
 # A root-level class with a current object: get_hello_corners lists every
@@ -264,7 +272,7 @@ update_hello_corner hello_corner:ff -signoff {} -derate {}
 expect "a cleared bool" [dict get [get_properties hello_corner:ff] signoff] {}
 expect "a cleared double with a default" [dict get [get_properties hello_corner:ff] derate] {}
 undo
-expect "both back" [dict get [get_properties hello_corner:ff] signoff] 1
+expect "both back" [dict get [get_properties hello_corner:ff] signoff] true
 if {![string match "*an empty value clears it*" [man update_hello_corner]]} {
     error "update_hello_corner's help doesn't say {} clears an optional field"
 }

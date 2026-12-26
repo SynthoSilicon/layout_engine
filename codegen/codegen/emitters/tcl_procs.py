@@ -448,6 +448,24 @@ def tcl_help_type_label(field) -> str:
     return f"{label}..." if field.is_list else label
 
 
+def _tcl_number(leaf, value: str) -> str:
+    """
+    The Tcl expression passing `value` for `leaf` in a list of numbers:
+    itself, or 1/0 for a bool, given in any form Tcl takes (true, off, 1).
+    """
+    return f"[expr {{{value} ? 1 : 0}}]" if leaf.type == "bool" else value
+
+
+def _append_record_lines(leaves, record_var: str, flat_var: str) -> List[str]:
+    """
+    Tcl appending the list in `record_var`, one value per leaf, to `flat_var`.
+    """
+    if not any(leaf.type == "bool" for _, leaf in leaves):
+        return [f"        foreach c ${record_var} {{ lappend {flat_var} $c }}"]
+    values = " ".join(_tcl_number(leaf, f"[lindex ${record_var} {i}]") for i, (_, leaf) in enumerate(leaves))
+    return [f"        lappend {flat_var} {values}"]
+
+
 def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
     """
     The Tcl expression(s) passing this field's own value from a
@@ -483,7 +501,8 @@ def cmd_tcl_call_args(field, mode: str = "create") -> List[str]:
             args.append(f"[expr {{{opt} ne {{}} ? 1 : 0}}]")
     if field.scalar_list_kind() is not None:
         # The Tcl list itself: the SWIG typemap derives the count (le_api.i).
-        args.append(opt)
+        # It takes numbers, so a list of bools goes as 1s and 0s.
+        args.append(f"[lmap item {opt} {{expr {{$item ? 1 : 0}}}}]" if field.type == "bool" else opt)
         return args
     if field.list_compound_kind() is not None:
         # The flat list itself, not a separate count - the shared
@@ -571,19 +590,20 @@ def list_compound_tcl_preamble(field, cmd_name: str) -> str:
                     f'got [llength ${pv}]"'
                 )
                 lines.append("        }")
-                lines.append(f"        foreach c ${pv} {{ lappend {flat_var} $c }}")
+                lines.extend(_append_record_lines(sub, pv, flat_var))
             lines.append("    }")
         else:
             # e.g. a flat scalar-record element with nothing further to
             # nest (Point/DensityCheckWindow-shaped) - not exercised by
             # any current list_compound_kind() field, kept for
             # completeness/symmetry with the single-struct branch.
-            n = len(element_klass.embedded_scalar_leaves())
+            leaves = element_klass.embedded_scalar_leaves()
+            n = len(leaves)
             lines.append(f"    foreach entry ${vals_var} {{")
             lines.append(f"        if {{[llength $entry] != {n}}} {{")
             lines.append(f'            error "{cmd_name}: -{field.name}: each entry needs {n} coordinates, got [llength $entry]"')
             lines.append("        }")
-            lines.append(f"        foreach c $entry {{ lappend {flat_var} $c }}")
+            lines.extend(_append_record_lines(leaves, "entry", flat_var))
             lines.append("    }")
     elif kind == "points":
         # e.g. Shape.polygons: each entry (a Polygon) is its own point
@@ -619,7 +639,7 @@ def list_compound_tcl_preamble(field, cmd_name: str) -> str:
         lines.append("        }")
         lines.append(f"        lassign $entry {scalar_names} points")
         for sf in scalar_fields:
-            lines.append(f"        lappend {flat_var} ${sf.name}")
+            lines.append(f"        lappend {flat_var} {_tcl_number(sf, f'${sf.name}')}")
         lines.append(f"        lappend {flat_var} [llength $points]")
         lines.append("        foreach point $points {")
         lines.append("            if {[llength $point] != 2} {")

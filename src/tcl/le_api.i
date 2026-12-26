@@ -70,6 +70,11 @@
 // matches.
 %include <stdint.i>
 
+// A command returning a bool gives true or false, as a bool property does.
+%typemap(out) bool {
+    Tcl_SetObjResult(interp, Tcl_NewStringObj($1 ? "true" : "false", -1));
+}
+
 // --- Coordinate-list typemap ---
 //
 // Converts a Tcl list of doubles ($input) into the temp buffer's backing
@@ -279,7 +284,7 @@ int get_undo_limit_command();
 void set_undo_limit_command(int limit);
 double get_grid_spacing_um_command(int major);
 void set_grid_spacing_um_command(double minor_um, double major_um);
-int get_confirm_overwrite_command();
+bool get_confirm_overwrite_command();
 void set_confirm_overwrite_command(int confirm);
 const char *get_theme_command();
 int set_theme_command(const char *name);
