@@ -1804,8 +1804,8 @@ The first version.
   extension's own SWIG function) give `true`/`false` instead of `1`/`0`.
   Every flag, setter and `-filter` still takes `1` and `0`, and a list of
   bools now also takes `true` and `false`. In a script, `if {$x}`, `!$x`
-  and `$x && $y` work as before, but `$x == 1`, `$x eq "1"` and `$x != 0`
-  are now wrong without an error, and arithmetic (`$x + 1`, `incr`) fails:
+  and `$x && $y` work as before, but a comparison with a number
+  (`$x == 1`, `$x != 0`) is now wrong without an error, and arithmetic (`$x + 1`, `incr`) fails:
   write `$x == true`, or `[expr {bool($x)}]` for a 1 or 0. In C++, a bool's
   `PropertyValue` is the new `PropertyValue::Type::BOOL` (`make_bool`),
   still with its 1 or 0 in `int_value`, so a `switch` on the type needs a
