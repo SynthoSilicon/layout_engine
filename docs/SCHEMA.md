@@ -37,7 +37,7 @@ def extend(schema):
 `PascalCase` and field names `snake_case`. Descriptions are shown to users in
 the Tcl help. Order in `fields` is the order of the Tcl flags and properties.
 
-A mistake stops the build with an error naming the class and field.
+Most mistakes stop the build with an error naming the class and field.
 
 ### What is generated
 
