@@ -253,13 +253,39 @@ Field(name="net", description="The net it checks", type="Net", is_optional=True)
 | `undoable` | `True` | `False` keeps its edits out of undo. Its parents and children must have the same setting. |
 | `has_current_access` | `False` | Adds `current_<type>`, which `get_` commands for its children search by default. |
 | `render` | none | Draws its shapes in the Layout view. For extensions. See [the guide](EXTENSION_SDK.md#database-classes). |
-| `compact_lists` | `False` | Stores each list in 8 bytes when empty instead of 24, for a class with many objects and mostly empty lists. |
+| `compact_lists` | `False` | Stores each list in 8 bytes when empty instead of 24, for a class with many objects and mostly empty lists. See [Compact lists](#compact-lists). |
 | `tcl_create`, `tcl_update`, `tcl_delete` | `True` | `False` leaves out that Tcl command. The C++ function stays. |
 | `tcl_readable` | same as `has_pool` | `False` leaves out all its Tcl commands and its C++ editing functions. Only for a class that no class with Tcl commands lists or refers to, so not for one whose parent is `Library`. |
 | `tcl_plural` | from the name | The plural in `get_<plural>`, when adding `s` (or `ies` for a final `y`) is wrong: `tcl_plural="my_ext_indices"`. |
 | `tcl_id_field` | the first `index` field | The field that names its objects in Tcl. |
 | `tcl_category` | none | The section of the Tcl command reference its commands are listed in: `Technology`, `Abstract`, `Layout`, `Schematic`, `GUI`, `Settings` or `General`. |
 | `create_check`, `update_check`, `delete_check`, `tcl_id_hand_written` | none | For Layout Engine's own classes only, as they name code inside it. An extension [registers its checks](EXTENSION_SDK.md#database-classes) in C++. |
+
+### Compact lists
+
+`compact_lists=True` changes the C++ type of every list field of the class,
+child lists included, except a `shared_array`:
+
+| | `<Type>Data` member | Empty | Holding values |
+| --- | --- | --- | --- |
+| Without | `std::vector<int64_t> offsets;` | 24 bytes | 24 bytes and the values |
+| With | `CompactVector<int64_t> offsets;` | 8 bytes | 16 bytes and the values |
+
+Use it for a class with hundreds of thousands of objects or more and several
+lists, most of them empty on most objects. Layout Engine uses it for `Shape`,
+`Net`, `Route` and `Wire`. For a class with few objects the saving is too small
+to matter.
+
+- **The same with or without it:** Tcl, undo, and `.led` files, so adding or
+  removing it needs no new version or migration. As with a `std::vector`,
+  growing a list makes its iterators and references invalid.
+- **Slower:** asking a list that holds values for its size, which is stored
+  with the values, not in the object, and adding values one at a time.
+- **Your C++ changes:** `CompactVector` has most of `std::vector`'s functions,
+  but isn't one. A `const std::vector<T> &` can't refer to it: take a
+  `std::span<const T>`, or copy it with `to_vector()`. A `std::vector` converts
+  to it.
+- **Limit:** 2^32 - 1 values in a list.
 
 ## Changing the schema
 
