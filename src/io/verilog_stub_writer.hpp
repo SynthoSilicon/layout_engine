@@ -39,6 +39,7 @@
 
 #include "../database/database.hpp"
 #include "../database/library_helpers.hpp"
+#include "verilog_writer.hpp"
 
 #include <fmt/format.h>
 
@@ -130,11 +131,11 @@ namespace le
         }
 
         /// @brief `name` as a Verilog identifier token, escaping it
-        /// (`\name<space>`) when it isn't already a simple one - see
-        /// is_simple_verilog_identifier's own comment.
+        /// (`\name<space>`) when it isn't already a simple one (see
+        /// is_simple_verilog_identifier) or is a keyword.
         inline std::string verilog_identifier(const std::string &name)
         {
-            if (is_simple_verilog_identifier(name))
+            if (is_simple_verilog_identifier(name) && !is_verilog_keyword(name))
                 return name;
             return "\\" + name + " ";
         }

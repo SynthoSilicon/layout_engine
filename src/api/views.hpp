@@ -664,6 +664,11 @@ namespace le
         /// @brief Writes stub Verilog modules for `library`'s Abstract-only
         /// Designs; an invalid `library` means the only one.
         std::expected<void, std::string> write_verilog_stubs(const std::string &path, LibraryId library = {});
+        /// @brief Writes a Schematic's module (the current one's if invalid)
+        /// and each module below it as a Verilog netlist; `empty_modules`
+        /// also writes those with nothing in them. An error, with the file
+        /// left as it was, if any of it can't be written.
+        std::expected<void, std::string> write_verilog(const std::string &path, SchematicId schematic = {}, bool empty_modules = false);
 
         // Report tables: check results kept in the session, never saved
         // by write_db. create_report_table makes one from scratch.

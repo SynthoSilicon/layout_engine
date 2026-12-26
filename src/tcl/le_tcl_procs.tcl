@@ -181,7 +181,7 @@ set ::command_categories {}
 foreach {_le_category _le_names} {
     Abstract {read_lef write_lef}
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
-    Schematic {read_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net}
+    Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -1881,6 +1881,27 @@ register_command_help read_verilog \
         {-rtl {type flag required 0 description {Syntax-only flavor, tolerant of invalid/unsupported content}}}
         {-library {type str required 1 description {Library to read new designs into - created if it doesn't exist}}}
         {<path> {type file... required 1 description {One or more SystemVerilog/Verilog files to read together}}}
+    }
+
+proc write_verilog {args} {
+    _return_usage_if_help write_verilog $args
+    array set opts [_parse_options write_verilog {-schematic ""} $args {-empty_modules} positional]
+    if {[llength $positional] != 1} {
+        error "write_verilog: expected exactly one <filename> argument, got \"$positional\""
+    }
+    if {[write_verilog_cmd [_expand_path [lindex $positional 0]] $opts(-schematic) $opts(-empty_modules)] != 0} {
+        error "write_verilog: [last_error_cmd]"
+    }
+    return ""
+}
+register_command_help write_verilog \
+    "write_verilog \[-schematic <token>\] \[-empty_modules\] <filename> \[-help\] - Writes a Verilog netlist" \
+    "Writes the module of -schematic (the current schematic if omitted) and each module below it, once each, as a structural Verilog netlist that read_verilog -netlist reads back as the same objects. Anything that can't be written correctly is an error that names it, and leaves the file as it was: a schematic whose read left logic out (see .left_out) or read with -rtl, a pin its cell doesn't have, or a net and an instance of one name. A module with no instances is a cell and isn't written: one with a LEF view silently, another with a warning that lists it, unless an assign joins or ties its nets. -empty_modules writes those with nothing at all in them too. An instance of a cell read with parameters is written with their values. Comments, attributes and directives aren't kept by the read, and declared nets that nothing connects to aren't either. An unconnected bit of a bus port gets a wire of its own, unconnected_1 and so on, and unconnected supply pins aren't written." \
+    {
+        {-schematic {type token required 0 description {Schematic to write - defaults to the current Schematic}}}
+        {-empty_modules {type flag required 0 description {Also write modules with nothing in them, which are otherwise taken to be cells}}}
+        {<filename> {type file required 1 description {Output Verilog file path}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
 proc write_verilog_stubs {args} {

@@ -812,7 +812,7 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 add_library(io STATIC
     src/io/leaf_instances.cpp
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
-    src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp
+    src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp src/io/verilog_writer.cpp
     src/io/native_format.cpp src/io/migration_steps.cpp ${LE_NATIVE_CLASS_OPS_SOURCES}
 )
 add_dependencies(io lef_lib def_lib)
@@ -1063,6 +1063,15 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/gate_netlist_clean.v
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/supply_nets.v
+    )
+
+    # write_verilog's arguments, errors and round trip.
+    add_test(
+        NAME le_tcl_write_verilog
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/write_verilog_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
     )
 
     # Tokens for schematic objects below the current schematic
@@ -1522,7 +1531,7 @@ add_executable(backend_tests
     src/io/tests/def_writer_test.cpp
     src/io/tests/sv_reader_test.cpp
     src/io/tests/leaf_instances_test.cpp
-    src/io/tests/verilog_stub_writer_test.cpp
+    src/io/tests/verilog_stub_writer_test.cpp src/io/tests/verilog_writer_test.cpp
     src/io/tests/native_format_test.cpp
     src/io/tests/spef_reader_test.cpp
     src/io/tests/golden_files_test.cpp
@@ -1537,6 +1546,7 @@ add_executable(backend_tests
     src/api/tests/history_test.cpp
     src/api/tests/netlist_ops_test.cpp
     src/api/tests/net_rule_test.cpp
+    src/api/tests/write_verilog_test.cpp
     src/api/tests/wire_rule_width_test.cpp
     src/api/tests/read_side_test.cpp
     src/api/tests/native_db_api_test.cpp

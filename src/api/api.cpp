@@ -907,6 +907,53 @@ namespace le::edit
         return {};
     }
 
+    std::expected<void, std::string> write_verilog(LeHandle &handle, const std::string &path, SchematicId schematic, bool empty_modules)
+    {
+        if (!schematic.valid())
+            schematic = handle.current_schematic_id;
+        else if (!handle.root.get_schematic(schematic))
+            return logged_error("write_verilog", "the schematic given does not exist");
+        if (!handle.root.get_schematic(schematic))
+            return logged_error("write_verilog", "no Schematic given and no current Schematic set");
+
+        // Beside the file and then renamed over it, so an error leaves it as
+        // it was. Something that isn't a file, such as a pipe, is written to.
+        std::error_code ec;
+        const std::filesystem::path target = std::filesystem::is_symlink(path, ec) ? std::filesystem::weakly_canonical(path, ec) : std::filesystem::path(path);
+        const bool in_place = std::filesystem::exists(target, ec) && !std::filesystem::is_regular_file(target, ec);
+        const std::filesystem::path written = in_place ? target : std::filesystem::path(target.string() + ".tmp");
+        const auto fail = [&](const std::string &why)
+        {
+            if (!in_place)
+                std::filesystem::remove(written, ec);
+            return logged_error("write_verilog", why);
+        };
+        std::ofstream out(written, std::ios::binary);
+        if (!out)
+            return logged_error("write_verilog", fmt::format("could not open {} for writing", written.string()));
+        const std::expected<VerilogWriteReport, std::string> report = le::write_verilog(out, handle.root, schematic, {.empty_modules = empty_modules});
+        out.close();
+        if (!report)
+            return fail(report.error());
+        if (!out)
+            return fail(fmt::format("writing {} failed", written.string()));
+        if (!in_place)
+        {
+            std::filesystem::rename(written, target, ec);
+            if (ec)
+                return fail(fmt::format("could not replace {}: {}", target.string(), ec.message()));
+        }
+        if (!report->left_out.empty())
+        {
+            constexpr size_t kShown = 10;
+            const std::span<const std::string> shown = std::span(report->left_out).first(std::min(kShown, report->left_out.size()));
+            spdlog::warn("write_verilog: {} module(s) used but not written, as they have no instances and are taken to be cells: {}{}",
+                         report->left_out.size(), fmt::join(shown, ", "), report->left_out.size() > kShown ? ", ..." : "");
+        }
+        spdlog::info("write_verilog: {} module(s) with {} instance(s) written to '{}'", report->modules, report->instances, path);
+        return {};
+    }
+
     std::expected<void, std::string> write_lef(LeHandle &handle, const std::string &path, std::span<const AbstractId> abstracts,
                                                LibraryId library, LefLayerWriteMode layers)
     {
