@@ -75,7 +75,7 @@ TEST_F(ExtensionContext, AnOverlayIsToldTheLayoutOnShow)
 {
     BLImage image(10, 10, BL_FORMAT_PRGB32);
     BLContext canvas(image);
-    const le::OverlayFrame frame;
+    const le::OverlayFrame frame{};
     const le::ext::OverlayContext overlay(canvas, frame, handle, "test_ext");
     EXPECT_FALSE(overlay.current_layout().valid());
 
