@@ -2947,6 +2947,9 @@ class Field:
         if self.type in DBU_TYPES:
             return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({code}, {dbu_var}))"
 
+        if self.type == "bool":
+            return f"{namespace}::bool_text({code})"
+
         return f"std::to_string({code})"
 
     def wrap_with_to_property(self, code, namespace, unwrapped=False) -> str:
@@ -3016,13 +3019,15 @@ class Field:
             # property paths can work in microns - see filter.hpp.
             unit = "DBU2" if self.type == "dbu2" else "DBU"
             return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}), {namespace}::PropertyValue::Unit::{unit})'
-        return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'  # int/bool/etc.
+        if self.type == "bool":
+            return f'{namespace}::PropertyValue::make_bool("{name}", {value})'
+        return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'
 
     def _scalar_list_item_display_expr(self, item: str, namespace: str, dbu_var: str) -> Optional[str]:
         """
         A std::string expression showing one element `item` of this list
         of plain values (str, enum, number, bool) the way a scalar field
-        of its type shows - a dbu in microns, a bool as 0/1. None for a
+        of its type shows - a dbu in microns, a bool as true/false. None for a
         list of anything else.
         """
         tk = self._type_klass
@@ -3034,7 +3039,9 @@ class Field:
             return f"{namespace}::format_coordinate_um({namespace}::{_to_um_fn(self.type)}({item}, {dbu_var}))"
         if self.type in ("float", "double", "long double") or self.type in UNIT_TYPES:
             return f"std::format(\"{{}}\", static_cast<double>({item}))"
-        if self.type in ("int", "bool", "unsigned int") or self.type in SMALL_UINT_MAX:
+        if self.type == "bool":
+            return f"{namespace}::bool_text({item})"
+        if self.type in ("int", "unsigned int") or self.type in SMALL_UINT_MAX:
             return f"std::to_string(static_cast<int64_t>({item}))"
         return None
 
@@ -3102,7 +3109,9 @@ class Field:
             return f'{namespace}::PropertyValue::make_double("{name}", {value}, {namespace}::PropertyValue::Unit::{UNIT_TYPES[self.type]})'
         if self.type in ("float", "double", "long double"):
             return f'{namespace}::PropertyValue::make_double("{name}", static_cast<double>({value}))'
-        return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'  # int/bool/etc.
+        if self.type == "bool":
+            return f'{namespace}::PropertyValue::make_bool("{name}", {value})'
+        return f'{namespace}::PropertyValue::make_int("{name}", static_cast<int64_t>({value}))'
 
 
 @dataclass

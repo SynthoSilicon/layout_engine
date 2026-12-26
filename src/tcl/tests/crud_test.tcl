@@ -119,7 +119,7 @@ check "get_properties on a library token" testcell \
     [dict get [get_properties [get_libraries]] name]
 check "get_properties on a design token" TESTCELL \
     [dict get [get_properties [get_designs]] name]
-check "get_properties on an abstract token" 0 \
+check "get_properties on an abstract token" false \
     [dict get [get_properties [get_abstracts]] is_fixed_mask]
 
 # --- Terminal ---
@@ -334,7 +334,10 @@ check "bool == true matches no unset flag" {} [get_shapes -of $port -filter {.is
 check "bool == false" $shape [get_shapes -of $port -filter {.is_special == false}]
 check "!bare bool" $shape [get_shapes -of $port -filter {!.is_special}]
 check "!bare bool through a list hop: no shape's is set" $port [get_terminal_ports -filter {.terminal.name =~ IN* && .shapes.layer.name == M1 && !.shapes.is_special}]
-update_shape $shape -is_special true
+check "an unset flag reads as false" false [get_properties $shape .is_special]
+update_shape $shape -is_special 1
+check "a set one, given as 1, reads as true" true [get_properties $shape .is_special]
+check "and in the whole table" true [dict get [get_properties $shape] is_special]
 foreach expr {
     {.is_special == true} {.is_special == TRUE} {.is_special == 1} {.is_special != false} {.is_special != 0}
     {.is_special} {.is_special && .layer.name =~ M*} {!(.is_special == false)} {!!.is_special}
@@ -491,7 +494,7 @@ check "update_abstract -bbox round-trips through get_properties" {{{0 0} {10 10}
 # Symmetry's own property value is r90/x/y raw flags, in that declaration
 # order (not the -symmetry flag's own keyword-list input spelling) - X R90
 # above sets x and r90, leaves y clear.
-check "update_abstract -symmetry round-trips through get_properties (r90/x set, y clear)" {{1 1 0}} [dict get $abstract_props symmetry]
+check "update_abstract -symmetry round-trips through get_properties (r90/x set, y clear)" {{true true false}} [dict get $abstract_props symmetry]
 
 if {[catch {update_abstract $abstract_token -size {1.0}} err]} {
     check "update_abstract -size wrong-arity error message" \
@@ -663,10 +666,10 @@ check "get_terminals sees the new terminal" $undo_term [get_terminals UNDOTEST]
 check "command_history records the successful create_terminal command" \
     "0: create_terminal -name UNDOTEST -direction INPUT" [command_history]
 
-check "undo removes the just-created terminal" 1 [undo]
+check "undo removes the just-created terminal" true [undo]
 check "get_terminals no longer sees it after undo" {} [get_terminals UNDOTEST]
 
-check "redo re-creates it" 1 [redo]
+check "redo re-creates it" true [redo]
 check_true "get_terminals sees it again after redo" [expr {[get_terminals UNDOTEST] ne {}}]
 
 # update_shape round trip - scratch_shape's layer is M1 (set above); M2
@@ -675,19 +678,19 @@ create_layer -name M2 -type ROUTING -direction NONE
 le_repl_eval "update_shape $scratch_shape -layer layer:M2"
 check "update_shape via le_repl_eval renamed the layer" M2 [get_properties $scratch_shape .layer.name]
 
-check "undo restores the shape's original layer name" 1 [undo]
+check "undo restores the shape's original layer name" true [undo]
 check "layer name is back to M1 after undo" M1 [get_properties $scratch_shape .layer.name]
 
-check "redo re-applies the rename" 1 [redo]
+check "redo re-applies the rename" true [redo]
 check "layer name is M2 again after redo" M2 [get_properties $scratch_shape .layer.name]
 
 # remove_shape_rect is undoable like any other edit.
 update_shape $scratch_shape -rects {{{0 0} {1 1}} {{2 2} {3 3}}}
 le_repl_eval "remove_shape_rect $scratch_shape 0"
 check "remove_shape_rect via le_repl_eval leaves one rect" 1 [llength [dict get [get_properties $scratch_shape] rects]]
-check "undo restores the removed rect" 1 [undo]
+check "undo restores the removed rect" true [undo]
 check "both rects are back, in order, after undo" {{{0 0} {1 1}} {{2 2} {3 3}}} [dict get [get_properties $scratch_shape] rects]
-check "redo removes it again" 1 [redo]
+check "redo removes it again" true [redo]
 check "one rect left after redo" {{{2 2} {3 3}}} [dict get [get_properties $scratch_shape] rects]
 
 # Objects keep their ids across undo/redo, so a later command's ids (here
@@ -780,7 +783,7 @@ set delete_target [le_repl_eval {create_terminal -name DELETETEST -direction OUT
 le_repl_eval "delete_terminal $delete_target"
 check "delete_terminal via le_repl_eval removed the terminal" {} [get_terminals DELETETEST]
 
-check "undo recreates the deleted terminal" 1 [undo]
+check "undo recreates the deleted terminal" true [undo]
 check "get_terminals sees the recreated terminal" $delete_target [get_terminals DELETETEST]
 
 # delete_<type> takes a list: all deleted together, one undo step, all or
@@ -798,7 +801,7 @@ check "a list with an unknown id deletes nothing" $terminals_before [get_termina
 le_repl_eval "delete_terminal {[lrange $batch_targets 0 1]}"
 check "delete_terminal of a list removes each" {} [get_terminals BATCH0 BATCH1]
 check "delete_terminal of a list leaves the rest" [lindex $batch_targets 2] [get_terminals BATCH2]
-check "one undo brings the whole list back" 1 [undo]
+check "one undo brings the whole list back" true [undo]
 check "the list is back, in its order" $terminals_before [get_terminals]
 le_repl_eval "delete_terminal {$batch_targets}"
 
@@ -998,9 +1001,9 @@ check_true "a design name clash within one library fails" [catch {create_design 
 # A typed read is one undo step.
 le_repl_eval "read_lef -library undone_read $other_lef_path"
 check "a typed read_lef made its library" library:undone_read [get_libraries undone_read]
-check "undo removes everything the read made" 1 [undo]
+check "undo removes everything the read made" true [undo]
 check "the library is gone after undo" {} [get_libraries undone_read]
-check "redo reads it back" 1 [redo]
+check "redo reads it back" true [redo]
 check "the library is back after redo" library:undone_read [get_libraries undone_read]
 
 # A list of plain values takes a Tcl list on create and update; update
@@ -1010,15 +1013,15 @@ check "create -use_via_names keeps each element" {a {b c}} [get_properties $rule
 check "an element with a space reads back as one" {b c} [lindex [get_properties $rule .use_via_names] 1]
 le_repl_eval "update_non_default_rule $rule -use_via_names {c}"
 check "update -use_via_names replaces the list" c [get_properties $rule .use_via_names]
-check "undo restores the old list" 1 [undo]
+check "undo restores the old list" true [undo]
 check "the old list is back after undo" {a {b c}} [get_properties $rule .use_via_names]
-check "redo re-applies the update" 1 [redo]
+check "redo re-applies the update" true [redo]
 check "the new list is back after redo" c [get_properties $rule .use_via_names]
 check "an omitted list flag leaves it unchanged" c \
     [get_properties [update_non_default_rule $rule -hard_spacing 1] .use_via_names]
 le_repl_eval "update_non_default_rule $rule -use_via_names {}"
 check "an empty list flag clears the list" {} [get_properties $rule .use_via_names]
-check "undo restores the cleared list" 1 [undo]
+check "undo restores the cleared list" true [undo]
 check "the list is back after undo" c [get_properties $rule .use_via_names]
 
 # An optional reference given {} is cleared, undoably; an omitted one is
@@ -1031,9 +1034,9 @@ set ref_pin [update_pin $ref_pin -name B]
 check "an omitted reference flag leaves it unchanged" $ref_net [get_properties $ref_pin .net]
 le_repl_eval "update_pin $ref_pin -net {}"
 check "an empty reference flag clears it" {} [get_properties $ref_pin .net]
-check "undo restores the cleared reference" 1 [undo]
+check "undo restores the cleared reference" true [undo]
 check "the net is back after undo" $ref_net [get_properties $ref_pin .net]
-check "redo clears it again" 1 [redo]
+check "redo clears it again" true [redo]
 check "the net is cleared after redo" {} [get_properties $ref_pin .net]
 
 # Tcl writes a list holding a name with an unmatched brace using a
