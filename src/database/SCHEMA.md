@@ -50,8 +50,9 @@ errors in a module's own structural content (ports/parameters/generate/
 instantiation). A bus port gets one `Pin` per bit, connected through
 concatenations and part-selects; a connection it can't split into nets and
 constants fails the read. An `assign` of one net to another keeps both
-`Net`s and sets the driven one's `joined_to`; one of logic or a constant is
-left out with a warning. An `Instance` or `Net` declared in a generate
+`Net`s and sets the driven one's `joined_to`; one of a constant sets its
+`constant`, as `supply0` and `supply1` do; one of logic is left out with a
+warning, and `Schematic.left_out` says so. An `Instance` or `Net` declared in a generate
 block is named with its block (`g[0].u`, `b.w`; an unnamed block is
 `genblk1`, ...). An instance array becomes its `Instance`s (`u[1]`,
 `u[0]`), each with its own bits; built-in gates are left out with a warning.

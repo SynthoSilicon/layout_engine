@@ -2498,7 +2498,7 @@ Creates a Instance and returns its token. Instance: An instance of another desig
 
 ### create_net
 
-`create_net -schematic <token> [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] -name <str> [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-help]`
+`create_net -schematic <token> [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] -name <str> [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-constant <LogicValue>] [-help]`
 
 Creates a Net and returns its token. Net: Logical connectivity net within a Schematic (Verilog wire/reg/logic) - one Net per bit for a multi-bit net, see .bus
 
@@ -2512,6 +2512,7 @@ Creates a Net and returns its token. Net: Logical connectivity net within a Sche
 | `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset |
 | `-bit_index` | `int` | no | Which bit of .bus this Net represents |
 | `-shield_nets` | `str...` | no | The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET) |
+| `-constant` | `LogicValue` | no | The constant this net is tied to, e.g. by Verilog's assign this = 1'b0, supply0 or supply1 |
 
 ### create_net_bus
 
@@ -2623,13 +2624,14 @@ Creates a RcCorner and returns its token. RcCorner: An RC extraction corner: the
 
 ### create_schematic
 
-`create_schematic -design <token> [-help]`
+`create_schematic -design <token> [-left_out <str>] [-help]`
 
 Creates a Schematic and returns its token. Schematic: A logical connectivity view (netlist)
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-design` | `token` | yes | Parent Design token |
+| `-left_out` | `str` | no | What the source describes that this schematic doesn't have, as it isn't connectivity, e.g. logic or built-in gates - unset if nothing was left out |
 
 ### current_schematic
 
@@ -2863,7 +2865,7 @@ Reads the RC networks of a SPEF file into net parasitics at an RC corner, made i
 
 `read_verilog -netlist|-rtl -library <name> <path> [<path> ...] [-help]`
 
-Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A[1]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. An assign of one net to another keeps both nets and joins them (see joined_to in update_net), so either name finds the signal. An instance or net declared in a generate block is named with it, as g[0].w or, in a conditional block, b.w; an unnamed block is genblk1, genblk2 and so on. An instance array u [1:0] is read as u[1] and u[0], each connected to its own bits; one of a cell with neither Verilog nor LEF is an error. Two instances of one name are an error, and so is an escaped name that spells another net's bit, such as \w[0] beside a bus w, unless an assign joins the two. Verilog's built-in gates are left out with a warning. An assign of logic or a constant is left out with a warning. A module with no instances is a cell: signals don't connect through its assigns. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed).
+Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A[1]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. An assign of one net to another keeps both nets and joins them (see joined_to in update_net), so either name finds the signal. An instance or net declared in a generate block is named with it, as g[0].w or, in a conditional block, b.w; an unnamed block is genblk1, genblk2 and so on. An instance array u [1:0] is read as u[1] and u[0], each connected to its own bits; one of a cell with neither Verilog nor LEF is an error. Two instances of one name are an error, and so is an escaped name that spells another net's bit, such as \w[0] beside a bus w, unless an assign joins the two. Verilog's built-in gates are left out with a warning. An assign of a constant ties the net to it (see .constant). An assign of logic and an always or initial block are left out with a warning, and a wand, tri1 or the like is read as a wire with one; the schematic's .left_out says what was left out. A module with no instances is a cell: signals don't connect through its assigns. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed).
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3016,13 +3018,14 @@ Changes the given fields of a RcCorner; omitted flags leave a field unchanged.
 
 ### update_schematic
 
-`update_schematic <id> [-design <token>] [-help]`
+`update_schematic <id> [-design <token>] [-left_out <str>] [-help]`
 
 Changes the given fields of a Schematic; omitted flags leave a field unchanged.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-design` | `token` | no | Move it to this Design (token) |
+| `-left_out` | `str` | no | What the source describes that this schematic doesn't have, as it isn't connectivity, e.g. logic or built-in gates - unset if nothing was left out; an empty value clears it |
 
 ### write_spef
 

@@ -99,6 +99,11 @@ update_net net:n1 -use CLOCK
 set renamed [update_net net:n1 -name n1b -use {}]
 check "update_net -name with -use {} renames" n1b [get_properties $renamed .name]
 check "and clears" {} [get_properties $renamed .use]
+check "a supply1 net's constant" ONE [get_properties net:VDD .constant]
+check "update_net -constant" Z [get_properties [update_net net:n1b -constant Z] .constant]
+check "an omitted -constant is unchanged" Z [get_properties [update_net net:n1b -use CLOCK] .constant]
+check "update_net -constant {} clears it" {} [get_properties [update_net net:n1b -constant {}] .constant]
+check "update_net -constant rejects an unknown value" 1 [catch {update_net net:n1b -constant 2}]
 set port_a [create_port -name a2 -direction INPUT -use RESET]
 check "create_port -use" RESET [get_properties $port_a .use]
 

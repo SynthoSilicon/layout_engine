@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.60.0",
+    version="0.61.0",
     classes=[
         Klass(
             name="Technology",
@@ -2392,6 +2392,13 @@ schema = Schema(
                     is_list=True,
                     is_child=True,
                 ),
+                Field(
+                    name="left_out",
+                    description="What the source describes that this schematic doesn't have, as it isn't connectivity, e.g. logic or built-in gates - unset if nothing was left out",
+                    type="str",
+                    example="1 assign(s) of logic: y = a & b",
+                    is_optional=True,
+                ),
             ],
         ),
         # An Instance may also stand in for source code that could not be
@@ -2671,6 +2678,27 @@ schema = Schema(
                     example="VSS",
                     is_list=True,
                 ),
+                # Apart from use: a net carrying power isn't always tied,
+                # such as one behind a power switch.
+                Field(
+                    name="constant",
+                    description="The constant this net is tied to, e.g. by Verilog's assign this = 1'b0, supply0 or supply1",
+                    type="LogicValue",
+                    example="ONE",
+                    is_optional=True,
+                ),
+            ],
+        ),
+        Klass(
+            name="LogicValue",
+            description="A constant value of one bit",
+            is_enum=True,
+            has_pool=False,
+            fields=[
+                Field(name="ZERO", description="Low (1'b0)", type="int", value=0),
+                Field(name="ONE", description="High (1'b1)", type="int", value=1),
+                Field(name="X", description="Unknown (1'bx)", type="int", value=2),
+                Field(name="Z", description="High impedance (1'bz)", type="int", value=3),
             ],
         ),
         Klass(
