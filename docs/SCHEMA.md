@@ -63,7 +63,7 @@ Objects are also saved in `.led` files unless the class has
 | `type` | Holds | C++ type | In Tcl |
 | --- | --- | --- | --- |
 | `str` | Text | `std::string` | a string |
-| `bool` | True or false | `bool` | `true` or `false` |
+| `bool` | True or false | `bool` | `true` or `false`; in a list, `1` or `0` |
 | `int` | A whole number | `int` | a number |
 | `double` | A real number | `double` | a number |
 | `unsigned char` | 0 to 255, in one byte | `unsigned char` | a number |

@@ -226,11 +226,11 @@ expect_error "a refused delete" {delete_hello_result $result} "*marked \"keep\"*
 # A 32-bit length crosses Tcl in microns, a list of bools as a Tcl list, and
 # a struct holding text has no flag.
 create_library -name sketches
-set sketch [create_hello_sketch -library library:sketches -margin 1.5 -visible {true false}]
+set sketch [create_hello_sketch -library library:sketches -margin 1.5 -visible {1 0}]
 expect "the plural" [get_hello_sketches] $sketch
 expect "a margin in microns" [expr {[dict get [get_properties $sketch] margin] == 1.5}] 1
 expect "an optional gap left out" [dict get [get_properties $sketch] gap] {}
-update_hello_sketch $sketch -gap 0.25 -visible {false false true}
+update_hello_sketch $sketch -gap 0.25 -visible {0 0 1}
 expect "the margin is unchanged" [expr {[dict get [get_properties $sketch] margin] == 1.5}] 1
 expect "a gap in microns" [expr {[dict get [get_properties $sketch] gap] == 0.25}] 1
 undo
