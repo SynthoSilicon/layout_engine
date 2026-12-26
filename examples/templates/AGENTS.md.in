@@ -171,7 +171,8 @@ write one from.
 - **Parallelism:** oneTBB through `LINK le::tbb`, never your own threads, so
   `set_max_concurrency` caps your loops too.
 - **Database classes** ("Database classes"): `schema = "schema_ext.py"` in
-  `[contents]`, defining `VERSION` and `extend(schema)`. Every field
+  `[contents]`, defining `VERSION` and `extend(schema)`. Layout Engine's
+  `docs/SCHEMA.md` lists the field types and options. Every field
   `create_<type>` takes needs an `example` that differs from its default, or
   the build fails. For imported or computed data use `persistent=False` and
   `undoable=False`; `registry.add_create_check`/`add_update_check`/

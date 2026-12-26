@@ -48,7 +48,7 @@ from codegen.tcl_scope import (
 )
 from codegen import edit_op_tests
 from codegen.split import split_to_size
-from codegen.validation import SchemaRuleSet
+from codegen.validation import validate_and_link
 
 
 def get_generated_classes(schema: Schema):
@@ -136,13 +136,11 @@ def file_counts(schema: Schema) -> Dict[str, int]:
 def link_and_check(schema: Schema, logger: Logger) -> bool:
     """Validate and link `schema`, logging whatever stops it generating."""
     logger.info("Validating schema ...")
-    errors = SchemaRuleSet().validate(schema)
-    if len(errors) > 0:
+    errors = validate_and_link(schema)
+    if errors:
         for error in errors:
             logger.error(error.message)
         return False
-
-    schema.link()
 
     classes = get_generated_classes(schema)
     unknown = [k for k in classes if k.tcl_category is not None and k.tcl_category not in TCL_CATEGORIES]

@@ -118,8 +118,6 @@ def _klass_descriptor(klass: Klass) -> Dict[str, Any]:
         return {
             "name": klass.name,
             "kind": "enum",
-            # Enum values are declared as Fields carrying `value=` (what
-            # enum_hpp_j2 renders), not Klass.enum_values.
             "values": [{"name": f.name, "value": f.value} for f in klass.fields],
         }
     fields: List[Dict[str, Any]] = []

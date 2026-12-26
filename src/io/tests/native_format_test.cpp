@@ -1142,6 +1142,28 @@ namespace le::persistence
         EXPECT_TRUE(r.at_end());
     }
 
+    // std::vector<bool> has no bool elements to decode into.
+    TEST(NativeCodec, AListOfBoolsRoundTrips)
+    {
+        const std::vector<bool> flags{true, false, true};
+        EncodeContext encode;
+        ByteWriter w;
+        encode_value(w, flags, encode);
+        encode_value(w, std::optional<bool>(true), encode);
+
+        const FileType list{.kind = FileType::Kind::Bool, .name = "bool", .list = true};
+        EXPECT_EQ(incompatibility<std::vector<bool>>(list, false, true), "");
+        const FileType single{.kind = FileType::Kind::Bool, .name = "bool", .presence = true};
+        DecodeContext decode;
+        ByteReader r(w.bytes().data(), w.size(), "test");
+        std::vector<bool> read, from_single;
+        decode_value(r, list, false, true, read, decode);
+        decode_value(r, single, true, false, from_single, decode);
+        EXPECT_EQ(read, flags);
+        EXPECT_EQ(from_single, std::vector<bool>{true});
+        EXPECT_TRUE(r.at_end());
+    }
+
     // A SharedArray is stored as a list, so a std::vector field's file
     // reads into one and back.
     TEST(NativeCodec, SharedArrayIsStoredAsAList)

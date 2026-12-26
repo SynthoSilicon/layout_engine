@@ -388,6 +388,36 @@ def extend(schema):
             ],
         )
     )
+    # Session-only (persistent=False: no VERSION bump). Less common types: a
+    # 32-bit length, a list of bools, and a struct with text beside its
+    # points, which has no Tcl flag: C++ sets it when it creates the object.
+    schema.classes.append(
+        Klass(
+            name="HelloTrace",
+            description="A labelled outline, from the hello_ext example extension",
+            has_pool=False,
+            persistent=False,
+            fields=[
+                Field(name="polygon", description="Its outline", type="Polygon", example={"points": [{"x": 1000, "y": 2000}]}),
+                Field(name="label", description="Its label", type="str", example="t1"),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
+            name="HelloSketch",
+            description="Labelled outlines in a library, from the hello_ext example extension",
+            tcl_plural="hello_sketches",
+            persistent=False,
+            fields=[
+                Field(name="library", description="The library the sketch is in", type="Library", parent="hello_sketches"),
+                Field(name="margin", description="The space around it, in database units", type="dbu32", example=1000),
+                Field(name="gap", description="The space between its outlines, in database units", type="dbu32", example=500, is_optional=True),
+                Field(name="visible", description="Whether each outline is shown", type="bool", is_list=True, example=True),
+                Field(name="traces", description="Its outlines", type="HelloTrace", is_list=True),
+            ],
+        )
+    )
     # Session-only (persistent=False: no VERSION bump). Defaults: a field
     # with `default` takes it when its create flag is left out, and the
     # flag is optional. An is_optional field without one is left unset.
