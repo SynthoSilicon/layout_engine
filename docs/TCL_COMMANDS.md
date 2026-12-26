@@ -3109,7 +3109,7 @@ Returns the hierarchy depth - see set_hierarchy_depth.
 
 `get_layer_selectable <layer_name> [-help]`
 
-Returns 1 if shapes on the layer <layer_name> can be selected, 0 otherwise.
+Returns true if shapes on the layer <layer_name> can be selected, false otherwise.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3119,7 +3119,7 @@ Returns 1 if shapes on the layer <layer_name> can be selected, 0 otherwise.
 
 `get_layer_visible <layer_name> [-help]`
 
-Returns 1 if the layer <layer_name> is visible, 0 if it's hidden. An unknown layer reads as visible.
+Returns true if the layer <layer_name> is visible, false if it's hidden. An unknown layer reads as visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3135,7 +3135,7 @@ Returns the interaction mode: select, edit, ruler, or the name of an extension's
 
 `get_placement_status_selectable <status> [-help]`
 
-Returns 1 if placements whose DEF status is <status> can be selected, 0 otherwise - see set_placement_status_selectable.
+Returns true if placements whose DEF status is <status> can be selected, false otherwise - see set_placement_status_selectable.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3145,7 +3145,7 @@ Returns 1 if placements whose DEF status is <status> can be selected, 0 otherwis
 
 `get_placement_status_visible <status> [-help]`
 
-Returns 1 if placements whose DEF status is <status> are visible, 0 otherwise - see set_placement_status_visible.
+Returns true if placements whose DEF status is <status> are visible, false otherwise - see set_placement_status_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3155,7 +3155,7 @@ Returns 1 if placements whose DEF status is <status> are visible, 0 otherwise - 
 
 `get_placement_type_selectable <type> [-help]`
 
-Returns 1 if placements whose type (the placed cell's LEF MACRO CLASS) is <type> can be selected, 0 otherwise - see set_placement_type_selectable.
+Returns true if placements whose type (the placed cell's LEF MACRO CLASS) is <type> can be selected, false otherwise - see set_placement_type_selectable.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3165,7 +3165,7 @@ Returns 1 if placements whose type (the placed cell's LEF MACRO CLASS) is <type>
 
 `get_placement_type_visible <type> [-help]`
 
-Returns 1 if placements whose type (the placed cell's LEF MACRO CLASS) is <type> are visible, 0 otherwise - see set_placement_type_visible.
+Returns true if placements whose type (the placed cell's LEF MACRO CLASS) is <type> are visible, false otherwise - see set_placement_type_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3175,7 +3175,7 @@ Returns 1 if placements whose type (the placed cell's LEF MACRO CLASS) is <type>
 
 `get_purpose_selectable <purpose> [-help]`
 
-Returns 1 if shapes of the purpose <purpose> can be selected, 0 otherwise.
+Returns true if shapes of the purpose <purpose> can be selected, false otherwise.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3185,7 +3185,7 @@ Returns 1 if shapes of the purpose <purpose> can be selected, 0 otherwise.
 
 `get_purpose_visible <purpose> [-help]`
 
-Returns 1 if the purpose <purpose> is visible, 0 if it's hidden - see set_purpose_visible.
+Returns true if the purpose <purpose> is visible, false if it's hidden - see set_purpose_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3195,7 +3195,7 @@ Returns 1 if the purpose <purpose> is visible, 0 if it's hidden - see set_purpos
 
 `get_route_shape_selectable <shape> [-help]`
 
-Returns 1 if special-net wiring whose DEF SHAPE is <shape> can be selected, 0 otherwise - see set_route_shape_selectable.
+Returns true if special-net wiring whose DEF SHAPE is <shape> can be selected, false otherwise - see set_route_shape_selectable.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3205,7 +3205,7 @@ Returns 1 if special-net wiring whose DEF SHAPE is <shape> can be selected, 0 ot
 
 `get_route_shape_visible <shape> [-help]`
 
-Returns 1 if special-net wiring whose DEF SHAPE is <shape> are visible, 0 otherwise - see set_route_shape_visible.
+Returns true if special-net wiring whose DEF SHAPE is <shape> are visible, false otherwise - see set_route_shape_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3215,7 +3215,7 @@ Returns 1 if special-net wiring whose DEF SHAPE is <shape> are visible, 0 otherw
 
 `get_route_use_selectable <use> [-help]`
 
-Returns 1 if routes whose DEF USE is <use> can be selected, 0 otherwise - see set_route_use_selectable.
+Returns true if routes whose DEF USE is <use> can be selected, false otherwise - see set_route_use_selectable.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3225,7 +3225,7 @@ Returns 1 if routes whose DEF USE is <use> can be selected, 0 otherwise - see se
 
 `get_route_use_visible <use> [-help]`
 
-Returns 1 if routes whose DEF USE is <use> are visible, 0 otherwise - see set_route_use_visible.
+Returns true if routes whose DEF USE is <use> are visible, false otherwise - see set_route_use_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3235,7 +3235,7 @@ Returns 1 if routes whose DEF USE is <use> are visible, 0 otherwise - see set_ro
 
 `get_routing_status_selectable <status> [-help]`
 
-Returns 1 if route wiring whose DEF status is <status> can be selected, 0 otherwise - see set_routing_status_selectable.
+Returns true if route wiring whose DEF status is <status> can be selected, false otherwise - see set_routing_status_selectable.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3245,7 +3245,7 @@ Returns 1 if route wiring whose DEF status is <status> can be selected, 0 otherw
 
 `get_routing_status_visible <status> [-help]`
 
-Returns 1 if route wiring whose DEF status is <status> are visible, 0 otherwise - see set_routing_status_visible.
+Returns true if route wiring whose DEF status is <status> are visible, false otherwise - see set_routing_status_visible.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3514,7 +3514,7 @@ Fits the view to the rectangle {{llx lly} {urx ury}}, in microns, keeping its as
 
 `get_confirm_overwrite [-help]`
 
-Returns 1 if the GUI asks before a Save overwrites an existing design file, else 0.
+Returns true if the GUI asks before a Save overwrites an existing design file, else false.
 
 ### get_flightline_max_fanout
 
@@ -3618,7 +3618,7 @@ Loads settings written by save_settings from <path>, or ~/.layout_engine/setting
 
 `placement_snap_mode_available <mode> [-help]`
 
-Returns 1 if <mode> has something to snap to: rows in the current layout for site, a FinFET grid for fin, a manufacturing grid for manufacturing; none always returns 1.
+Returns true if <mode> has something to snap to: rows in the current layout for site, a FinFET grid for fin, a manufacturing grid for manufacturing; none always returns true.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3793,7 +3793,7 @@ Sets the units this session shows, filters and takes physical quantities in (fie
 
 `shape_snap_mode_available <kind> <mode> [-help]`
 
-Returns 1 if <kind> offers <mode> and there's something to snap to: always for none and user, a manufacturing grid for manufacturing, a FinFET grid for fin, and routing tracks on a selected path's layer for tracks.
+Returns true if <kind> offers <mode> and there's something to snap to: always for none and user, a manufacturing grid for manufacturing, a FinFET grid for fin, and routing tracks on a selected path's layer for tracks.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -4027,7 +4027,7 @@ Loads a database file written by write_db. Only works in an empty session (befor
 
 `redo [-help]`
 
-Redoes the last undone change. Returns 1 if something was redone, 0 otherwise. An error if some of its steps could not be applied (it still counts as redone).
+Redoes the last undone change. Returns true if something was redone, false otherwise. An error if some of its steps could not be applied (it still counts as redone).
 
 ### remove_shape_path
 
@@ -4255,7 +4255,7 @@ Runs a Tcl script file, as Tcl's own source does. Returns the result of the scri
 
 `undo [-help]`
 
-Undoes the last change - a typed command or a GUI edit such as a Move. Returns 1 if something was undone, 0 if there was nothing to undo. An error if some of its steps could not be applied (it still counts as undone).
+Undoes the last change - a typed command or a GUI edit such as a Move. Returns true if something was undone, false if there was nothing to undo. An error if some of its steps could not be applied (it still counts as undone).
 
 ### unsaved_changes
 

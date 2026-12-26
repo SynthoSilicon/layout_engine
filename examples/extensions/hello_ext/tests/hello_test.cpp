@@ -596,6 +596,28 @@ TEST(HelloExt, ClockTokensNameTheirScenario)
     EXPECT_EQ(view.resolve_token<le::HelloClockId>("hello_clock:CLK"), clock);
 }
 
+// A list of structs that has no Tcl flag is set when the object is created,
+// and an update of another field, or an undo, leaves it alone.
+TEST(HelloExt, SketchTracesAreSetAtCreation)
+{
+    le::Session session;
+    const std::vector<le::HelloTrace> traces{{.polygon = {.points = {{0, 0}, {1000, 0}, {1000, 1000}}}, .label = "core"}};
+    le::HelloSketchId sketch;
+    {
+        le::ext::WriteView view = session.write();
+        const le::LibraryId library = view.create_library({.name = "lib"}).value();
+        sketch = view.create_hello_sketch({.library = library, .margin = 1500, .visible = {true, false}, .traces = traces}).value();
+    }
+    ASSERT_TRUE(session.write("change the margin").update_hello_sketch(sketch, {.margin = 2000, .visible = std::vector<bool>{false}}));
+    EXPECT_EQ(session.read().root().get_hello_sketch(sketch)->margin, 2000);
+    EXPECT_EQ(session.read().root().get_hello_sketch(sketch)->traces, traces);
+    ASSERT_TRUE(session.write().undo());
+    const le::ext::ReadView view = session.read();
+    EXPECT_EQ(view.root().get_hello_sketch(sketch)->margin, 1500);
+    EXPECT_EQ(view.root().get_hello_sketch(sketch)->visible, (std::vector<bool>{true, false}));
+    EXPECT_EQ(view.root().get_hello_sketch(sketch)->traces, traces);
+}
+
 // A shared array an extension keeps after its view closes stays as it was
 // when the field is updated; copying the object shares it.
 TEST(HelloExt, ATableHeldAfterAnUpdateIsUnchanged)

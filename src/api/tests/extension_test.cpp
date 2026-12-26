@@ -1498,7 +1498,11 @@ namespace
                     if (name == "none")
                         return std::monostate{};
                     return static_cast<int64_t>(name.size());
-                });
+                }) &&
+                   le::ext::registry().add_property<le::LibraryId>(
+                       {.name = "computed_test_named_none", .description = "Whether its name is none"},
+                       [](const le::ext::ReadView &view, le::LibraryId id) -> le::ext::ComputedValue
+                       { return view.root().get_library(id)->name == "none"; });
         }();
         return registered;
     }
@@ -1533,6 +1537,14 @@ TEST(ComputedProperties, AreReadFilteredAndOmittedWithoutAValue)
     const auto found = view.get_libraries({.filter = ".computed_test_name_length > 2 && .name =~ a*"});
     ASSERT_TRUE(found.has_value()) << found.error();
     EXPECT_EQ(*found, std::vector<le::LibraryId>{longer});
+
+    const auto flag = view.property(none, ".computed_test_named_none");
+    ASSERT_TRUE(flag.has_value() && flag->has_value());
+    EXPECT_EQ((*flag)->type, le::PropertyValue::Type::BOOL);
+    EXPECT_EQ(le::format_property_text(**flag), "true");
+    for (const char *filter : {".computed_test_named_none == true", ".computed_test_named_none == 1", ".computed_test_named_none != false"})
+        EXPECT_EQ(view.get_libraries({.filter = filter}).value(), std::vector<le::LibraryId>{none}) << filter;
+
     const auto after_a_hop = view.get_designs({.filter = ".library.computed_test_name_length > 2"});
     EXPECT_FALSE(after_a_hop.has_value()) << "a computed property is read from the object itself, not after a hop";
 }

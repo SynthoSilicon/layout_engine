@@ -522,12 +522,23 @@ namespace le::persistence
         }
         else if constexpr (IsVector<T>::value)
         {
+            const auto decode_element = [&](auto &&element) {
+                if constexpr (std::is_same_v<typename T::value_type, bool>)
+                {
+                    // std::vector<bool>'s elements are proxies, not bools.
+                    bool value{};
+                    decode_value(r, ft, false, false, value, ctx);
+                    element = value;
+                }
+                else
+                    decode_value(r, ft, false, false, element, ctx);
+            };
             if (list)
             {
                 const uint64_t n = r.count();
                 out.resize(n);
-                for (auto &element : out)
-                    decode_value(r, ft, false, false, element, ctx);
+                for (auto &&element : out)
+                    decode_element(element);
             }
             else
             {
@@ -545,7 +556,7 @@ namespace le::persistence
                     }
                 }
                 out.resize(1);
-                decode_value(r, ft, false, false, out[0], ctx);
+                decode_element(out[0]);
             }
         }
         else if constexpr (std::is_same_v<T, std::string>)

@@ -31,7 +31,7 @@ import json
 from codegen.schema import Schema, Klass, Field
 from importlib.machinery import SourceFileLoader
 
-from codegen.validation import SchemaRuleSet
+from codegen.validation import validate_and_link
 
 
 def schema_loader(schema: str) -> Schema:
@@ -143,12 +143,11 @@ def make_migration(
     `extension`, that extension's next migration, into its own directory,
     recording the current core version as depends_on_core.
     """
-    errors = SchemaRuleSet().validate(schema)
+    errors = validate_and_link(schema)
     if errors:
         for error in errors:
             logger.error(error.message)
         return 1
-    schema.link()
     core = None
     if extension is not None:
         core = _core_context(schema, history_dir, migrations_dir)
@@ -235,15 +234,11 @@ def generate(
     """
 
     logger.info("Validating schema ...")
-    errors = SchemaRuleSet().validate(schema)
-
-    if len(errors) > 0:
+    errors = validate_and_link(schema)
+    if errors:
         for error in errors:
             logger.error(error.message)
         return 1
-
-    # Link the schema
-    schema.link()
 
     descriptor = schema_descriptor.build_descriptor(schema)
     if history_dir is not None:

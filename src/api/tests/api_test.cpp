@@ -3274,6 +3274,7 @@ TEST_F(ApiFixture, ClickSelectingAShapeReportsExactlyTheSamePropertiesAsGetPrope
             EXPECT_EQ(via_selection.string_value, via_shape_id.string_value);
             break;
         case le::PropertyValue::Type::INT:
+        case le::PropertyValue::Type::BOOL:
             EXPECT_EQ(via_selection.int_value, via_shape_id.int_value);
             break;
         case le::PropertyValue::Type::DOUBLE:

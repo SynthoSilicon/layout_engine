@@ -351,8 +351,8 @@ foreach {cmd expect_substr} {
 
 # get_layer_visible must intercept "-help" rather than silently accept it
 # as a real layer_name (no error, wrong answer) - it must be the usage
-# string, not 1/0.
-if {[get_layer_visible -help] eq "1" || [get_layer_visible -help] eq "0"} {
+# string, not true/false.
+if {[get_layer_visible -help] in {true false}} {
     puts stderr "FAIL: get_layer_visible -help silently treated -help as a layer name again"
     exit 1
 }

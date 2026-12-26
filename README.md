@@ -73,6 +73,8 @@ le_shell > show_gui
   section.
 - [docs/EXTENSION_SDK.md](docs/EXTENSION_SDK.md): writing extensions, and
   the API changelog.
+- [docs/SCHEMA.md](docs/SCHEMA.md): the syntax of `schema.py` and
+  `schema_ext.py`, which define the database's classes.
 - [tools/le/README.md](tools/le/README.md): the `le` package manager.
 - [docs/RELEASING.md](docs/RELEASING.md): making and verifying signed
   releases.

@@ -324,3 +324,25 @@ TEST(FilterUnits, AnUnsetValueIsEmpty)
     EXPECT_TRUE(filter_detail::compare_property_value(unset, FilterOp::Glob, "*", FilterUnits{}));
     EXPECT_FALSE(filter_detail::compare_property_value(unset, FilterOp::Gt, "-1", FilterUnits{}));
 }
+
+TEST(FilterUnits, ABoolComparesWithTrueFalseOneAndZero)
+{
+    const auto compares = [](bool actual, FilterOp op, const char *literal)
+    { return filter_detail::compare_property_value(PropertyValue::make_bool("flag", actual), op, literal, FilterUnits{}); };
+    for (const char *literal : {"true", "TRUE", "1"})
+    {
+        EXPECT_TRUE(compares(true, FilterOp::Eq, literal)) << literal;
+        EXPECT_FALSE(compares(false, FilterOp::Eq, literal)) << literal;
+        EXPECT_TRUE(compares(false, FilterOp::Ne, literal)) << literal;
+    }
+    for (const char *literal : {"false", "False", "0"})
+    {
+        EXPECT_TRUE(compares(false, FilterOp::Eq, literal)) << literal;
+        EXPECT_FALSE(compares(true, FilterOp::Eq, literal)) << literal;
+        EXPECT_FALSE(compares(false, FilterOp::Ne, literal)) << literal;
+    }
+    EXPECT_FALSE(compares(true, FilterOp::Eq, "yes"));
+    EXPECT_FALSE(compares(true, FilterOp::Ne, "yes"));
+    EXPECT_FALSE(compares(false, FilterOp::Eq, ""));
+    EXPECT_FALSE(compares(false, FilterOp::Lt, "true"));
+}

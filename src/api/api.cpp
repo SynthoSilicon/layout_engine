@@ -141,24 +141,6 @@ namespace
         return !path.empty() && path_target_table(root_class, path);
     }
 
-    // A bool field's literal as the 1 or 0 its value compares as: true,
-    // false, 1 or 0 in any case.
-    std::optional<std::string> bool_literal(std::string_view literal)
-    {
-        const auto is = [&](std::string_view word)
-        {
-            return std::ranges::equal(literal, word, [](char a, char b)
-                                      { return std::tolower(static_cast<unsigned char>(a)) == b; });
-        };
-        if (is("true") || literal == "1")
-            return "1";
-        if (is("false") || literal == "0")
-            return "0";
-        if (literal.empty())
-            return ""; // unset, for an optional bool
-        return std::nullopt;
-    }
-
     std::string path_text(const std::vector<std::string> &path)
     {
         std::string text;
@@ -169,8 +151,8 @@ namespace
 
     // Recurses through a parsed FilterExpr's tree, validating every leaf
     // Comparison's path against root_class via validate_filter_path,
-    // marking a comparison of a computed property, and turning a bool
-    // field's literal into the 1 or 0 it compares as.
+    // checking a bool field's literal, and marking a comparison of a
+    // computed property.
     std::optional<std::string> validate_filter_expr(const std::string &root_class, le::FilterExpr &expr)
     {
         switch (expr.kind)
@@ -206,10 +188,9 @@ namespace
             }
             if (expr.op != le::FilterOp::Eq && expr.op != le::FilterOp::Ne)
                 return fmt::format("'{}' is a bool field: compare it with == or !=", path_text(expr.path));
-            std::optional<std::string> value = bool_literal(expr.literal);
-            if (!value)
+            // Empty is unset, for an optional bool.
+            if (!expr.literal.empty() && !le::filter_detail::parse_bool(expr.literal))
                 return fmt::format("'{}' is a bool field: compare it with true, false or {{}} (unset), not '{}'", path_text(expr.path), expr.literal);
-            expr.literal = std::move(*value);
             return std::nullopt;
         }
         case le::FilterExpr::Kind::Not:
@@ -480,6 +461,8 @@ namespace le
             return PropertyValue::make_int(property.name, *i, property.unit);
         if (const auto *d = std::get_if<double>(&value))
             return PropertyValue::make_double(property.name, *d);
+        if (const auto *flag = std::get_if<bool>(&value))
+            return PropertyValue::make_bool(property.name, *flag);
         if (const auto *text = std::get_if<std::string>(&value))
             return PropertyValue::make_string(property.name, *text);
         return std::nullopt;

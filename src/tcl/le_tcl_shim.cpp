@@ -1623,7 +1623,7 @@ void set_grid_spacing_um_command(double minor_um, double major_um)
     write_view().set_grid_spacing_um(minor_um, major_um);
 }
 
-int get_confirm_overwrite_command() { return read_view().confirm_overwrite() ? 1 : 0; }
+bool get_confirm_overwrite_command() { return read_view().confirm_overwrite(); }
 void set_confirm_overwrite_command(int confirm) { write_view().set_confirm_overwrite(confirm != 0); }
 const char *get_theme_command() { return le::kThemes[read_view().theme()].name.data(); }
 int set_theme_command(const char *name) { return name && write_view().set_theme(name) ? 0 : -1; }
