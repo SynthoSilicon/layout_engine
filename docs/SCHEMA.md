@@ -156,6 +156,8 @@ Field(name="window", description="The window", type="MyExtWindow", example={"wid
 
 Tcl takes the members as a list in order, `-window {5 2}`, with an inner list
 for each struct inside the struct, as `Rect` has: `-bbox {{0 0} {10 20}}`.
+For a struct of `bool`s it takes the names of the members that are true:
+`-symmetry {X R90}`.
 
 What the struct holds decides whether Tcl and `update_<type>` can set it:
 
@@ -253,7 +255,7 @@ Field(name="net", description="The net it checks", type="Net", is_optional=True)
 | `render` | none | Draws its shapes in the Layout view. For extensions. See [the guide](EXTENSION_SDK.md#database-classes). |
 | `compact_lists` | `False` | Stores each list in 8 bytes when empty instead of 24, for a class with many objects and mostly empty lists. |
 | `tcl_create`, `tcl_update`, `tcl_delete` | `True` | `False` leaves out that Tcl command. The C++ function stays. |
-| `tcl_readable` | same as `has_pool` | `False` leaves out all its Tcl commands and its C++ editing functions. |
+| `tcl_readable` | same as `has_pool` | `False` leaves out all its Tcl commands and its C++ editing functions. Only for a class that no class with Tcl commands lists or refers to, so not for one whose parent is `Library`. |
 | `tcl_plural` | from the name | The plural in `get_<plural>`, when adding `s` (or `ies` for a final `y`) is wrong: `tcl_plural="my_ext_indices"`. |
 | `tcl_id_field` | the first `index` field | The field that names its objects in Tcl. |
 | `tcl_category` | none | The section of the Tcl command reference its commands are listed in: `Technology`, `Abstract`, `Layout`, `Schematic`, `GUI`, `Settings` or `General`. |

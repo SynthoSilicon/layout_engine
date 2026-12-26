@@ -1998,6 +1998,7 @@ class Field:
         - "points_plus_scalars": the element Klass has exactly one
           point-list-wrapper-typed field (e.g. Path.polygon) plus one or
           more other flattenable scalar/compound fields (e.g. Path.width)
+          of the types "flat" takes
           - see list_compound_point_field()/list_compound_scalar_fields().
           The wire format prefixes each record's scalar field(s) (in
           declaration order) before its own point-count/coordinates:
@@ -2016,7 +2017,8 @@ class Field:
         if tk is None or tk.is_enum or tk.has_pool:
             return None
         leaves = tk.embedded_scalar_leaves()
-        if leaves is not None and all(leaf.type in ("dbu", "dbu2", "int", "double", "bool") for _, leaf in leaves):
+        flag_leaf_types = NUMERIC_LEAF_TYPES + ("bool",)
+        if leaves is not None and all(leaf.type in flag_leaf_types for _, leaf in leaves):
             # Excludes a str-leaved flattenable struct (e.g. Text - label
             # is a str leaf embedded_scalar_leaves() itself doesn't
             # reject, since it only checks structural well-formedness,
@@ -2043,7 +2045,11 @@ class Field:
             not f.is_list
             and not f.has_parent()
             and not f.is_child
-            and (f._type_klass is None or f._type_klass.is_enum or f.is_compound_create_field())
+            and not f.is_optional
+            and (
+                f.type in flag_leaf_types
+                or (f.is_compound_create_field() and all(leaf.type in flag_leaf_types for _, leaf in f._type_klass.embedded_scalar_leaves()))
+            )
             for f in others
         )
         return "points_plus_scalars" if others_ok else None
@@ -2461,10 +2467,10 @@ class Field:
             return True
         if mode == "update":
             # A clearable str/enum needs one too: 2 means "unset it".
-            return self.type in ("int", "double", "dbu", "dbu2", "bool") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES or self.update_clearable()
+            return self.type in ("int", "double", "bool") or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES or self.update_clearable()
         if self.type == "bool":
             return self.has_default() or self.is_optional
-        return self.create_required() is False and (self.type in ("int", "double", "dbu", "dbu2") or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
+        return self.create_required() is False and (self.type in ("int", "double") or self.type in DBU_TYPES or self.type in SMALL_UINT_MAX or self.type in UNIT_TYPES)
 
     def create_c_param_name(self) -> str:
         """

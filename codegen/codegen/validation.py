@@ -750,7 +750,7 @@ def unsupported_type_errors(klass: Klass) -> List[RuleError]:
             if field.type not in supported:
                 kind = "a list" if field.is_list else "a single field"
                 hint = f" ({field.type} is only supported in a list)" if field.type in LIST_FIELD_TYPES else ""
-                errors.append(RuleError(f"{where}: type {field.type} isn't supported for {kind}{hint}; use one of {', '.join(supported)}"))
+                errors.append(RuleError(f"{where}: type {field.type} isn't supported for {kind}{hint}; use one of {', '.join(supported)}, or create_excluded=True to set it only from C++"))
         elif field.is_compound_create_field():
             leaves = field._type_klass.embedded_scalar_leaves()
             types = {leaf.type for _, leaf in leaves}
@@ -765,6 +765,21 @@ def unsupported_type_errors(klass: Klass) -> List[RuleError]:
     return errors
 
 
+def unreadable_class_errors(schema: Schema) -> List[RuleError]:
+    """
+    Every field of a Tcl-readable class whose type is a pooled class with
+    tcl_readable=False: its properties and commands would name objects that
+    have no Tcl token. `schema` must be linked, so inverse lists count.
+    """
+    return [
+        RuleError(f"Klass {field.type} has tcl_readable=False, so {klass.name} can't have it as the type of its field {field.name}")
+        for klass in schema.get_pool_classes()
+        if klass.is_tcl_readable()
+        for field in klass.fields
+        if field._type_klass is not None and not field._type_klass.is_enum and field._type_klass.has_pool and not field._type_klass.is_tcl_readable()
+    ]
+
+
 def validate_and_link(schema: Schema) -> List[RuleError]:
     """
     Checks `schema` against every rule and links it. Returns the errors,
@@ -777,4 +792,4 @@ def validate_and_link(schema: Schema) -> List[RuleError]:
     schema.link()
     for klass in schema.get_pool_classes():
         errors += unsupported_type_errors(klass)
-    return errors
+    return errors + unreadable_class_errors(schema)

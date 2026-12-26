@@ -104,7 +104,15 @@ class TestUnsupportedTypes(unittest.TestCase):
 
     def test_a_class_without_tcl_commands_is_checked_too(self):
         # Root::update_<type> is generated for it all the same.
-        self.assertRefused(_schema(Field(name="v", description="v", type="long"), tcl_readable=False), "type long")
+        hidden = Klass(name="Hidden", description="Hidden", tcl_readable=False, fields=[Field(name="v", description="v", type="long")])
+        self.assertRefused(_schema(others=[hidden]), "Field v in klass Hidden: type long")
+
+    def test_a_readable_class_cant_name_an_unreadable_one(self):
+        self.assertRefused(_schema(tcl_readable=False), "Klass Thing has tcl_readable=False, so Top can't have it as the type of its field things")
+        hidden = Klass(name="Hidden", description="Hidden", tcl_readable=False, fields=[Field(name="v", description="v", type="int")])
+        reference = Field(name="hidden", description="A reference", type="Hidden")
+        self.assertRefused(_schema(reference, others=[hidden]), "so Thing can't have it as the type of its field hidden")
+        self.assertEqual(self.errors(_schema(others=[hidden])), [])
 
     def test_create_excluded_allows_any_type(self):
         fields = [Field(name=f"v{n}", description="v", type=t, create_excluded=True) for n, t in enumerate(TYPEMAP)]
@@ -127,6 +135,27 @@ class TestUnsupportedTypes(unittest.TestCase):
         self.assertEqual(self.errors(part("int", "bool", create_excluded=True)), [])
         for type_name in set(TYPEMAP) - set(UNIT_TYPES):
             self.assertEqual(self.errors(part(type_name, is_list=True)), [], type_name)
+
+    def test_only_numeric_records_with_points_get_a_list_flag(self):
+        """What a list of structs with a point list may hold beside it, each value crossing the Tcl shim as a double."""
+        for type_name, flag in (("int", True), ("bool", True), ("dbu", True), ("str", False), ("Kind", False), ("dbu32", False), ("long", False)):
+            point = _struct(Field(name="x", description="x", type="dbu", example=1000), name="Point")
+            polygon = _struct(Field(name="points", description="p", type="Point", is_list=True), name="Polygon")
+            value = Field(name="value", description="v", type=type_name, example="B" if type_name == "Kind" else _example(type_name))
+            part = _struct(Field(name="polygon", description="p", type="Polygon"), value)
+            schema = _schema(Field(name="parts", description="p", type="Part", is_list=True, example={"polygon": {"points": [{}]}}),
+                             others=[point, polygon, part, _enum(("A", 0), ("B", 1))])
+            self.assertEqual(self.errors(schema), [], type_name)
+            self.assertEqual(validation.validate_and_link(schema), [])
+            self.assertEqual(schema.get_field("Thing", "parts").is_create_field(), flag, type_name)
+
+    def test_a_single_dbu32_can_be_left_out(self):
+        for options in ({}, {"is_optional": True}):
+            schema = _schema(Field(name="v", description="v", type="dbu32", example=1000, **options))
+            self.assertEqual(validation.validate_and_link(schema), [])
+            field = schema.get_field("Thing", "v")
+            self.assertTrue(field.create_needs_has_flag("update"))
+            self.assertEqual(field.create_needs_has_flag("create"), "is_optional" in options)
 
     def test_a_nested_structs_leaves_are_checked(self):
         inner = _struct(Field(name="v", description="v", type="float", example=1.5), name="Inner")
