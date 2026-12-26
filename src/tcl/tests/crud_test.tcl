@@ -119,7 +119,7 @@ check "get_properties on a library token" testcell \
     [dict get [get_properties [get_libraries]] name]
 check "get_properties on a design token" TESTCELL \
     [dict get [get_properties [get_designs]] name]
-check "get_properties on an abstract token" 0 \
+check "get_properties on an abstract token" false \
     [dict get [get_properties [get_abstracts]] is_fixed_mask]
 
 # --- Terminal ---
