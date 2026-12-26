@@ -40,6 +40,9 @@ namespace le::ext
 
         /// @brief The database (read-only; the session is locked).
         const Root &root() const;
+        /// @brief The Layout the view shows, invalid while it shows none: an
+        /// Abstract, or nothing.
+        LayoutId current_layout() const;
         /// @brief This extension's per-session state (ExtensionContext::data).
         template <class T>
         T &data()
