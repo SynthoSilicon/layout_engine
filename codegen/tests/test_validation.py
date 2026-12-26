@@ -141,7 +141,8 @@ class TestUnsupportedTypes(unittest.TestCase):
         for type_name, flag in (("int", True), ("bool", True), ("dbu", True), ("str", False), ("Kind", False), ("dbu32", False), ("long", False), ("Point", False)):
             point = _struct(Field(name="x", description="x", type="dbu", example=1000), name="Point")
             polygon = _struct(Field(name="points", description="p", type="Point", is_list=True), name="Polygon")
-            value = Field(name="value", description="v", type=type_name, example="B" if type_name == "Kind" else _example(type_name))
+            example = {"Kind": "B", "Point": {"x": 1000}}.get(type_name) or _example(type_name)
+            value = Field(name="value", description="v", type=type_name, example=example)
             part = _struct(Field(name="polygon", description="p", type="Polygon"), value)
             schema = _schema(Field(name="parts", description="p", type="Part", is_list=True, example={"polygon": {"points": [{}]}}),
                              others=[point, polygon, part, _enum(("A", 0), ("B", 1))])
