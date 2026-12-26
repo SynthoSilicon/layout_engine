@@ -2893,7 +2893,7 @@ Changes the given fields of an instance; omitted flags leave a field unchanged.
 
 ### update_net
 
-`update_net <id> [-schematic <token>] [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] [-name <str>] [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-help]`
+`update_net <id> [-schematic <token>] [-bus <token>] [-joined_to <token>] [-non_default_rule <token>] [-name <str>] [-use <SignalUse>] [-bit_index <int>] [-shield_nets <str...>] [-constant <LogicValue>] [-help]`
 
 Changes the given fields of a net; omitted flags leave a field unchanged.
 
@@ -2907,6 +2907,7 @@ Changes the given fields of a net; omitted flags leave a field unchanged.
 | `-use` | `SignalUse` | no | What the net carries - SIGNAL when unset; an empty value clears it |
 | `-bit_index` | `int` | no | Which bit of -bus this net is; an empty value clears it |
 | `-shield_nets` | `str...` | no | The names of the nets this net is to be shielded with, usually a supply (DEF NETS SHIELDNET), e.g. VSS or {VDD VSS}; an empty value clears them |
+| `-constant` | `LogicValue` | no | The constant this net is tied to, e.g. by Verilog's assign this = 1'b0, supply0 or supply1; an empty value clears it |
 
 ### update_net_bus
 
