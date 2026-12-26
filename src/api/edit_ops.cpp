@@ -46,13 +46,35 @@ namespace
         }
     }
 
+    namespace
+    {
+        std::optional<std::string> check_parameters(std::span<const std::string> parameters)
+        {
+            for (size_t i = 0; i < parameters.size(); ++i)
+            {
+                const size_t equals = parameters[i].find('=');
+                if (equals == std::string::npos || equals == 0 || equals + 1 == parameters[i].size())
+                    return fmt::format("parameter '{}' is not NAME=value", parameters[i]);
+                const std::string name = parameters[i].substr(0, equals + 1);
+                if (std::ranges::any_of(parameters.first(i), [&](const std::string &other) { return other.starts_with(name); }))
+                    return fmt::format("parameter {} is given twice", parameters[i].substr(0, equals));
+            }
+            return std::nullopt;
+        }
+    }
+
     std::optional<std::string> check_instance_create(const Root &root, const InstanceData &data)
     {
+        if (std::optional<std::string> error = check_parameters(data.parameters))
+            return error;
         return check_instantiation(root, data.schematic, data.reference_design);
     }
 
     std::optional<std::string> check_instance_update(const Root &root, const InstanceData &before, const InstanceChanges &changes)
     {
+        if (changes.parameters)
+            if (std::optional<std::string> error = check_parameters(*changes.parameters))
+                return error;
         if (!changes.schematic && !changes.reference_design)
             return std::nullopt;
         return check_instantiation(root, changes.schematic.value_or(before.schematic), changes.reference_design.value_or(before.reference_design));

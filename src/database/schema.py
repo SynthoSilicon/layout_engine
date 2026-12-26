@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.61.0",
+    version="0.62.0",
     classes=[
         Klass(
             name="Technology",
@@ -2413,6 +2413,7 @@ schema = Schema(
             description="An instance of another design, or a placeholder for source code that could not be fully read",
             create_check="check_instance_create",
             update_check="check_instance_update",
+            compact_lists=True,
             fields=[
                 Field(
                     name="schematic",
@@ -2476,6 +2477,13 @@ schema = Schema(
                     description="A short explanation of why this instance's source could not be fully read, if available",
                     type="str",
                     is_optional=True,
+                ),
+                Field(
+                    name="parameters",
+                    description="The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults",
+                    type="str",
+                    example="WIDTH=8",
+                    is_list=True,
                 ),
             ],
         ),

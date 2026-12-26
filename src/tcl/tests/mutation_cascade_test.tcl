@@ -107,5 +107,9 @@ check "Descendant Placement renamed with new prefix" {placement:a_renamed/b} \
 # A plain (non-rename) update_instance call still works unchanged.
 set inst_a [update_instance $inst_a -reference_name "A"]
 check "Non-rename update_instance still works" {A} [get_properties $inst_a .reference_name]
+check "update_instance -parameters" {W=8 {M="a b"}} [get_properties [update_instance $inst_a -parameters {W=8 {M="a b"}}] .parameters]
+check "omitted -parameters are unchanged" {W=8 {M="a b"}} [get_properties [update_instance $inst_a -reference_name A] .parameters]
+check "update_instance -parameters {} clears them" {} [get_properties [update_instance $inst_a -parameters {}] .parameters]
+check "update_instance -parameters rejects one with no value" 1 [catch {update_instance $inst_a -parameters W}]
 
 puts "ok: mutation cascade TCL wiring round trip"
