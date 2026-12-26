@@ -69,53 +69,53 @@ if {[catch {zoom -bogus 1} err]} {
 # job), since these are genuinely new wiring, not already-tested
 # pass-throughs.
 
-check "layer selectable defaults to visible/selectable" 1 [get_layer_selectable M1]
+check "layer selectable defaults to visible/selectable" true [get_layer_selectable M1]
 set_layer_selectable M1 0
-check "set_layer_selectable false round-trips" 0 [get_layer_selectable M1]
+check "set_layer_selectable false round-trips" false [get_layer_selectable M1]
 set_layer_selectable M1 1
-check "set_layer_selectable true round-trips" 1 [get_layer_selectable M1]
+check "set_layer_selectable true round-trips" true [get_layer_selectable M1]
 
-check "purpose visible defaults to visible" 1 [get_purpose_visible obstruction]
+check "purpose visible defaults to visible" true [get_purpose_visible obstruction]
 set_purpose_visible obstruction 0
-check "set_purpose_visible false round-trips" 0 [get_purpose_visible obstruction]
+check "set_purpose_visible false round-trips" false [get_purpose_visible obstruction]
 set_purpose_visible obstruction 1
-check "set_purpose_visible true round-trips" 1 [get_purpose_visible obstruction]
+check "set_purpose_visible true round-trips" true [get_purpose_visible obstruction]
 
-check "purpose selectable defaults to selectable" 1 [get_purpose_selectable terminal]
+check "purpose selectable defaults to selectable" true [get_purpose_selectable terminal]
 set_purpose_selectable terminal 0
-check "set_purpose_selectable false round-trips" 0 [get_purpose_selectable terminal]
+check "set_purpose_selectable false round-trips" false [get_purpose_selectable terminal]
 set_purpose_selectable terminal 1
-check "set_purpose_selectable true round-trips" 1 [get_purpose_selectable terminal]
+check "set_purpose_selectable true round-trips" true [get_purpose_selectable terminal]
 
-check "placement type visible by default" 1 [get_placement_type_visible CORE]
+check "placement type visible by default" true [get_placement_type_visible CORE]
 set_placement_type_visible {core spacer} 0
-check "set_placement_type_visible matches case-insensitively" 0 [get_placement_type_visible {CORE SPACER}]
+check "set_placement_type_visible matches case-insensitively" false [get_placement_type_visible {CORE SPACER}]
 set_placement_type_visible {CORE SPACER} 1
-check "set_placement_type_visible true round-trips" 1 [get_placement_type_visible {CORE SPACER}]
+check "set_placement_type_visible true round-trips" true [get_placement_type_visible {CORE SPACER}]
 set_placement_type_selectable PAD 0
-check "set_placement_type_selectable false round-trips" 0 [get_placement_type_selectable PAD]
-check "a placement type filter leaves route uses alone" 1 [get_route_use_selectable PAD]
+check "set_placement_type_selectable false round-trips" false [get_placement_type_selectable PAD]
+check "a placement type filter leaves route uses alone" true [get_route_use_selectable PAD]
 set_route_use_visible POWER 0
-check "set_route_use_visible false round-trips" 0 [get_route_use_visible POWER]
+check "set_route_use_visible false round-trips" false [get_route_use_visible POWER]
 set_route_use_selectable SIGNAL 0
-check "set_route_use_selectable false round-trips" 0 [get_route_use_selectable signal]
+check "set_route_use_selectable false round-trips" false [get_route_use_selectable signal]
 set_placement_type_selectable PAD 1
 set_route_use_visible POWER 1
 set_route_use_selectable SIGNAL 1
 check "set_route_use_visible wrong arity errors" 1 [catch {set_route_use_visible POWER}]
 set_placement_status_visible fixed 0
-check "set_placement_status_visible false round-trips" 0 [get_placement_status_visible FIXED]
-check "a placement status filter leaves placement types alone" 1 [get_placement_type_visible FIXED]
+check "set_placement_status_visible false round-trips" false [get_placement_status_visible FIXED]
+check "a placement status filter leaves placement types alone" true [get_placement_type_visible FIXED]
 set_routing_status_selectable COVER 0
-check "set_routing_status_selectable false round-trips" 0 [get_routing_status_selectable cover]
-check "a routing status filter leaves placement statuses alone" 1 [get_placement_status_selectable COVER]
+check "set_routing_status_selectable false round-trips" false [get_routing_status_selectable cover]
+check "a routing status filter leaves placement statuses alone" true [get_placement_status_selectable COVER]
 set_route_shape_visible FOLLOWPIN 0
-check "set_route_shape_visible false round-trips" 0 [get_route_shape_visible followpin]
-check "set_route_shape_selectable is untouched" 1 [get_route_shape_selectable FOLLOWPIN]
+check "set_route_shape_visible false round-trips" false [get_route_shape_visible followpin]
+check "set_route_shape_selectable is untouched" true [get_route_shape_selectable FOLLOWPIN]
 set_placement_status_visible FIXED 1
 set_routing_status_selectable COVER 1
 set_route_shape_visible FOLLOWPIN 1
-check "set_route_shape_visible true round-trips" 1 [get_route_shape_visible FOLLOWPIN]
+check "set_route_shape_visible true round-trips" true [get_route_shape_visible FOLLOWPIN]
 check "set_routing_status_visible wrong arity errors" 1 [catch {set_routing_status_visible FIXED}]
 check "get_route_shape_visible -help" 1 [string match "get_route_shape_visible <shape>*" [get_route_shape_visible -help]]
 
@@ -157,8 +157,8 @@ foreach snap_mode {fin manufacturing none site} {
     set_placement_snap_mode $snap_mode
     check "set_placement_snap_mode $snap_mode round-trips" $snap_mode [get_placement_snap_mode]
 }
-check "no snap is always available" 1 [placement_snap_mode_available none]
-check "no fin grid without a technology" 0 [placement_snap_mode_available fin]
+check "no snap is always available" true [placement_snap_mode_available none]
+check "no fin grid without a technology" false [placement_snap_mode_available fin]
 if {[catch {set_placement_snap_mode not_a_real_mode} err]} {
     puts "ok: set_placement_snap_mode rejects an unknown mode keyword ($err)"
 } else {
@@ -203,7 +203,7 @@ if {[catch {set_shape_snap_mode circle user} err]} {
     puts stderr "FAIL: set_shape_snap_mode accepted an unknown kind"
     exit 1
 }
-check "user-grid snapping is always available" 1 [shape_snap_mode_available rect user]
+check "user-grid snapping is always available" true [shape_snap_mode_available rect user]
 arm_resize
 puts "ok: arm_resize is a harmless no-op outside Edit mode"
 

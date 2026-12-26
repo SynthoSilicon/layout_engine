@@ -38,7 +38,7 @@ set_placement_status_visible FIXED 0
 check "the selected placements by default" 2 [set_placement_status fixed]
 check "U1 fixed" FIXED [get_properties $u1 .placement_status]
 check "U2 fixed" FIXED [get_properties $u2 .placement_status]
-check "a hidden status is shown again" 1 [get_placement_status_visible FIXED]
+check "a hidden status is shown again" true [get_placement_status_visible FIXED]
 
 check "given placements" 1 [set_placement_status PLACED $u2]
 check "U2 placed" PLACED [get_properties $u2 .placement_status]

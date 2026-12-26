@@ -405,6 +405,18 @@ def extend(schema):
     )
     schema.classes.append(
         Klass(
+            name="HelloSwitch",
+            description="Whether an outline is filled, from the hello_ext example extension",
+            has_pool=False,
+            persistent=False,
+            fields=[
+                Field(name="outline", description="The outline's index", type="int", example=1),
+                Field(name="filled", description="Whether it's filled", type="bool", example=True),
+            ],
+        )
+    )
+    schema.classes.append(
+        Klass(
             name="HelloSketch",
             description="Labelled outlines in a library, from the hello_ext example extension",
             tcl_plural="hello_sketches",
@@ -415,6 +427,7 @@ def extend(schema):
                 Field(name="gap", description="The space between its outlines, in database units", type="dbu32", example=500, is_optional=True),
                 Field(name="visible", description="Whether each outline is shown", type="bool", is_list=True, example=True),
                 Field(name="traces", description="Its outlines", type="HelloTrace", is_list=True),
+                Field(name="switches", description="Which outlines are filled", type="HelloSwitch", is_list=True, example={"outline": 1, "filled": True}),
             ],
         )
     )

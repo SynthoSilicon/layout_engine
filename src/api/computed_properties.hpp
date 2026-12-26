@@ -30,8 +30,8 @@ namespace le
     class ReadView;
 
     /// @brief A computed property's value: none (the object has no value
-    /// for it, like an unset field), an integer, a number or text.
-    using ComputedValue = std::variant<std::monostate, int64_t, double, std::string>;
+    /// for it, like an unset field), an integer, a number, text or a bool.
+    using ComputedValue = std::variant<std::monostate, int64_t, double, std::string, bool>;
 
     /// @brief One computed property of a class.
     struct ComputedProperty

@@ -428,7 +428,9 @@ TEST(FilterMetadata, GetShapeFieldReturnsExceptPgNetLeafNotListFields)
 
     auto value = get_field(shape, "except_pg_net");
     ASSERT_TRUE(value.has_value());
+    EXPECT_EQ(value->type, PropertyValue::Type::BOOL);
     EXPECT_EQ(value->int_value, 1);
+    EXPECT_EQ(format_property_text(*value), "true");
     EXPECT_FALSE(get_field(shape, "rects").has_value());
 }
 

@@ -23,12 +23,12 @@
 // set. `!` starts a negation only before `.`, `(` or another `!`; anywhere
 // else it's part of a bareword literal (`.name == !x`). Validation against
 // a class (api.cpp) accepts a bool field compared with `==`/`!=` against
-// true/false/1/0 (any case) or the empty literal (unset), rewrites the
-// literal to `1`/`0`, and refuses a bare path to anything but a bool field.
+// true/false/1/0 (any case) or the empty literal (unset), and refuses a
+// bare path to anything but a bool field.
 //
 // A literal's type isn't decided at parse time - it's kept as raw text
 // and compared against whatever PropertyValue::Type the matched field
-// actually has at evaluation time (STRING/INT/DOUBLE), so `.width == 0.1`
+// actually has at evaluation time (STRING/INT/DOUBLE/BOOL), so `.width == 0.1`
 // works without the parser having to guess that `width` is numeric. A
 // length/area field (get_field() tags it PropertyValue::Unit::DBU/DBU2) is
 // compared in microns/square microns, like every TCL value, using the
@@ -41,6 +41,7 @@
 #include "generated/database/property.hpp"
 #include "occurrence.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
@@ -575,6 +576,31 @@ namespace le
             return false;
         }
 
+        /// @brief The bool `literal` names: true, false, 1 or 0, in any case.
+        inline std::optional<bool> parse_bool(std::string_view literal)
+        {
+            const auto is = [&](std::string_view word)
+            {
+                return std::ranges::equal(literal, word, [](char a, char b)
+                                          { return std::tolower(static_cast<unsigned char>(a)) == b; });
+            };
+            if (literal == "1" || is("true"))
+                return true;
+            if (literal == "0" || is("false"))
+                return false;
+            return std::nullopt;
+        }
+
+        // A bool has no order, and like a number never matches a literal
+        // that isn't one.
+        inline bool compare_bool(bool actual, FilterOp op, std::string_view literal)
+        {
+            const std::optional<bool> wanted = parse_bool(literal);
+            if (!wanted)
+                return false;
+            return op == FilterOp::Eq ? actual == *wanted : op == FilterOp::Ne && actual != *wanted;
+        }
+
         inline bool compare_property_value(const PropertyValue &actual, FilterOp op, const std::string &literal, const FilterUnits &units)
         {
             // An unset optional field is empty: equal only to an empty
@@ -593,6 +619,8 @@ namespace le
                 return compare_number<int64_t>(actual.int_value, op, literal);
             case PropertyValue::Type::DOUBLE:
                 return compare_number<double>(actual.double_value, op, literal);
+            case PropertyValue::Type::BOOL:
+                return compare_bool(actual.int_value != 0, op, literal);
             case PropertyValue::Type::NONE:
                 return false;
             }
