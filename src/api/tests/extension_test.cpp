@@ -1,5 +1,7 @@
 #include "le/extension.hpp"
+#include "le/extension_overlay.hpp"
 #include "session_test.hpp"
+#include "../../pipelines/pipeline_options.hpp"
 #include "../../test_support/scratch_dir.hpp"
 
 #include <gtest/gtest.h>
@@ -67,6 +69,23 @@ namespace
         const le::DesignId design = view.create_design({.library = library, .name = "cell"}).value();
         return view.create_abstract({.design = design}).value();
     }
+}
+
+TEST_F(ExtensionContext, AnOverlayIsToldTheLayoutOnShow)
+{
+    BLImage image(10, 10, BL_FORMAT_PRGB32);
+    BLContext canvas(image);
+    const le::OverlayFrame frame{};
+    const le::ext::OverlayContext overlay(canvas, frame, handle, "test_ext");
+    EXPECT_FALSE(overlay.current_layout().valid());
+
+    const le::LayoutId layout = add_layout(*this);
+    const le::DesignId design = read().root().get_layout(layout)->design;
+    ASSERT_TRUE(write().create_abstract({.design = design}));
+    ASSERT_TRUE(write().open_layout(design));
+    EXPECT_EQ(overlay.current_layout(), layout);
+    ASSERT_TRUE(write().open_abstract(design));
+    EXPECT_FALSE(overlay.current_layout().valid()) << "the abstract is on show";
 }
 
 TEST_F(ExtensionContext, CurrentObjectsAreInvalidUntilSet)

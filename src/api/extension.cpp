@@ -126,6 +126,7 @@ namespace le::ext
     int OverlayContext::width() const { return frame_.pixel_width; }
     int OverlayContext::height() const { return frame_.pixel_height; }
     const Root &OverlayContext::root() const { return handle_->root; }
+    LayoutId OverlayContext::current_layout() const { return handle_->current_layout(); }
 
     void Registry::set_directory(const std::string &extension, std::string directory)
     {

@@ -147,6 +147,10 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   that aren't known, and leaves `cc_other` unset. Core reads and writes SPEF too: Tcl
   `read_spef`/`write_spef`, C++ `view.read_spef(path, {.corner = "cworst"})`
   and `view.write_spef(path, corner)`.
+  Global routes live in the core `GlobalRoute` class (Layout Engine's
+  `docs/GLOBAL_ROUTES.md`), which global routers write and RC estimators
+  read: build one with `<le/global_route.hpp>`'s `le::ext::GlobalRouteBuilder`
+  (`add_wire`, `add_via`, then `create(view, ...)` or `data(...)`).
 - **Compile options.** Every target compiles with `-Werror=return-type`.
   The core library (`CORE_SOURCES`) must not depend on Tcl or the GUI.
 - **Tests** are written with the code they cover, not after, and
