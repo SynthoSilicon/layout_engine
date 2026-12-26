@@ -811,7 +811,8 @@ registry.add_property<le::PinId>(
 ordinary database classes: pools and `<Type>Id` handles, parent/child
 navigation, delete cascades, undo, the change log, `.led` files, the
 property viewer, and generated `get_`/`create_`/`update_`/`delete_<type>`
-Tcl commands with help.
+Tcl commands with help. [Schema syntax](SCHEMA.md) lists every field type and
+option, with examples of enums and embedded structs.
 
 ```python
 from codegen.schema import Field, Klass
@@ -901,12 +902,15 @@ def extend(schema):
   remove fields of core classes or another extension's classes. Keep
   per-object data in a class of your own with `parent=` on theirs. The
   parent's child list (`Library.my_ext_notes`, `get_library_my_ext_notes`)
-  is generated for you, because a child list isn't stored.
+  is generated for you, because a child list isn't stored. When the parent
+  is a class of your own, declare the list on it yourself
+  (`Field(..., is_list=True, is_child=True)`): see
+  [A parent](SCHEMA.md#a-parent).
 - **Owning shapes:** a class of yours can own `Shape`s - geometry that
-  works with everything Shape-based (rendering once #77 lands, `shape_*`
+  works with everything Shape-based (drawing, `shape_*`
   commands, snapping). Declare the list on your class with `owner=True`:
-  `Field(name="shapes", type="Shape", is_list=True, is_child=True,
-  owner=True)`. Layout Engine adds the matching owner option to `Shape`
+  `Field(name="shapes", description="Its shapes", type="Shape",
+  is_list=True, is_child=True, owner=True)`. Layout Engine adds the matching owner option to `Shape`
   (named after your class, `my_ext_marker`) without changing Shape's own
   fields. Create your shapes as any owner's:
   `view.create_shape({.owner = le::ShapeOwner::my_ext_marker(marker), ...})`,
@@ -921,8 +925,8 @@ def extend(schema):
   Klass(name="MyExtMarker", ...,
         render=Render(purpose=Purpose(name="MY_EXT_MARKER", label="myExtMarker",
                                       description="my_ext's markers", has_selectable_objects=True)),
-        fields=[Field(name="layout", type="Layout", parent="my_ext_markers"),
-                Field(name="shapes", type="Shape", is_list=True, is_child=True, owner=True)])
+        fields=[Field(name="layout", description="Its layout", type="Layout", parent="my_ext_markers"),
+                Field(name="shapes", description="Its shapes", type="Shape", is_list=True, is_child=True, owner=True)])
   ```
 
   Its shapes draw in the Layout view on the purpose's own row (whatever
