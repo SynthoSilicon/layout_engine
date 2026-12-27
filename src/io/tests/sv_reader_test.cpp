@@ -867,7 +867,7 @@ TEST(SVReaderConnections, OneBitConnectionsOfAnUndefinedCell)
     } cases[] = {
         {"CELL u (.B(a), .C(d[1]), .D(\\esc[7] ), .E(\\vec.x [1]));", "B=a C=d[1] D=esc[7] E=vec.x[1]"},
         {"CELL u (.B({a}), .C(d[2:2]), .D(single), .E(two[1][0]));", "B=a C=d[2] D=single[0] E=two[1][0]"},
-        {"CELL u (.B(1'b0), .C(), .D(0), .E(P));", "B=1'b0 C=- D=0 E=P"},
+        {"CELL u (.B(1'b0), .C(), .D(0), .E(P));", "B=1'b0 C=- D=0 E=2'b10"},
         {"CELL u (.a, .B(implicit_net));", "a=a B=implicit_net"},
         {"CELL u (a, (b));", "$pos0=a $pos1=b"},
     };
@@ -1267,6 +1267,62 @@ TEST(SVReaderBuses, ANameThatIsAlsoABusBitIsAnError)
         const SourceRead read(bus_source(body));
         EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
     }
+}
+
+TEST(SVReaderParameters, AnInstanceKeepsTheValuesItIsGiven)
+{
+    const auto parameters = [](const SourceRead &read)
+    {
+        const InstanceData *instance = read.root.get_instance(read.root.get_instance_by_name(read.schematic("top"), "u"));
+        std::string text;
+        for (const std::string &parameter : instance->parameters)
+            text += (text.empty() ? "" : " ") + parameter;
+        return text;
+    };
+    // Of a cell with no module: all, numbers as written and the rest worked out.
+    const std::string wide(64, 'a');
+    const std::pair<std::string, std::string> undefined[] = {
+        {"CELL u (.A(a));", ""},
+        {"CELL #(.W(8), .INIT(8 'h 3f)) u (.A(a));", "W=8 INIT=8'h3f"},
+        {"CELL #(.MODE(\"FAST = 1\"), .T(1.50)) u (.A(a));", "MODE=\"FAST = 1\" T=1.50"},
+        {"CELL #(3, 4'b1x0z) u (.A(a));", "$param0=3 $param1=4'b1x0z"},
+        {"CELL #(.W()) u (.A(a));", ""},
+        {"parameter P = 8'd12; CELL #(.W(P), .X(P + 8'd1), .N(-5)) u (.A(a));", "W=8'd12 X=8'd13 N=-5"},
+        {"parameter R = 2.0; parameter S = {\"a\", \"b\"}; CELL #(.R(R)) u (.A(a));", "R=2.0"},
+        {"CELL #(.INIT(256'h" + wide + ")) u (.A(a));", "INIT=256'h" + wide},
+        {"parameter [255:0] I = 256'h" + wide + "; CELL #(.INIT(I)) u (.A(a));", "INIT=256'h" + wide},
+    };
+    for (const auto &[body, expected] : undefined)
+    {
+        const SourceRead read(bus_source(body, false));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(parameters(read), expected) << body;
+    }
+    const SourceRead signal(bus_source("CELL #(.W(a)) u (.A(a));", false));
+    EXPECT_NE(signal.result, 0);
+    EXPECT_NE(signal.messages().find("instance u: the value of parameter W is not a constant"), std::string::npos) << signal.messages();
+
+    // Of a module: those that aren't its defaults.
+    const std::pair<const char *, const char *> defined[] = {
+        {"CELL u (.A(a));", ""},
+        {"CELL #(.W(1), .D(3)) u (.A(a));", "D=3"},
+        {"CELL #(2) u (.A(a));", "W=2"},
+        {"CELL u (.A(a)); defparam u.W = 6;", "W=6"},
+        {"CELL #(.M(\"on\")) u (.A(a));", "M=\"on\""},
+    };
+    for (const auto &[body, expected] : defined)
+    {
+        const SourceRead read("module CELL (input A); parameter W = 1, D = 2; parameter string M = \"off\"; endmodule\n" + bus_source(body, false));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(parameters(read), expected) << body;
+    }
+}
+
+// An empty position counts: the last connection is to the third port.
+TEST(SVReaderParameters, AnEmptyPositionIsCounted)
+{
+    EXPECT_EQ(SourceRead(bus_source("CELL u (a, , y);", false)).pins("u"), "$pos0=a $pos2=y");
+    EXPECT_EQ(SourceRead("module CELL (input A, B, C); endmodule\n" + bus_source("CELL u (a, , y);", false), false).pins("u"), "A=a C=y");
 }
 
 TEST(SVReaderBuses, TwoInstancesOfOneNameAreAnError)

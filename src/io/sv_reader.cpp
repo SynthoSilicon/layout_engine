@@ -225,8 +225,57 @@ namespace le
         {
             std::string name;
             std::string value;
+            std::string text; // the value as Verilog writes it
             bool decimal = false;
         };
+
+        // `value` as Verilog writes it, all of it.
+        std::string constant_text(const slang::ConstantValue &value)
+        {
+            if (value.isReal() || value.isShortReal())
+            {
+                std::string text = value.toString();
+                return text.find_first_of(".en") == std::string::npos ? text + ".0" : text;
+            }
+            if (value.isString())
+            {
+                std::string text = "\"";
+                for (const char c : value.str())
+                    if (c == '"' || c == '\\')
+                        text += fmt::format("\\{}", c);
+                    else if (static_cast<unsigned char>(c) < ' ' || static_cast<unsigned char>(c) > '~')
+                        text += fmt::format("\\{:03o}", static_cast<unsigned char>(c));
+                    else
+                        text += c;
+                return text + "\"";
+            }
+            return value.toString(slang::SVInt::MAX_BITS, /*exactUnknowns=*/true, /*useAssignmentPatterns=*/true);
+        }
+
+        // `expression` as it was written, without spaces, if it is a number,
+        // a string or a real; else empty.
+        std::string literal_text(const slang::syntax::SyntaxNode &expression)
+        {
+            using slang::syntax::SyntaxKind;
+            switch (expression.kind)
+            {
+            case SyntaxKind::IntegerVectorExpression:
+            {
+                const auto &vector = expression.as<slang::syntax::IntegerVectorExpressionSyntax>();
+                return fmt::format("{}{}{}", vector.size.rawText(), vector.base.rawText(), vector.value.rawText());
+            }
+            case SyntaxKind::IntegerLiteralExpression:
+            case SyntaxKind::UnbasedUnsizedLiteralExpression:
+            case SyntaxKind::RealLiteralExpression:
+            case SyntaxKind::StringLiteralExpression:
+                return std::string(expression.as<slang::syntax::LiteralExpressionSyntax>().literal.rawText());
+            default:
+                return {};
+            }
+        }
+
+        // Instance.parameters' form of a parameter's value.
+        std::string parameter_entry(std::string_view name, std::string_view value) { return fmt::format("{}={}", name, value); }
 
         std::vector<BodyParameter> overridable_parameters(const slang::ast::InstanceBodySymbol &body)
         {
@@ -239,13 +288,15 @@ namespace le
                 if (parameter->symbol.kind == slang::ast::SymbolKind::TypeParameter)
                 {
                     entry.value = "type " + parameter->symbol.as<slang::ast::TypeParameterSymbol>().getTypeAlias().getCanonicalType().toString();
+                    entry.text = entry.value.substr(5);
                 }
                 else
                 {
                     const slang::ConstantValue &value = parameter->symbol.as<slang::ast::ParameterSymbol>().getValue();
                     entry.decimal = value.isInteger() && !value.integer().hasUnknown() &&
                                     !(value.integer().isSigned() && value.integer().isNegative());
-                    entry.value = entry.decimal ? value.integer().toString(slang::LiteralBase::Decimal, false) : value.toString();
+                    entry.value = entry.decimal ? value.integer().toString(slang::LiteralBase::Decimal, false) : value.toString(slang::SVInt::MAX_BITS);
+                    entry.text = constant_text(value);
                 }
                 parameters.push_back(std::move(entry));
             }
@@ -1155,9 +1206,9 @@ namespace le
                 {
                     PinData pin_data{.instance = instance_id, .name = std::move(names[i]), .direction = directions[i]};
                     set_pin_connection(root, parent_schematic_id, pin_data, bits[i]);
-                    // A tie of the port's own width is kept as written.
-                    if (names.size() == 1 && bits[i].constant && expression->kind != slang::ast::ExpressionKind::Conversion)
-                        if (std::string text = source_text(errors.source_manager(), expression->sourceRange); !text.empty())
+                    // A number of the port's own width is kept as written.
+                    if (names.size() == 1 && bits[i].constant && expression->kind != slang::ast::ExpressionKind::Conversion && expression->syntax)
+                        if (std::string text = literal_text(*expression->syntax); !text.empty())
                             pin_data.raw_expression = std::move(text);
                     create_pin_or_warn(root, pin_data);
                 }
@@ -1321,6 +1372,49 @@ namespace le
             pin_data.raw_expression = text;
         }
 
+        // The parameter values `instance`, of an undefined cell, is given, as
+        // Instance.parameters has them. One given by position is `$param<N>`.
+        std::vector<std::string> undefined_cell_parameters(const slang::ast::UninstantiatedDefSymbol &instance, ConnectionErrors &errors)
+        {
+            const auto *syntax = instance.getSyntax();
+            const auto *instantiation = syntax && syntax->parent ? syntax->parent->as_if<slang::syntax::HierarchyInstantiationSyntax>() : nullptr;
+            if (!instantiation || !instantiation->parameters)
+                return {};
+            std::vector<std::string> parameters;
+            size_t position = 0;
+            for (const slang::syntax::ParamAssignmentSyntax *assignment : instantiation->parameters->parameters)
+            {
+                std::string name = fmt::format("$param{}", position++);
+                const slang::syntax::ExpressionSyntax *value = nullptr;
+                if (const auto *named = assignment->as_if<slang::syntax::NamedParamAssignmentSyntax>())
+                {
+                    name = std::string(named->name.valueText());
+                    value = named->expr;
+                    if (!value)
+                        continue; // `.W()`: the default
+                }
+                else
+                {
+                    value = &*assignment->as<slang::syntax::OrderedParamAssignmentSyntax>().expr;
+                }
+                std::string text = literal_text(*value);
+                if (text.empty())
+                {
+                    // It can name parameters of the module around it, which
+                    // the database doesn't have.
+                    const slang::ast::ASTContext context(*instance.getParentScope(), slang::ast::LookupLocation::after(instance));
+                    const slang::ast::Expression &expression = slang::ast::Expression::bind(*value, context);
+                    slang::ast::EvalContext eval(context);
+                    if (const slang::ConstantValue constant = expression.bad() ? slang::ConstantValue{} : expression.eval(eval))
+                        text = constant_text(constant);
+                }
+                if (text.empty())
+                    errors.add(value->sourceRange().start(), fmt::format("instance {}: the value of parameter {} is not a constant", name_in_module(instance), name));
+                parameters.push_back(parameter_entry(name, text));
+            }
+            return parameters;
+        }
+
         // The expression a connection to an undefined cell is, or null for
         // a sequence or property.
         const slang::syntax::ExpressionSyntax *connection_expression(const slang::syntax::PropertyExprSyntax &property)
@@ -1414,7 +1508,8 @@ namespace le
                 }
                 else
                 {
-                    continue; // an empty position
+                    ++positional_index; // an empty position
+                    continue;
                 }
 
                 const auto fail = [&](const std::string &why)
@@ -1460,7 +1555,18 @@ namespace le
                 }
                 const bool constant = !bits.empty() && std::ranges::all_of(bits, [](const ConnectedBit &bit) { return bit.constant != 0; });
                 if (constant)
-                    pin_data.raw_expression = source_text(errors.source_manager(), syntax->sourceRange());
+                {
+                    // Of anything but a number, such as a parameter of the
+                    // module around it, the value.
+                    std::string text = literal_text(*syntax);
+                    if (text.empty())
+                    {
+                        text = fmt::format("{}'b", bits.size());
+                        for (const ConnectedBit &bit : bits)
+                            text += bit.constant;
+                    }
+                    pin_data.raw_expression = std::move(text);
+                }
                 else if (bits.size() > 1)
                 {
                     fail(fmt::format("cell {} has no module or LEF cell to say how its {} bits are numbered. Read its LEF first, or give it a module",
@@ -1852,7 +1958,7 @@ namespace le
         std::unordered_map<const slang::ast::DefinitionSymbol *, std::optional<std::vector<BodyParameter>>> defaults;
         std::unordered_map<std::string, std::string> variant_designs; // module + differing values -> Design name
         std::unordered_set<std::string> taken_names = declared_module_names(trees);
-        const auto design_name_for = [&](const slang::ast::InstanceSymbol &instance)
+        const auto design_name_for = [&](const slang::ast::InstanceSymbol &instance, std::vector<std::string> &parameters)
         {
             const slang::ast::DefinitionSymbol &definition = instance.getDefinition();
             const std::string module(definition.name);
@@ -1867,6 +1973,8 @@ namespace le
                                                            { return d.name == parameter.name && d.value == parameter.value; }); });
             if (differing.empty())
                 return module;
+            for (const BodyParameter &parameter : differing)
+                parameters.push_back(parameter_entry(parameter.name, parameter.text));
 
             std::string key = module;
             for (const BodyParameter &parameter : differing)
@@ -1956,7 +2064,8 @@ namespace le
             for (const auto *undefined : undefined_children)
             {
                 const InstanceId instance_id = create_instance_or_error(
-                    root, {.schematic = own_schematic_id, .name = name_in_module(*undefined), .reference_name = std::string(undefined->definitionName)},
+                    root, {.schematic = own_schematic_id, .name = name_in_module(*undefined), .reference_name = std::string(undefined->definitionName),
+                           .parameters = undefined_cell_parameters(*undefined, connection_errors)},
                     undefined->location, connection_errors);
                 if (!instance_id.valid())
                     continue;
@@ -2015,7 +2124,8 @@ namespace le
                 SchematicId parent_schematic_id)
         {
             const std::string definition_name(instance.getDefinition().name);
-            const std::string design_name = design_name_for(instance);
+            std::vector<std::string> parameters;
+            const std::string design_name = design_name_for(instance, parameters);
             const DesignId design_id = design_for(root, design_name);
             if (design_name != definition_name)
             {
@@ -2031,7 +2141,8 @@ namespace le
                 // within one read, and every module instantiated here is
                 // defined by this read (check_no_existing_schematics).
                 const InstanceId instance_id = create_instance_or_error(
-                    root, {.schematic = parent_schematic_id, .name = qualified_name, .reference_name = design_name, .reference_design = design_id},
+                    root, {.schematic = parent_schematic_id, .name = qualified_name, .reference_name = design_name, .reference_design = design_id,
+                           .parameters = std::move(parameters)},
                     instance.location, connection_errors);
                 if (instance_id.valid())
                     populate_pins(root, instance_id, parent_schematic_id, instance, connection_errors);
@@ -2193,6 +2304,8 @@ namespace le
                     {
                         if (connection->kind == slang::syntax::SyntaxKind::WildcardPortConnection)
                             unsplit.add(fmt::format("{}(.*)", hierarchical_instance->decl->name.valueText()));
+                        else
+                            ++positional_index; // an empty position
                         continue;
                     }
 
@@ -2429,7 +2542,7 @@ namespace le
             if (design_id.valid())
             {
                 root.update_instance(id, SchematicId{}, std::optional<DesignId>(design_id), std::nullopt,
-                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 ++resolved;
             }
         }

@@ -116,7 +116,7 @@ namespace
             {
             case 0: // resize, or a cell whose pin directions differ
                 if (instance.valid())
-                    root.update_instance(instance, SchematicId{}, pick(cells), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                    root.update_instance(instance, SchematicId{}, pick(cells), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 break;
             case 1: // reconnect a pin
             case 2:

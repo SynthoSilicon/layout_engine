@@ -2550,7 +2550,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ### create_instance
 
-`create_instance -schematic <token> [-reference_design <token>] -name <str> [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-help]`
+`create_instance -schematic <token> [-reference_design <token>] -name <str> [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-help]`
 
 Creates a Instance and returns its token. Instance: An instance of another design, or a placeholder for source code that could not be fully read
 
@@ -2564,6 +2564,7 @@ Creates a Instance and returns its token. Instance: An instance of another desig
 | `-rtl_text` | `str` | no | The original source text, if this instance is a placeholder for source code that could not be fully read |
 | `-source_file` | `str` | no | The file rtl_text came from, if known |
 | `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available |
+| `-parameters` | `str...` | no | The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults |
 
 ### create_net
 
@@ -2934,7 +2935,7 @@ Reads the RC networks of a SPEF file into net parasitics at an RC corner, made i
 
 `read_verilog -netlist|-rtl -library <name> <path> [<path> ...] [-help]`
 
-Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A[1]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. An assign of one net to another keeps both nets and joins them (see joined_to in update_net), so either name finds the signal. An instance or net declared in a generate block is named with it, as g[0].w or, in a conditional block, b.w; an unnamed block is genblk1, genblk2 and so on. An instance array u [1:0] is read as u[1] and u[0], each connected to its own bits; one of a cell with neither Verilog nor LEF is an error. Two instances of one name are an error, and so is an escaped name that spells another net's bit, such as \w[0] beside a bus w, unless an assign joins the two. Verilog's built-in gates are left out with a warning. An assign of a constant ties the net to it (see .constant). An assign of logic and an always or initial block are left out with a warning, and a wand, tri1 or the like is read as a wire with one; the schematic's .left_out says what was left out. A module with no instances is a cell: signals don't connect through its assigns. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed).
+Reads one or more SystemVerilog/Verilog files, compiled together, as schematics. -netlist elaborates a gate-level netlist fully (parameters, generate blocks); a module instantiated with non-default parameter values gets a design per set of values, named as Design Compiler names them (e.g. fifo_WIDTH8) and linked to the module's design by base_design; the instance's .parameters keeps the values, as it does for a cell with no module. cells read with read_lef but with no Verilog of their own get stub modules automatically, so their instances resolve. With -netlist an instance gets a pin for each bit of a bus port (e.g. A[1]), connected to that bit of a bus, part-select or concatenation; a constant bit has no net and is in the pin's raw_expression. A connection that is logic, or several bits wide on a cell with neither Verilog nor LEF, is an error. An assign of one net to another keeps both nets and joins them (see joined_to in update_net), so either name finds the signal. An instance or net declared in a generate block is named with it, as g[0].w or, in a conditional block, b.w; an unnamed block is genblk1, genblk2 and so on. An instance array u [1:0] is read as u[1] and u[0], each connected to its own bits; one of a cell with neither Verilog nor LEF is an error. Two instances of one name are an error, and so is an escaped name that spells another net's bit, such as \w[0] beside a bus w, unless an assign joins the two. Verilog's built-in gates are left out with a warning. An assign of a constant ties the net to it (see .constant). An assign of logic and an always or initial block are left out with a warning, and a wand, tri1 or the like is read as a wire with one; the schematic's .left_out says what was left out. A module with no instances is a cell: signals don't connect through its assigns. -rtl only parses, keeping anything it can't read as a placeholder instance and a connection to a concatenation or part-select as text, with a warning. New designs go into the -library library, which is created if it doesn't exist; if that library has no design of a module's name but another library has exactly one with no schematic (e.g. a cell from read_lef), that design gets the schematic instead. A design in the -library library that already has a schematic is an error. Instances are linked to known designs afterwards (see link). Returns 0 on success, nonzero on an error (the details are printed).
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2945,7 +2946,7 @@ Reads one or more SystemVerilog/Verilog files, compiled together, as schematics.
 
 ### update_instance
 
-`update_instance <id> [-schematic <token>] [-reference_design <token>] [-name <str>] [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-help]`
+`update_instance <id> [-schematic <token>] [-reference_design <token>] [-name <str>] [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-help]`
 
 Changes the given fields of an instance; omitted flags leave a field unchanged.
 
@@ -2959,6 +2960,7 @@ Changes the given fields of an instance; omitted flags leave a field unchanged.
 | `-rtl_text` | `str` | no | The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it |
 | `-source_file` | `str` | no | The file rtl_text came from, if known; an empty value clears it |
 | `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available; an empty value clears it |
+| `-parameters` | `str...` | no | The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults; an empty value clears them |
 
 ### update_net
 

@@ -59,6 +59,7 @@ warning, and `Schematic.left_out` says so. An `Instance` or `Net` declared in a 
 block is named with its block (`g[0].u`, `b.w`; an unnamed block is
 `genblk1`, ...). An instance array becomes its `Instance`s (`u[1]`,
 `u[0]`), each with its own bits; built-in gates are left out with a warning.
+`Instance.parameters` keeps the parameter values an instance is given.
 `-rtl` is syntax-only (no elaboration - a parameter-driven
 port width isn't evaluated) and tolerant: a module whose header isn't
 ANSI-style or has its own diagnostic becomes a single opaque `Instance`
