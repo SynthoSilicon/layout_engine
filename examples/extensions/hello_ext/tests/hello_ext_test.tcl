@@ -243,6 +243,12 @@ undo
 expect "undo unsets the gap" [dict get [get_properties $sketch] gap] {}
 update_hello_sketch $sketch -switches {{0 on} {1 0} {2 true}}
 expect "structs with a bool" [get_properties $sketch .switches] {{0 true} {1 false} {2 true}}
+expect_error "an outline that isn't a whole number" {update_hello_sketch $sketch -switches {{1.5 on}}} "*outline 1.5 is not an integer*"
+expect_error "an outline too large" {update_hello_sketch $sketch -switches {{3000000000 on}}} "*is not an integer*"
+expect "the switches are unchanged" [get_properties $sketch .switches] {{0 true} {1 false} {2 true}}
+expect_error "a margin too long for 32 bits" {update_hello_sketch $sketch -margin 1e9} "*margin: * um is too long*"
+expect_error "a gap too long, in a new one" {create_hello_sketch -library library:sketches -margin 1 -gap -1e9} "*gap: * um is too long*"
+expect "the margin is still unchanged" [expr {[dict get [get_properties $sketch] margin] == 1.5}] 1
 expect_error "a struct with text" {update_hello_sketch $sketch -traces {}} "*-traces*"
 
 # Defaults: a field with one takes it when its flag is left out, and the

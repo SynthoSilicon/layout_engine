@@ -69,7 +69,7 @@ Objects are also saved in `.led` files unless the class has
 | `unsigned char` | 0 to 255, in one byte | `unsigned char` | a number |
 | `unsigned short` | 0 to 65535, in two bytes | `unsigned short` | a number |
 | `dbu` | A length or coordinate in database units | `int64_t` | microns |
-| `dbu32` | The same, in 32 bits | `int32_t` | microns |
+| `dbu32` | The same, in 32 bits; a longer one is refused | `int32_t` | microns |
 | `dbu2` | An area in database units squared | `int64_t` | square microns |
 | `float` | A smaller real number, **in lists only** | `float` | a number |
 | `unsigned int` | 0 to 4294967295, **in lists only** | `unsigned int` | a number |

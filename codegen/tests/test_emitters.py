@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from codegen.emitters import edit_ops, root, tcl_procs
+from codegen.emitters import edit_ops, root, tcl_procs, tcl_shim
 from codegen.schema import Field, Klass, Schema
 from examples import eda
 
@@ -206,7 +206,7 @@ class TestScalarListFields(unittest.TestCase):
         create = tcl_shim.create_native_body(self.klass)
         self.assertIn("tags_value = std::vector<std::string>(tags_list.begin(), tags_list.end());", create)
         self.assertIn("widths_value.push_back(to_dbu(item, *dbu_per_um));", create)
-        self.assertIn("if (item != std::floor(item))", create)
+        self.assertIn("if (item != std::floor(item) || item < -2147483648.0 || item > 2147483647.0)", create)
         self.assertIn("le::color_from_string(item.c_str())", create)
         self.assertIn(".tags = std::move(tags_value)", create)
         update = tcl_shim.update_native_body(self.klass)
@@ -263,6 +263,10 @@ class TestScalarListFields(unittest.TestCase):
         self.assertIn("lappend tracks_flat [expr {$closed ? 1 : 0}]", tcl_procs.list_compound_tcl_preamble(tracks, "create_note"))
         self.assertIn("lappend switches_flat [lindex $entry 0] [expr {[lindex $entry 1] ? 1 : 0}]",
                       tcl_procs.list_compound_tcl_preamble(switches, "create_note"))
+        # They reach the shim in an array of doubles.
+        parse = "\n".join(switches.list_compound_parse_lines("create", tcl_shim._fail))
+        self.assertIn("if (switches_flat_um[i] != std::floor(switches_flat_um[i])", parse)
+        self.assertIn(".index = static_cast<int>(switches_flat_um[i])", parse)
 
     def test_nested_string_is_quoted(self):
         # A string with spaces, or an empty one, stays one element.

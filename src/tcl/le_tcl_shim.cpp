@@ -130,6 +130,10 @@ namespace
 
     int64_t to_dbu(double um, double scale) { return static_cast<int64_t>(std::llround(um * scale)); }
 
+    // For a field that stores 32 bits (dbu32), once fits_dbu32() has said it can.
+    [[maybe_unused]] int32_t to_dbu32(double um, double scale) { return static_cast<int32_t>(to_dbu(um, scale)); }
+    [[maybe_unused]] bool fits_dbu32(double um, double scale) { return std::abs(um * scale) < 2147483647.0; }
+
     // Tcl is "everything is a string" (`expr {$v + 1}` works on a numeric
     // string), so every property value crosses as text.
     std::string format_property_value(const le::PropertyValue &prop) { return le::format_property_text(prop); }
