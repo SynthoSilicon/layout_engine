@@ -566,6 +566,49 @@ namespace
     }
 }
 
+// same_net() says of any two segments what a snapshot does, with a leaf set too.
+TEST(FlatConnectivity, SameNetAgreesWithTheSnapshot)
+{
+    std::size_t same = 0, apart = 0;
+    for (unsigned seed = 0; seed < 40; ++seed)
+    {
+        SCOPED_TRACE(seed);
+        const RandomHierarchy design(seed, 25, 25);
+        const DesignId leaf = design.levels[0][0];
+        for (const bool with_leaf : {false, true})
+        {
+            const auto flat = *FlatConnectivity::build(design.root, design.top, {.leaf_designs = with_leaf ? std::vector{leaf} : std::vector<DesignId>{}});
+            const std::function<bool(DesignId)> is_leaf = [&](DesignId id) { return id == leaf; };
+            std::mt19937 rng(seed);
+            std::vector<FlatConnectivity::Segment> segments;
+            for (FlatIndex net = 0; net < flat->nets().size(); ++net)
+                segments.insert(segments.end(), flat->segments(net).begin(), flat->segments(net).end());
+            for (int tries = 0; tries < 300; ++tries)
+            {
+                // Half of them near each other, so most of those are one net.
+                const std::size_t a = rng() % segments.size();
+                const std::size_t b = tries % 2 ? std::min(a + rng() % 4, segments.size() - 1) : rng() % segments.size();
+                const bool expected = flat->net(segments[a].hier, segments[a].net) == flat->net(segments[b].hier, segments[b].net);
+                ASSERT_EQ(same_net(design.root, flat->segment_occurrence(segments[a]), flat->segment_occurrence(segments[b]),
+                                   with_leaf ? is_leaf : std::function<bool(DesignId)>{}),
+                          expected);
+                ++(expected ? same : apart);
+            }
+        }
+    }
+    EXPECT_GT(same, 1000u);
+    EXPECT_GT(apart, 1000u);
+}
+
+TEST(FlatConnectivity, SameNetOfNoNetIsFalse)
+{
+    Fixture f;
+    EXPECT_FALSE(same_net(f.root, at(f.a), at(NetId{})));
+    EXPECT_FALSE(same_net(f.root, at(NetId{}), at(NetId{})));
+    EXPECT_TRUE(same_net(f.root, at(f.x), at(f.b)));
+    EXPECT_FALSE(same_net(f.root, at(f.x), at(f.b), [&](DesignId design) { return design == f.ft; }));
+}
+
 TEST(FlatConnectivity, RandomHierarchiesMatchTheirDefinition)
 {
     for (unsigned seed = 0; seed < 40; ++seed)

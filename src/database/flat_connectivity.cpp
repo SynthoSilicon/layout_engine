@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <format>
 #include <numeric>
+#include <set>
 #include <unordered_set>
 
 namespace le
@@ -70,6 +71,135 @@ namespace le
                 return {};
             return schematic;
         }
+    }
+
+    NetId port_net(const Root &root, PortId port)
+    {
+        const PortData *data = root.get_port(port);
+        if (!data)
+            return {};
+        return root.get_net(data->net) ? data->net : root.get_net_by_name(data->schematic, data->name);
+    }
+
+    std::vector<PortId> net_ports(const Root &root, NetId net)
+    {
+        const auto &own = root.get_net_ports(net);
+        std::vector<PortId> ports(own.begin(), own.end());
+        if (const NetData *data = root.get_net(net))
+            if (const PortId named = root.get_port_by_name(data->schematic, data->name); root.get_port(named) && !root.get_net(root.get_port(named)->net))
+                ports.push_back(named);
+        return ports;
+    }
+
+    namespace
+    {
+        // Steps between the segments of one net.
+        class SegmentWalk
+        {
+        public:
+            using Segment = OccurrenceOf<NetId>;
+
+            SegmentWalk(const Root &root, const std::function<bool(DesignId)> &is_leaf) : root_(root), is_leaf_(is_leaf) {}
+
+            // The highest segment that Ports alone lead to. An occurrence's
+            // path only gets shorter, so it ends.
+            Segment highest(Segment at) const
+            {
+                for (bool up = true; up;)
+                {
+                    up = false;
+                    for (const PortId port : net_ports(root_, at.id))
+                        if (Segment next = above(at, port); next.id.valid())
+                        {
+                            at = std::move(next);
+                            up = true;
+                            break;
+                        }
+                }
+                return at;
+            }
+
+            void each_next(const Segment &at, const auto &visit) const
+            {
+                const auto go = [&](Segment next) {
+                    if (next.id.valid())
+                        visit(std::move(next));
+                };
+                const NetData &net = *root_.get_net(at.id);
+                go({in(net.joined_to, net.schematic), at.occurrence});
+                for (const NetId joined : root_.get_net_joined_nets(at.id))
+                    go({in(joined, net.schematic), at.occurrence});
+                for (const PortId port : net_ports(root_, at.id))
+                    go(above(at, port));
+                for (const PinId pin : root_.get_net_pins(at.id))
+                    go(below(at, pin));
+            }
+
+        private:
+            // `net`, if it is one of `schematic`: only those are segments there.
+            NetId in(NetId net, SchematicId schematic) const
+            {
+                const NetData *data = root_.get_net(net);
+                return data && data->schematic == schematic ? net : NetId{};
+            }
+
+            // The Net outside the block, on the Pin that a Port of it is.
+            Segment above(const Segment &at, PortId port) const
+            {
+                if (at.occurrence.path.empty())
+                    return {};
+                const InstanceId block = at.occurrence.path.back();
+                const PinData *pin = root_.get_pin(root_.get_pin_by_name(block, root_.get_port(port)->name));
+                if (!pin)
+                    return {};
+                Segment out{in(pin->net, root_.get_instance(block)->schematic), at.occurrence};
+                out.occurrence.path.pop_back();
+                return out;
+            }
+
+            // The Net inside a block, on the Port that a Pin of the block is.
+            Segment below(const Segment &at, PinId id) const
+            {
+                const PinData *pin = root_.get_pin(id);
+                const InstanceData *instance = pin ? root_.get_instance(pin->instance) : nullptr;
+                if (!instance || (is_leaf_ && is_leaf_(instance->reference_design)))
+                    return {};
+                const SchematicId inside = walked_into(root_, instance->reference_design, {});
+                if (!inside.valid())
+                    return {};
+                Segment out{in(port_net(root_, root_.get_port_by_name(inside, pin->name)), inside), at.occurrence};
+                out.occurrence.path.push_back(pin->instance);
+                return out;
+            }
+
+            const Root &root_;
+            const std::function<bool(DesignId)> &is_leaf_;
+        };
+    }
+
+    bool same_net(const Root &root, const OccurrenceOf<NetId> &a, const OccurrenceOf<NetId> &b, const std::function<bool(DesignId)> &is_leaf)
+    {
+        if (!root.get_net(a.id) || !root.get_net(b.id))
+            return false;
+        const SegmentWalk walk(root, is_leaf);
+        // Nearly always they meet at the highest Net each is part of.
+        if (a == b || walk.highest(a) == walk.highest(b))
+            return true;
+        // Else along joined Nets, or through a block and out again.
+        std::set<OccurrenceOf<NetId>> seen{a};
+        std::vector<OccurrenceOf<NetId>> work{a};
+        while (!work.empty())
+        {
+            const OccurrenceOf<NetId> at = std::move(work.back());
+            work.pop_back();
+            if (at == b)
+                return true;
+            walk.each_next(at, [&](OccurrenceOf<NetId> next) {
+                if (seen.insert(next).second)
+                    work.push_back(std::move(next));
+            });
+        }
+        return false;
     }
 
     class FlatConnectivityBuilder
@@ -275,33 +405,13 @@ namespace le
                     if (!pin)
                         continue;
                     if (!found[at].name || *found[at].name != pin->name)
-                        found[at] = {&pin->name, port_net(child.schematic, root_.get_port_by_name(child.schematic, pin->name))};
+                        found[at] = {&pin->name, port_net(root_, root_.get_port_by_name(child.schematic, pin->name))};
                     const Index outer = slot(child.parent, pin->net);
                     const Index inner = slot(hier, found[at].net);
                     if (outer != none && inner != none)
                         unite(outer, inner);
                 }
             }
-        }
-
-        // A Port's net: its own, else the same-named Net (Verilog gives every
-        // port an implicit net of its name).
-        NetId port_net(SchematicId schematic, PortId port_id) const
-        {
-            const PortData *port = root_.get_port(port_id);
-            if (!port)
-                return {};
-            if (root_.get_net(port->net))
-                return port->net;
-            return root_.get_net_by_name(schematic, port->name);
-        }
-
-        bool on_port(NetId net) const
-        {
-            if (!root_.get_net_ports(net).empty())
-                return true;
-            const NetData *data = root_.get_net(net);
-            return port_net(data->schematic, root_.get_port_by_name(data->schematic, data->name)) == net;
         }
 
         // The slot of `net` in `hier`; none for an unset Net or one of another Schematic.
@@ -368,7 +478,7 @@ namespace le
             // Of two segments in one Schematic, whether `a` names their net:
             // a Port's Net does before one that isn't, then the first by name.
             const auto names_before = [&](const FlatConnectivity::Segment &a, const FlatConnectivity::Segment &b) {
-                const bool a_port = on_port(a.net), b_port = on_port(b.net);
+                const bool a_port = !net_ports(root_, a.net).empty(), b_port = !net_ports(root_, b.net).empty();
                 return a_port != b_port ? a_port : root_.get_net(a.net)->name < root_.get_net(b.net)->name;
             };
             in_parts(Index(out_->nets_.size()), [&](Index begin, Index end) {
@@ -400,7 +510,7 @@ namespace le
                 const PortData *port = root_.get_port(port_id);
                 if (!port)
                     continue;
-                const Index net = out_->net(0, port_net(schematic, port_id));
+                const Index net = out_->net(0, port_net(root_, port_id));
                 out_->port_indices_.emplace(port_id.index, Index(out_->ports_.size()));
                 out_->ports_.push_back({.port = port_id, .direction = port->direction, .use = port->use.value_or(SignalUse::SIGNAL), .net = net});
                 if (net != none && is_supply(out_->ports_.back().use))

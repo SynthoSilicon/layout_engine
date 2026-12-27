@@ -651,6 +651,10 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   Instances, or a placeholder. `connectivity(top, {.leaf_designs = {...}})`
   stops at more (a macro, or a cell with a gate-level netlist); each leaf
   set is a separate snapshot.
+- **Inside a check:** an edit check has a `Root` and no view.
+  `le::same_net(root, a, b)` says whether two segments are one net without
+  building anything; `le::port_net(root, port)` and `le::net_ports(root, net)`
+  give the Net a Port is on, by its name when it has none of its own.
 - **Joined nets:** Verilog's `assign y = a` keeps both Nets and sets
   `y`'s `joined_to` to `a`; they are segments of one net.
 - **Non-default rules and shields:** a Net's `non_default_rule` is the rule it

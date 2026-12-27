@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <span>
@@ -35,6 +36,22 @@ namespace le
         /// Instances, or a placeholder.
         std::vector<DesignId> leaf_designs;
     };
+
+    /// @brief The Net a Port is on: its own, else the one of its name in its
+    /// Schematic, as Verilog has it. Invalid for none.
+    NetId port_net(const Root &root, PortId port);
+
+    /// @brief The Ports on `net`, by port_net().
+    std::vector<PortId> net_ports(const Root &root, NetId net);
+
+    /// @brief Whether two Nets, each in its occurrence under one top
+    /// Schematic, are segments of one net of its FlatConnectivity. For a check
+    /// inside an edit, which has a Root and no view: it builds nothing and
+    /// walks from Net to Net, mostly only up from each. For more than a few,
+    /// use a FlatConnectivity. `is_leaf` says which Designs are leaves even
+    /// with a netlist below them; none are when it is null.
+    bool same_net(const Root &root, const OccurrenceOf<NetId> &a, const OccurrenceOf<NetId> &b,
+                  const std::function<bool(DesignId)> &is_leaf = nullptr);
 
     class FlatConnectivity
     {
