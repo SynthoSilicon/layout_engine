@@ -33,7 +33,8 @@ namespace le
     /// its cell is a module of scalar ports and nothing else; each connection
     /// is by name to a scalar net of the enclosing module, a constant select
     /// of a vector one, `1'b0`, `1'b1` or nothing; and nothing else in the
-    /// files mentions the instance's name. All others stay for slang, and so
+    /// files mentions the instance's name, or a net's that nothing declares
+    /// (Verilog makes that a scalar wire). All others stay for slang, and so
     /// does every instance slang would report an error for.
     ///
     /// The instances point into `trees`, which must outlive them.

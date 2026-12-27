@@ -97,6 +97,8 @@ TEST(LeafInstances, SimpleConnectionsAreTakenAndReadAsSlangReadsThem)
         "AND u ();",
         "BUF u (.A(a), .Z(y));",
         "BUF u (.A(a), .Z(y), .VDD(n1));",
+        "AND u (.A(implicit), .B(\\x/z ), .Z(y));",     // undeclared nets
+        "AND u (.A(implicit), .B(implicit), .Z());",
     };
     for (const std::string body : bodies)
     {
@@ -125,7 +127,15 @@ TEST(LeafInstances, AnythingElseIsLeftForSlang)
         "AND u (.A(1), .B(b), .Z(y));",                  // no width
         "AND u (.A(a), .B(b), .Z(1'b0));",               // an output tied
         "AND u (.A(a), .B(b), .Z(a));",                  // an output on an input
-        "AND u (.A(implicit), .B(b), .Z(y));",           // undeclared
+        "AND u (.A(i), .B(b), .Z(y));",                  // undeclared, and named elsewhere
+        "AND u (.A(implicit), .B(b), .Z(y)); assign n1 = implicit;",
+        "AND u (.A(a), .B(b), .Z(implicit)); wire implicit_too = implicit;",
+        "AND u (.A(implicit), .B(b), .Z(y)); parameter implicit = 1;",
+        "AND u (.A(implicit), .B(b), .Z(y)); function implicit; input f; implicit = f; endfunction",
+        "AND u (.A(implicit), .B(b), .Z(y)); block implicit (.i(a), .o(n1));",
+        "AND u (.A(implicit[0]), .B(b), .Z(y));",
+        "AND u (.A(\\w[4] ), .B(b), .Z(y));",             // clashes with a bit of w
+        "AND u (.A(u), .B(b), .Z(y));",                  // the instance itself
         "BUF u (.A(a), .Z(y), .VDD(VDD));",              // a supply net
         "AND u (.A(s), .B(t), .Z(y));",                  // signed; tri
         "wire vectored [1:0] e; AND u (.A(e[0]), .B(b), .Z(y));",
@@ -148,6 +158,34 @@ TEST(LeafInstances, AnythingElseIsLeftForSlang)
         EXPECT_EQ(taken(netlist(body)), 1u) << body; // only block's
         EXPECT_EQ(read_everything(netlist(body)), read_everything(netlist(body, false))) << body;
     }
+}
+
+// Undeclared nets that instances share, and those that keep instances for slang.
+TEST(LeafInstances, UndeclaredNetsAreScalarWires)
+{
+    const auto same = [](const std::string &body, size_t count)
+    {
+        EXPECT_EQ(taken(netlist(body)), count) << body;
+        EXPECT_EQ(read_everything(netlist(body)), read_everything(netlist(body, false))) << body;
+    };
+    same("BUF u1 (.A(a), .Z(e1)); BUF u2 (.A(e1), .Z(e2)); BUF u3 (.A(e2), .Z(y));", 4);
+    // One left for slang is on the same net as one that isn't.
+    same("BUF u1 (.A(a), .Z(e1)); BUF u2 (.A(e1), .Z(e2)); BUF u3 (e2, y, n1);", 2);
+    same("BUF u1 (.A(a), .Z(e1)); BUF u2 (.A(e1), .Z(e2)); BUF u3 (.A(e2), .Z(y)); assign n1 = e1;", 2);
+    // A net named like an instance, before it and after.
+    same("BUF u1 (.A(a), .Z(u2)); BUF u2 (.A(b), .Z(y));", 1);
+    same("BUF u2 (.A(b), .Z(y)); BUF u1 (.A(a), .Z(u2));", 1);
+    // Another module's net of that name is declared, or is not.
+    const std::string other = "module other (p); input p; BUF u9 (.A(p), .Z(e1)); endmodule\n";
+    const std::string body = "BUF u1 (.A(a), .Z(e1)); BUF u2 (.A(e1), .Z(y));";
+    EXPECT_EQ(taken(netlist(body) + other), 4u);
+    EXPECT_EQ(read_everything(netlist(body) + other), read_everything(netlist(body, false) + other));
+    const std::string declared = "module other (p); input p; wire e1; BUF u9 (.A(p), .Z(e1)); endmodule\n";
+    EXPECT_EQ(taken(netlist(body) + declared), 2u);
+    EXPECT_EQ(read_everything(netlist(body) + declared), read_everything(netlist(body, false) + declared));
+    // Declared outside any module, or in a package.
+    EXPECT_EQ(taken("wire e1;\n" + netlist(body)), 1u);
+    EXPECT_EQ(read_everything("wire e1;\n" + netlist(body)), read_everything("wire e1;\n" + netlist(body, false)));
 }
 
 TEST(LeafInstances, DirectivesAndConstructsThatReachIntoInstancesLeaveThemAll)
