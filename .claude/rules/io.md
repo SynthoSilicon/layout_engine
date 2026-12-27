@@ -31,6 +31,8 @@ paths:
   A module with no instances is taken to be a cell and not written.
 - Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
+- Global routes (`GlobalRoute`, session-only): global routers write and RC
+  estimators read them; the contract is `docs/GLOBAL_ROUTES.md`.
 - `native_format.*`: the native `.led` database file (`write_db`/
   `read_db`), columnar and zstd-compressed, driven by codegen's
   `native_tables.hpp`; what is compiled per class is `ClassOps`

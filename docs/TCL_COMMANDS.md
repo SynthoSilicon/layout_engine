@@ -12,7 +12,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
-- [Layout](#layout) (54 commands)
+- [Layout](#layout) (58 commands)
 - [Schematic](#schematic) (43 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
@@ -1784,7 +1784,7 @@ Writes a LEF file. -abstract writes one abstract's MACRO (the current abstract i
 
 ## Layout
 
-[`create_blockage`](#create_blockage), [`create_g_cell_grid`](#create_g_cell_grid), [`create_layout`](#create_layout), [`create_layout_via`](#create_layout_via), [`create_physical_port`](#create_physical_port), [`create_physical_port_segment`](#create_physical_port_segment), [`create_placement`](#create_placement), [`create_region`](#create_region), [`create_route`](#create_route), [`create_row`](#create_row), [`create_track`](#create_track), [`create_wire`](#create_wire), [`current_layout`](#current_layout), [`delete_blockage`](#delete_blockage), [`delete_g_cell_grid`](#delete_g_cell_grid), [`delete_layout`](#delete_layout), [`delete_layout_via`](#delete_layout_via), [`delete_physical_port`](#delete_physical_port), [`delete_physical_port_segment`](#delete_physical_port_segment), [`delete_placement`](#delete_placement), [`delete_region`](#delete_region), [`delete_route`](#delete_route), [`delete_row`](#delete_row), [`delete_track`](#delete_track), [`delete_wire`](#delete_wire), [`flip_placement`](#flip_placement), [`get_blockages`](#get_blockages), [`get_g_cell_grids`](#get_g_cell_grids), [`get_layout_vias`](#get_layout_vias), [`get_layouts`](#get_layouts), [`get_physical_port_segments`](#get_physical_port_segments), [`get_physical_ports`](#get_physical_ports), [`get_placements`](#get_placements), [`get_regions`](#get_regions), [`get_routes`](#get_routes), [`get_rows`](#get_rows), [`get_tracks`](#get_tracks), [`get_wires`](#get_wires), [`read_def`](#read_def), [`rotate_placement`](#rotate_placement), [`set_placement_status`](#set_placement_status), [`update_blockage`](#update_blockage), [`update_g_cell_grid`](#update_g_cell_grid), [`update_layout`](#update_layout), [`update_layout_via`](#update_layout_via), [`update_physical_port`](#update_physical_port), [`update_physical_port_segment`](#update_physical_port_segment), [`update_placement`](#update_placement), [`update_region`](#update_region), [`update_route`](#update_route), [`update_row`](#update_row), [`update_track`](#update_track), [`update_wire`](#update_wire), [`write_def`](#write_def)
+[`create_blockage`](#create_blockage), [`create_g_cell_grid`](#create_g_cell_grid), [`create_global_route`](#create_global_route), [`create_layout`](#create_layout), [`create_layout_via`](#create_layout_via), [`create_physical_port`](#create_physical_port), [`create_physical_port_segment`](#create_physical_port_segment), [`create_placement`](#create_placement), [`create_region`](#create_region), [`create_route`](#create_route), [`create_row`](#create_row), [`create_track`](#create_track), [`create_wire`](#create_wire), [`current_layout`](#current_layout), [`delete_blockage`](#delete_blockage), [`delete_g_cell_grid`](#delete_g_cell_grid), [`delete_global_route`](#delete_global_route), [`delete_layout`](#delete_layout), [`delete_layout_via`](#delete_layout_via), [`delete_physical_port`](#delete_physical_port), [`delete_physical_port_segment`](#delete_physical_port_segment), [`delete_placement`](#delete_placement), [`delete_region`](#delete_region), [`delete_route`](#delete_route), [`delete_row`](#delete_row), [`delete_track`](#delete_track), [`delete_wire`](#delete_wire), [`flip_placement`](#flip_placement), [`get_blockages`](#get_blockages), [`get_g_cell_grids`](#get_g_cell_grids), [`get_global_routes`](#get_global_routes), [`get_layout_vias`](#get_layout_vias), [`get_layouts`](#get_layouts), [`get_physical_port_segments`](#get_physical_port_segments), [`get_physical_ports`](#get_physical_ports), [`get_placements`](#get_placements), [`get_regions`](#get_regions), [`get_routes`](#get_routes), [`get_rows`](#get_rows), [`get_tracks`](#get_tracks), [`get_wires`](#get_wires), [`read_def`](#read_def), [`rotate_placement`](#rotate_placement), [`set_placement_status`](#set_placement_status), [`update_blockage`](#update_blockage), [`update_g_cell_grid`](#update_g_cell_grid), [`update_global_route`](#update_global_route), [`update_layout`](#update_layout), [`update_layout_via`](#update_layout_via), [`update_physical_port`](#update_physical_port), [`update_physical_port_segment`](#update_physical_port_segment), [`update_placement`](#update_placement), [`update_region`](#update_region), [`update_route`](#update_route), [`update_row`](#update_row), [`update_track`](#update_track), [`update_wire`](#update_wire), [`write_def`](#write_def)
 
 ### create_blockage
 
@@ -1816,6 +1816,30 @@ Creates a GCellGrid and returns its token. GCellGrid: A global-routing gcell gri
 | `-start` | `um` | yes | Starting coordinate, in microns (DEF GCELLGRID DO start) |
 | `-count` | `int` | yes | Number of grid lines (DEF GCELLGRID DO ... n) |
 | `-step` | `um` | yes | Spacing between grid lines, in microns (DEF GCELLGRID STEP) |
+
+### create_global_route
+
+`create_global_route -layout <token> -net <token> [-layers <token...>] -source <str> [-wire_layer <uint...>] [-wire_x1 <um...>] [-wire_y1 <um...>] [-wire_x2 <um...>] [-wire_y2 <um...>] [-wire_width <um...>] [-via_x <um...>] [-via_y <um...>] [-via_from <uint...>] [-via_to <uint...>] [-via_cuts <uint...>] [-help]`
+
+Creates a GlobalRoute and returns its token. GlobalRoute: One net placement's global route, as a global router plans it before detailed routing: straight wires on routing layers and the vias that join them, through the middles of the router's grid cells. Not finished wiring: write_def leaves it out, and write_db doesn't save it
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-layout` | `token` | yes | Parent Layout token |
+| `-net` | `token` | yes | The net, in the placement it was routed for |
+| `-layers` | `token...` | no | The routing layers it uses, from the lowest up, each once |
+| `-source` | `str` | yes | What made it: a router's name |
+| `-wire_layer` | `uint...` | no | Each wire's layer, as an index into layers |
+| `-wire_x1` | `um...` | no | The x of each wire's first end, in microns |
+| `-wire_y1` | `um...` | no | The y of each wire's first end, in microns |
+| `-wire_x2` | `um...` | no | The x of each wire's second end, in microns |
+| `-wire_y2` | `um...` | no | The y of each wire's second end, in microns |
+| `-wire_width` | `um...` | no | Each wire's width, in microns; empty if every wire has its layer's width in the net's non-default rule, else the layer's own |
+| `-via_x` | `um...` | no | Each via's x location, in microns |
+| `-via_y` | `um...` | no | Each via's y location, in microns |
+| `-via_from` | `uint...` | no | The lowest layer each via joins, as an index into layers |
+| `-via_to` | `uint...` | no | The highest layer each via joins, as an index into layers: a stack through several cut layers is one via |
+| `-via_cuts` | `uint...` | no | How many cuts each via has on every cut layer; empty if they all have one |
 
 ### create_layout
 
@@ -2001,6 +2025,16 @@ Deletes a GCellGrid, or a list of them, and everything they own.
 | --- | --- | --- | --- |
 | `<ids>` | `token` | yes | Token of the GCellGrid to delete, or a list of them |
 
+### delete_global_route
+
+`delete_global_route <ids> [-help]`
+
+Deletes a GlobalRoute, or a list of them, and everything they own.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<ids>` | `token` | yes | Token of the GlobalRoute to delete, or a list of them |
+
 ### delete_layout
 
 `delete_layout <ids> [-help]`
@@ -2127,6 +2161,17 @@ Returns the Blockage objects matching the given names and filters, as tokens. Bl
 `get_g_cell_grids [-of <token>...] [-filter <expr>] [-help]`
 
 Returns the GCellGrid objects matching the given names and filters, as tokens. GCellGrid: A global-routing gcell grid line (DEF GCELLGRID)
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_global_routes
+
+`get_global_routes [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the GlobalRoute objects matching the given names and filters, as tokens. GlobalRoute: One net placement's global route, as a global router plans it before detailed routing: straight wires on routing layers and the vias that join them, through the middles of the router's grid cells. Not finished wiring: write_def leaves it out, and write_db doesn't save it
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2309,6 +2354,30 @@ Changes the given fields of a GCellGrid; omitted flags leave a field unchanged.
 | `-start` | `um` | no | Starting coordinate, in microns (DEF GCELLGRID DO start) |
 | `-count` | `int` | no | Number of grid lines (DEF GCELLGRID DO ... n) |
 | `-step` | `um` | no | Spacing between grid lines, in microns (DEF GCELLGRID STEP) |
+
+### update_global_route
+
+`update_global_route <id> [-layout <token>] [-net <token>] [-layers <token...>] [-source <str>] [-wire_layer <uint...>] [-wire_x1 <um...>] [-wire_y1 <um...>] [-wire_x2 <um...>] [-wire_y2 <um...>] [-wire_width <um...>] [-via_x <um...>] [-via_y <um...>] [-via_from <uint...>] [-via_to <uint...>] [-via_cuts <uint...>] [-help]`
+
+Changes the given fields of a GlobalRoute; omitted flags leave a field unchanged.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-layout` | `token` | no | Move it to this Layout (token) |
+| `-net` | `token` | no | The net, in the placement it was routed for |
+| `-layers` | `token...` | no | The routing layers it uses, from the lowest up, each once; an empty value clears it |
+| `-source` | `str` | no | What made it: a router's name |
+| `-wire_layer` | `uint...` | no | Each wire's layer, as an index into layers |
+| `-wire_x1` | `um...` | no | The x of each wire's first end, in microns |
+| `-wire_y1` | `um...` | no | The y of each wire's first end, in microns |
+| `-wire_x2` | `um...` | no | The x of each wire's second end, in microns |
+| `-wire_y2` | `um...` | no | The y of each wire's second end, in microns |
+| `-wire_width` | `um...` | no | Each wire's width, in microns; empty if every wire has its layer's width in the net's non-default rule, else the layer's own |
+| `-via_x` | `um...` | no | Each via's x location, in microns |
+| `-via_y` | `um...` | no | Each via's y location, in microns |
+| `-via_from` | `uint...` | no | The lowest layer each via joins, as an index into layers |
+| `-via_to` | `uint...` | no | The highest layer each via joins, as an index into layers: a stack through several cut layers is one via |
+| `-via_cuts` | `uint...` | no | How many cuts each via has on every cut layer; empty if they all have one |
 
 ### update_layout
 

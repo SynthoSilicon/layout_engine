@@ -1067,8 +1067,9 @@ void le_ext_my_ext_register(le::ext::Registry &registry)
 ```
 
 - `OverlayContext` gives the canvas, `to_pixel`, `scale()`,
-  `visible_area()` (dbu), `width()`/`height()`, `root()`, `data<T>()` and
-  `with_data<T>()`.
+  `visible_area()` (dbu), `width()`/`height()`, `root()`, `data<T>()`,
+  `with_data<T>()` and `current_layout()`: the Layout on show, which is what
+  to check before drawing something that belongs to one.
   `to_pixel` follows the view's mirror (`set_view_flip`), so map every
   point through it rather than computing pixels from `scale()` yourself.
 - It runs on the render thread with the session locked for reading: read
@@ -1484,6 +1485,9 @@ release without notice.
 - `<le/parasitics.hpp>` (`le::ext::ParasiticsBuilder`) and
   `le::edit::check_net_parasitics`, for the core parasitics classes
   (`docs/PARASITICS.md`)
+- `<le/global_route.hpp>` (`le::ext::GlobalRouteBuilder`) and
+  `le::edit::check_global_route`, for the core `GlobalRoute` class
+  (`docs/GLOBAL_ROUTES.md`)
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1804,6 +1808,12 @@ The first version.
   `get_<type>s -of {}` is an error instead of a search of the default
   scope, so `get_pins -of [get_instances nope]` fails. Check a list that
   may be empty before passing it, or leave `-of` out for the default scope.
+- Global routes (added after 0.3.1, without a version bump: it can't break
+  an extension): the core `GlobalRoute` class, which global routers write and
+  RC estimators read, `<le/global_route.hpp>`'s `GlobalRouteBuilder` and
+  `le::edit::check_global_route` (`docs/GLOBAL_ROUTES.md`).
+- `OverlayContext::current_layout()` (added after 0.3.1, without a version
+  bump): the Layout on show, so an overlay draws only over its own.
 - Bools as `true` and `false` (changed after 0.3.1, without a version bump):
   `get_properties`, `report_properties`, the Properties panel and every
   command returning a bool (`undo`, `redo`, `get_layer_visible`, an
