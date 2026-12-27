@@ -748,6 +748,7 @@ add_library(database STATIC ${LE_ROOT_SOURCES} src/database/flat_connectivity.cp
 # Generated code is included as "generated/<module>/...", from the build
 # tree's root.
 target_include_directories(database PUBLIC src/database ${PROJECT_BINARY_DIR})
+target_link_libraries(database PRIVATE TBB::tbb)
 add_dependencies(database le_codegen)
 
 # --- geometry: header-only Boost.Geometry wrapper over database types ---

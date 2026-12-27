@@ -1,5 +1,10 @@
 #include "flat_connectivity.hpp"
 
+#include <tbb/blocked_range.h>
+#include <tbb/enumerable_thread_specific.h>
+#include <tbb/parallel_for.h>
+#include <tbb/task_arena.h>
+
 #include <algorithm>
 #include <format>
 #include <numeric>
@@ -11,29 +16,48 @@ namespace le
     {
         bool is_supply(SignalUse use) { return use == SignalUse::POWER || use == SignalUse::GROUND; }
 
-        FlatConnectivity::Pin make_leaf_pin(const Root &root_, FlatConnectivity::Index leaf, PinId pin_id, DesignId design)
+        // What a leaf's Design says of its pin called `name`. A cell has no
+        // Schematic: its LEF Terminals say what its pins are.
+        // FlatConnectivityPatcher follows everything read here.
+        struct CellPin
+        {
+            SignalDirection direction = SignalDirection::NONE;
+            SignalUse use = SignalUse::SIGNAL;
+        };
+        CellPin cell_pin(const Root &root, DesignId design, const std::string &name)
+        {
+            if (!design.valid())
+                return {};
+            if (const AbstractId abstract = root.get_design_abstract(design); abstract.valid())
+                if (const TerminalData *terminal = root.get_terminal(root.get_terminal_by_name(abstract, name)))
+                    return {terminal->direction, terminal->use.value_or(SignalUse::SIGNAL)};
+            if (const SchematicId schematic = root.get_design_schematic(design); schematic.valid())
+                if (const PortData *port = root.get_port(root.get_port_by_name(schematic, name)))
+                    return {port->direction, port->use.value_or(SignalUse::SIGNAL)};
+            return {};
+        }
+
+        FlatConnectivity::Pin make_leaf_pin(const Root &root, FlatConnectivity::Index leaf, PinId pin_id, DesignId design)
         {
             FlatConnectivity::Pin pin{.leaf = leaf, .pin = pin_id};
-            const PinData *data = root_.get_pin(pin_id);
-            if (!data)
-                return pin;
-            // A cell has no Schematic: its LEF Terminals say what its pins
-            // are. FlatConnectivityPatcher follows everything read here.
-            const TerminalData *terminal = nullptr;
-            const PortData *port = nullptr;
-            if (design.valid())
+            if (const PinData *data = root.get_pin(pin_id))
             {
-                if (const AbstractId abstract = root_.get_design_abstract(design); abstract.valid())
-                    terminal = root_.get_terminal(root_.get_terminal_by_name(abstract, data->name));
-                if (const SchematicId schematic = root_.get_design_schematic(design); schematic.valid())
-                    port = root_.get_port(root_.get_port_by_name(schematic, data->name));
+                const CellPin cell = cell_pin(root, design, data->name);
+                pin.direction = data->direction.value_or(cell.direction);
+                pin.use = cell.use;
             }
-            pin.direction = data->direction ? *data->direction
-                            : terminal      ? terminal->direction
-                            : port          ? port->direction
-                                            : SignalDirection::NONE;
-            pin.use = terminal ? terminal->use.value_or(SignalUse::SIGNAL) : port ? port->use.value_or(SignalUse::SIGNAL) : SignalUse::SIGNAL;
             return pin;
+        }
+
+        // Calls fn(begin, end) for parts of [0, count), in parallel.
+        template <typename Fn>
+        void in_parts(FlatConnectivity::Index count, const Fn &fn)
+        {
+            constexpr FlatConnectivity::Index part = 4096;
+            if (count <= part)
+                fn(FlatConnectivity::Index(0), count);
+            else
+                tbb::parallel_for(tbb::blocked_range<FlatConnectivity::Index>(0, count, part), [&](const auto &range) { fn(range.begin(), range.end()); });
         }
 
         // The Schematic an Instance of `design` is walked into; invalid for a leaf.
@@ -55,8 +79,10 @@ namespace le
         static constexpr Index none = FlatConnectivity::none;
 
         FlatConnectivityBuilder(const Root &root, DesignId top, const ConnectivityOptions &options)
-            : root_(root), top_(top), leaf_designs_(options.leaf_designs.begin(), options.leaf_designs.end())
+            : root_(root), top_(top), leaf_designs_(options.leaf_designs)
         {
+            std::ranges::sort(leaf_designs_);
+            leaf_designs_.erase(std::ranges::unique(leaf_designs_).begin(), leaf_designs_.end());
         }
 
         std::expected<std::shared_ptr<FlatConnectivity>, std::string> build()
@@ -69,115 +95,189 @@ namespace le
                 return std::unexpected(std::format("Design {} has no Schematic", top->name));
             out_ = std::make_shared<FlatConnectivity>();
             out_->top_ = top_;
-            out_->leaf_designs_.assign(leaf_designs_.begin(), leaf_designs_.end());
-            std::ranges::sort(out_->leaf_designs_);
+            out_->leaf_designs_ = leaf_designs_;
             out_->hiers_.push_back({.parent = none, .design = top_, .schematic = top_schematic});
             if (auto walked = walk(); !walked)
                 return std::unexpected(walked.error());
-            for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
-            {
-                const auto [it, inserted] = out_->schematic_hiers_.try_emplace(out_->hiers_[hier].schematic, hier);
-                if (!inserted)
-                    it->second = FlatConnectivity::kMany;
-            }
+            list_nets();
             join();
             make_nets();
+            connect_ports();
+            connect_pins();
             return out_;
         }
 
     private:
+        // What Instances of one Design are.
+        struct Cell
+        {
+            DesignId design;
+            SchematicId schematic; // walked into; invalid for a leaf
+            Index leaves = 0;
+        };
+
         // Each hierarchical occurrence's Instances, in breadth-first order so
-        // a lower Hier index is never deeper.
+        // a lower Hier index is never deeper. connect_pins() fills the pins.
         std::expected<void, std::string> walk()
         {
+            FlatConnectivity::PoolMap cell_of_design;
+            std::vector<Cell> cells;
+            const auto cell_of = [&](DesignId design) -> Cell & {
+                // All placeholders' Design is the same invalid one.
+                if (!design.valid())
+                    return placeholders_;
+                Index at = cell_of_design.get(design.index);
+                if (at == none || cells[at].design != design)
+                {
+                    at = Index(cells.size());
+                    cell_of_design.set(design.index, at);
+                    cells.push_back({.design = design, .schematic = walked_into(root_, design, leaf_designs_)});
+                }
+                return cells[at];
+            };
+
+            // What the walk reads of each Instance, gathered in parallel: most
+            // of its time is waiting for them to come from memory.
+            struct Read
+            {
+                DesignId design;
+                Index pins = none; // when the Instance is gone
+            };
+            std::vector<Read> reads;
+
+            Index pin_count = 0;
             for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
             {
                 const FlatConnectivity::Hier parent = out_->hiers_[hier];
-                for (InstanceId instance_id : root_.get_schematic_instances(parent.schematic))
+                const FlatConnectivity::HierFirst first{.leaf = Index(out_->leaves_.size()), .pin = pin_count};
+                out_->hier_first_.push_back(first);
+                // Its positions are the same in every occurrence.
+                const auto [seen, is_first] = out_->schematic_hiers_.try_emplace(parent.schematic, hier);
+                if (!is_first)
+                    seen->second = FlatConnectivity::kMany;
+                first_of_schematic_.push_back(is_first);
+                const auto &instances = root_.get_schematic_instances(parent.schematic);
+                if (hier == 0)
+                    out_->leaves_.reserve(instances.size());
+                reads.assign(instances.size(), {});
+                in_parts(Index(instances.size()), [&](Index begin, Index end) {
+                    for (Index at = begin; at < end; ++at)
+                        if (const InstanceData *instance = root_.get_instance(instances[at]))
+                            reads[at] = {instance->reference_design, Index(root_.get_instance_pins(instances[at]).size())};
+                });
+                for (std::size_t at = 0; at < instances.size(); ++at)
                 {
-                    const InstanceData *instance = root_.get_instance(instance_id);
-                    if (!instance)
+                    const InstanceId instance_id = instances[at];
+                    const auto [design, count] = reads[at];
+                    if (count == none)
                         continue;
-                    const SchematicId child = walked_into(instance->reference_design);
-                    if (child.valid())
+                    Cell &cell = cell_of(design);
+                    if (cell.schematic.valid())
                     {
                         for (Index ancestor = hier; ancestor != none; ancestor = out_->hiers_[ancestor].parent)
-                            if (out_->hiers_[ancestor].design == instance->reference_design)
-                                return std::unexpected(std::format("Design {} is instantiated inside itself",
-                                                                   root_.get_design(instance->reference_design)->name));
+                            if (out_->hiers_[ancestor].design == design)
+                                return std::unexpected(std::format("Design {} is instantiated inside itself", root_.get_design(design)->name));
                         out_->hier_children_.emplace(FlatConnectivity::key(hier, instance_id.index), Index(out_->hiers_.size()));
                         out_->hiers_.push_back({.parent = hier,
                                                 .instance = instance_id,
-                                                .design = instance->reference_design,
-                                                .schematic = child,
+                                                .design = design,
+                                                .schematic = cell.schematic,
                                                 .depth = parent.depth + 1});
                         continue;
                     }
-                    const Index leaf = Index(out_->leaves_.size());
-                    ++out_->design_leaves_[instance->reference_design];
-                    out_->leaf_children_.emplace(FlatConnectivity::key(hier, instance_id.index), leaf);
-                    const auto &pins = root_.get_instance_pins(instance_id);
+                    ++cell.leaves;
+                    if (is_first)
+                        out_->leaf_positions_.set(instance_id.index, Index(out_->leaves_.size()) - first.leaf);
                     out_->leaves_.push_back({.hier = hier,
                                              .instance = instance_id,
-                                             .design = instance->reference_design,
-                                             .first_pin = Index(out_->pins_.size()),
-                                             .pin_count = Index(pins.size())});
-                    for (Index offset = 0; offset < pins.size(); ++offset)
-                    {
-                        out_->pins_.push_back(leaf_pin(leaf, pins[offset], instance->reference_design));
-                        out_->pin_positions_.try_emplace(pins[offset].index, FlatConnectivity::PinPosition{instance_id.index, offset});
-                    }
+                                             .design = design,
+                                             .first_pin = pin_count,
+                                             .pin_count = count});
+                    pin_count += count;
                 }
             }
+            out_->pins_.resize(pin_count);
+            cells.push_back(placeholders_);
+            for (const Cell &cell : cells)
+                if (cell.leaves)
+                    out_->design_leaves_[cell.design] += cell.leaves;
             return {};
         }
 
-        SchematicId walked_into(DesignId design) const { return le::walked_into(root_, design, out_->leaf_designs_); }
-
-        FlatConnectivity::Pin leaf_pin(Index leaf, PinId pin_id, DesignId design) const { return make_leaf_pin(root_, leaf, pin_id, design); }
-
-        // A union-find slot per (hierarchical occurrence, Net): base_[hier]
+        // A slot per (hierarchical occurrence, Net): the occurrence's first,
         // plus the Net's position in its Schematic.
-        void join()
+        void list_nets()
         {
-            base_.reserve(out_->hiers_.size() + 1);
             Index slots = 0;
-            std::unordered_set<SchematicId> positioned;
-            for (const FlatConnectivity::Hier &hier : out_->hiers_)
+            for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
             {
-                const auto &nets = root_.get_schematic_nets(hier.schematic);
-                base_.push_back(slots);
-                slots += Index(nets.size());
-                if (positioned.insert(hier.schematic).second)
+                const auto &nets = root_.get_schematic_nets(out_->hiers_[hier].schematic);
+                out_->hier_first_[hier].slot = slots;
+                if (first_of_schematic_[hier])
                     for (Index at = 0; at < nets.size(); ++at)
-                    {
-                        if (nets[at].index >= positions_.size())
-                            positions_.resize(nets[at].index + 1, none);
-                        positions_[nets[at].index] = at;
-                    }
+                        out_->net_positions_.set(nets[at].index, at);
+                slots += Index(nets.size());
             }
-            parent_.resize(slots);
-            std::iota(parent_.begin(), parent_.end(), Index(0));
-
-            // Nets one Schematic says are one signal.
+            segment_of_.resize(slots);
+            Index at = 0;
             for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
                 for (const NetId net : root_.get_schematic_nets(out_->hiers_[hier].schematic))
-                    if (const NetData *data = root_.get_net(net); data && data->joined_to.valid())
-                        if (const Index other = slot(hier, data->joined_to); other != none)
-                            unite(slot(hier, net), other);
+                    segment_of_[at++] = {.hier = hier, .net = net};
+        }
+
+        // Unites the slots of one signal, and finds those of supply Nets.
+        void join()
+        {
+            const Index slots = Index(segment_of_.size());
+            parent_.resize(slots);
+            std::iota(parent_.begin(), parent_.end(), Index(0));
+            supply_.assign(slots, 0);
+
+            // Nets one Schematic says are one signal.
+            tbb::enumerable_thread_specific<std::vector<std::pair<Index, Index>>> joined;
+            in_parts(slots, [&](Index begin, Index end) {
+                for (Index s = begin; s < end; ++s)
+                {
+                    const NetData *net = root_.get_net(segment_of_[s].net);
+                    if (!net)
+                        continue;
+                    supply_[s] = net->use && is_supply(*net->use);
+                    if (net->joined_to.valid())
+                        if (const Index other = slot(segment_of_[s].hier, net->joined_to); other != none)
+                            joined.local().emplace_back(s, other);
+                }
+            });
+            // A set's root is its lowest slot, whatever order they come in.
+            for (const auto &pairs : joined)
+                for (const auto &[a, b] : pairs)
+                    unite(a, b);
 
             // A hierarchical Instance's Pins join their nets to its Design's
-            // same-named Ports' nets.
+            // same-named Ports' nets. A Design's Instances mostly have the
+            // same Pins in the same order: each looks at what the one before
+            // found.
+            struct PortNet
+            {
+                const std::string *name = nullptr;
+                NetId net;
+            };
+            std::unordered_map<SchematicId, std::vector<PortNet>> port_nets;
             for (Index hier = 1; hier < out_->hiers_.size(); ++hier)
             {
                 const FlatConnectivity::Hier &child = out_->hiers_[hier];
-                for (PinId pin_id : root_.get_instance_pins(child.instance))
+                const auto &pins = root_.get_instance_pins(child.instance);
+                std::vector<PortNet> &found = port_nets[child.schematic];
+                if (found.size() < pins.size())
+                    found.resize(pins.size());
+                for (std::size_t at = 0; at < pins.size(); ++at)
                 {
-                    const PinData *pin = root_.get_pin(pin_id);
+                    const PinData *pin = root_.get_pin(pins[at]);
                     if (!pin)
                         continue;
+                    if (!found[at].name || *found[at].name != pin->name)
+                        found[at] = {&pin->name, port_net(child.schematic, root_.get_port_by_name(child.schematic, pin->name))};
                     const Index outer = slot(child.parent, pin->net);
-                    const Index inner = slot(hier, port_net(child.schematic, root_.get_port_by_name(child.schematic, pin->name)));
+                    const Index inner = slot(hier, found[at].net);
                     if (outer != none && inner != none)
                         unite(outer, inner);
                 }
@@ -207,10 +307,11 @@ namespace le
         // The slot of `net` in `hier`; none for an unset Net or one of another Schematic.
         Index slot(Index hier, NetId net) const
         {
-            const NetData *data = root_.get_net(net);
-            if (!data || data->schematic != out_->hiers_[hier].schematic)
+            const Index position = net.valid() ? out_->net_positions_.get(net.index) : none;
+            if (position == none)
                 return none;
-            return net.index < positions_.size() && positions_[net.index] != none ? base_[hier] + positions_[net.index] : none;
+            const std::size_t at = std::size_t{out_->hier_first_[hier].slot} + position;
+            return at < segment_of_.size() && segment_of_[at] == FlatConnectivity::Segment{.hier = hier, .net = net} ? Index(at) : none;
         }
 
         Index find(Index slot)
@@ -231,147 +332,176 @@ namespace le
                 parent_[std::max(a, b)] = std::min(a, b);
         }
 
-        // One merged net per union-find root. Its segments are listed
-        // canonical first.
+        // One merged net per union-find root, in the roots' order. Its
+        // segments are listed canonical first.
         void make_nets()
         {
-            const Index slots = Index(parent_.size());
-            std::vector<Index> slot_hier(slots);
-            for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
-                std::fill(slot_hier.begin() + base_[hier], slot_hier.begin() + (hier + 1 < base_.size() ? base_[hier + 1] : slots), hier);
-
-            // Slots of each root, gathered by counting sort.
-            std::vector<Index> root_of(slots);
-            std::vector<Index> count(slots + 1, 0);
+            const Index slots = Index(segment_of_.size());
+            // Each net's first segment, by counting sort of its slots.
+            std::vector<Index> &offsets = out_->segment_offsets_;
+            out_->slots_.resize(slots);
+            offsets.reserve(std::size_t{slots} + 1);
+            offsets.push_back(0);
             for (Index s = 0; s < slots; ++s)
-                ++count[(root_of[s] = find(s)) + 1];
-            std::vector<Index> roots;
-            for (Index s = 0; s < slots; ++s)
-                if (root_of[s] == s)
-                    roots.push_back(s);
-            std::inclusive_scan(count.begin(), count.end(), count.begin());
-            std::vector<Index> members(slots);
             {
-                std::vector<Index> next(count.begin(), count.end() - 1);
-                for (Index s = 0; s < slots; ++s)
-                    members[next[root_of[s]]++] = s;
+                // A root comes before the rest of its set.
+                const Index root = find(s);
+                const Index net = root == s ? Index(offsets.size()) - 1 : out_->slots_[root].net;
+                out_->slots_[s].net = net;
+                if (root == s)
+                    offsets.push_back(0);
+                ++offsets[net + 1];
+            }
+            std::inclusive_scan(offsets.begin(), offsets.end(), offsets.begin());
+            out_->segments_.resize(slots);
+            out_->nets_.resize(offsets.size() - 1);
+            std::vector<Index> next(offsets.begin(), offsets.end() - 1);
+            for (Index s = 0; s < slots; ++s)
+            {
+                const Index net = out_->slots_[s].net;
+                out_->slots_[s].segment = next[net];
+                out_->segments_[next[net]++] = segment_of_[s];
+                if (supply_[s])
+                    out_->nets_[net].supply = true;
             }
 
-            const auto segment_of = [&](Index s) {
-                const FlatConnectivity::Hier &hier = out_->hiers_[slot_hier[s]];
-                return FlatConnectivity::Segment{.hier = slot_hier[s], .net = root_.get_schematic_nets(hier.schematic)[s - base_[slot_hier[s]]]};
-            };
             // Of two segments in one Schematic, whether `a` names their net:
             // a Port's Net does before one that isn't, then the first by name.
             const auto names_before = [&](const FlatConnectivity::Segment &a, const FlatConnectivity::Segment &b) {
                 const bool a_port = on_port(a.net), b_port = on_port(b.net);
                 return a_port != b_port ? a_port : root_.get_net(a.net)->name < root_.get_net(b.net)->name;
             };
-
-            // Which root's nets are supplies, from Net.use; ports and leaf
-            // pins add to it below.
-            std::vector<char> supply(slots, 0);
-            for (Index s = 0; s < slots; ++s)
-                if (const NetData *net = root_.get_net(segment_of(s).net); net && net->use && is_supply(*net->use))
-                    supply[root_of[s]] = 1;
-            for (const FlatConnectivity::Pin &pin : out_->pins_)
-                if (is_supply(pin.use))
-                    if (const Index s = pin_slot(pin); s != none)
-                        supply[root_of[s]] = 1;
-            for (PortId port_id : root_.get_schematic_ports(out_->hiers_[0].schematic))
-                if (const PortData *port = root_.get_port(port_id); port && port->use && is_supply(*port->use))
-                    if (const Index s = slot(0, port_net(out_->hiers_[0].schematic, port_id)); s != none)
-                        supply[root_of[s]] = 1;
-
-            std::vector<Index> net_of_root(slots, none);
-            out_->nets_.reserve(roots.size());
-            out_->segment_offsets_.reserve(roots.size() + 1);
-            out_->segments_.reserve(slots);
-            out_->segment_nets_.reserve(slots);
-            for (Index r : roots)
-            {
-                const Index net = Index(out_->nets_.size());
-                net_of_root[r] = net;
-                const std::span<const Index> slots_of(members.data() + count[r], count[r + 1] - count[r]);
-                // The highest segment (fewest Instances above it), then
-                // names_before() among several in one Schematic.
-                Index best = slots_of.front();
-                for (Index s : slots_of)
+            in_parts(Index(out_->nets_.size()), [&](Index begin, Index end) {
+                for (Index net = begin; net < end; ++net)
                 {
-                    const Index a = slot_hier[s], b = slot_hier[best];
-                    if (out_->hiers_[a].depth < out_->hiers_[b].depth ||
-                        (a == b && names_before(segment_of(s), segment_of(best))))
-                        best = s;
+                    // The highest segment (fewest Instances above it), then
+                    // names_before() among several in one Schematic.
+                    const std::span segments(out_->segments_.data() + offsets[net], offsets[net + 1] - offsets[net]);
+                    std::size_t best = 0;
+                    for (std::size_t at = 1; at < segments.size(); ++at)
+                    {
+                        const Index a = segments[at].hier, b = segments[best].hier;
+                        if (out_->hiers_[a].depth < out_->hiers_[b].depth || (a == b && names_before(segments[at], segments[best])))
+                            best = at;
+                    }
+                    std::rotate(segments.begin(), segments.begin() + std::ptrdiff_t(best), segments.begin() + std::ptrdiff_t(best) + 1);
+                    out_->nets_[net].canonical = segments.front();
+                    for (std::size_t at = 0; best != 0 && at <= best; ++at)
+                        out_->slots_[slot(segments[at].hier, segments[at].net)].segment = Index(offsets[net] + at);
                 }
-                out_->nets_.push_back({.canonical = segment_of(best), .supply = supply[r] != 0});
-                out_->segment_offsets_.push_back(Index(out_->segments_.size()));
-                out_->segments_.push_back(segment_of(best));
-                for (Index s : slots_of)
-                    if (s != best)
-                        out_->segments_.push_back(segment_of(s));
-                for (Index s : slots_of)
-                    out_->segment_nets_.emplace(FlatConnectivity::key(slot_hier[s], segment_of(s).net.index), net);
-            }
-            out_->segment_offsets_.push_back(Index(out_->segments_.size()));
+            });
+        }
 
-            for (FlatConnectivity::Pin &pin : out_->pins_)
-                if (const Index s = pin_slot(pin); s != none)
-                    pin.net = net_of_root[root_of[s]];
-            for (PortId port_id : root_.get_schematic_ports(out_->hiers_[0].schematic))
+        void connect_ports()
+        {
+            const SchematicId schematic = out_->hiers_[0].schematic;
+            for (PortId port_id : root_.get_schematic_ports(schematic))
             {
                 const PortData *port = root_.get_port(port_id);
                 if (!port)
                     continue;
-                const Index s = slot(0, port_net(out_->hiers_[0].schematic, port_id));
+                const Index net = out_->net(0, port_net(schematic, port_id));
                 out_->port_indices_.emplace(port_id.index, Index(out_->ports_.size()));
-                out_->ports_.push_back({.port = port_id,
-                                        .direction = port->direction,
-                                        .use = port->use.value_or(SignalUse::SIGNAL),
-                                        .net = s == none ? none : net_of_root[root_of[s]]});
+                out_->ports_.push_back({.port = port_id, .direction = port->direction, .use = port->use.value_or(SignalUse::SIGNAL), .net = net});
+                if (net != none && is_supply(out_->ports_.back().use))
+                    out_->nets_[net].supply = true;
             }
-
-            out_->net_pins_.resize(out_->nets_.size());
-            out_->pin_net_slots_.assign(out_->pins_.size(), none);
-            for (Index pin = 0; pin < out_->pins_.size(); ++pin)
-                if (const Index net = out_->pins_[pin].net; net != none)
-                {
-                    out_->pin_net_slots_[pin] = Index(out_->net_pins_[net].size());
-                    out_->net_pins_[net].push_back(pin);
-                }
-            group(out_->ports_, out_->net_ports_, out_->net_port_offsets_);
-        }
-
-        Index pin_slot(const FlatConnectivity::Pin &pin) const
-        {
-            const PinData *data = root_.get_pin(pin.pin);
-            return data ? slot(out_->leaves_[pin.leaf].hier, data->net) : none;
-        }
-
-        // Indices of `items` by their net, as one array and per-net offsets.
-        template <typename T>
-        void group(const std::vector<T> &items, std::vector<Index> &grouped, std::vector<Index> &offsets) const
-        {
+            std::vector<Index> &offsets = out_->net_port_offsets_;
             offsets.assign(out_->nets_.size() + 1, 0);
-            for (const T &item : items)
-                if (item.net != none)
-                    ++offsets[item.net + 1];
+            for (const FlatConnectivity::Port &port : out_->ports_)
+                if (port.net != none)
+                    ++offsets[port.net + 1];
             std::inclusive_scan(offsets.begin(), offsets.end(), offsets.begin());
-            grouped.resize(offsets.back());
+            out_->net_ports_.resize(offsets.back());
             std::vector<Index> next(offsets.begin(), offsets.end() - 1);
-            for (Index at = 0; at < items.size(); ++at)
-                if (items[at].net != none)
-                    grouped[next[items[at].net]++] = at;
+            for (Index at = 0; at < out_->ports_.size(); ++at)
+                if (const Index net = out_->ports_[at].net; net != none)
+                    out_->net_ports_[next[net]++] = at;
+        }
+
+        void connect_pins()
+        {
+            // A cell's Instances mostly have the same Pins in the same order:
+            // each looks at what the one before found, by Design and position.
+            struct Known
+            {
+                const std::string *name = nullptr;
+                CellPin pin;
+            };
+            tbb::enumerable_thread_specific<std::unordered_map<DesignId, std::vector<Known>>> cells;
+            in_parts(Index(out_->leaves_.size()), [&](Index begin, Index end) {
+                auto &known_cells = cells.local();
+                for (Index at = begin; at < end; ++at)
+                {
+                    const FlatConnectivity::Leaf &leaf = out_->leaves_[at];
+                    std::vector<Known> &known = known_cells[leaf.design];
+                    if (known.size() < leaf.pin_count)
+                        known.resize(leaf.pin_count);
+                    const auto &pins = root_.get_instance_pins(leaf.instance);
+                    for (Index offset = 0; offset < leaf.pin_count; ++offset)
+                    {
+                        FlatConnectivity::Pin &pin = out_->pins_[leaf.first_pin + offset];
+                        pin.leaf = at;
+                        pin.pin = pins[offset];
+                        const PinData *data = root_.get_pin(pins[offset]);
+                        if (!data)
+                            continue;
+                        if (!known[offset].name || *known[offset].name != data->name)
+                            known[offset] = {&data->name, cell_pin(root_, leaf.design, data->name)};
+                        pin.direction = data->direction.value_or(known[offset].pin.direction);
+                        pin.use = known[offset].pin.use;
+                        pin.net = out_->net(leaf.hier, data->net);
+                    }
+                }
+            });
+
+            for (Index hier = 0; hier < out_->hiers_.size(); ++hier)
+                if (first_of_schematic_[hier])
+                {
+                    const Index first = out_->hier_first_[hier].pin;
+                    const Index end = hier + 1 < out_->hiers_.size() ? out_->hier_first_[hier + 1].pin : Index(out_->pins_.size());
+                    for (Index at = first; at < end; ++at)
+                        out_->pin_positions_.set(out_->pins_[at].pin.index, at - first);
+                }
+
+            out_->pin_lists_.resize(out_->nets_.size());
+            for (const FlatConnectivity::Pin &pin : out_->pins_)
+            {
+                if (pin.net == none)
+                    continue;
+                ++out_->pin_lists_[pin.net].capacity;
+                if (is_supply(pin.use))
+                    out_->nets_[pin.net].supply = true;
+            }
+            Index first = 0;
+            for (FlatConnectivity::PinList &list : out_->pin_lists_)
+            {
+                list.first = first;
+                first += list.capacity;
+            }
+            out_->net_pins_.resize(first);
+            out_->pin_net_slots_.assign(out_->pins_.size(), none);
+            for (Index at = 0; at < out_->pins_.size(); ++at)
+                if (const Index net = out_->pins_[at].net; net != none)
+                {
+                    FlatConnectivity::PinList &list = out_->pin_lists_[net];
+                    out_->pin_net_slots_[at] = list.count;
+                    out_->net_pins_[list.first + list.count++] = at;
+                }
         }
 
         const Root &root_;
         DesignId top_;
-        std::unordered_set<DesignId> leaf_designs_;
+        std::vector<DesignId> leaf_designs_; // sorted
         std::shared_ptr<FlatConnectivity> out_;
-        std::vector<Index> base_;
+        Cell placeholders_;
+        // By hierarchical occurrence: whether it is its Schematic's first.
+        std::vector<bool> first_of_schematic_;
+        // By slot: the segment it is, its union-find parent, and whether its
+        // Net is a supply.
+        std::vector<FlatConnectivity::Segment> segment_of_;
         std::vector<Index> parent_;
-        // A Net's position in its Schematic, by Net index (one Schematic
-        // per Net, whichever occurrence).
-        std::vector<Index> positions_;
+        std::vector<char> supply_;
     };
 
     // Applies change-log entries to a FlatConnectivity: first the Nets
@@ -543,20 +673,18 @@ namespace le
             const SchematicId schematic = out_.hiers_[hier].schematic;
             const NetData *data = root_.get_net(id);
             const bool alive = data && data->schematic == schematic;
-            const std::uint64_t key = FlatConnectivity::key(hier, id.index);
-            const auto it = out_.segment_nets_.find(key);
-            if (it != out_.segment_nets_.end() && out_.nets_[it->second].canonical.net == id)
+            const Index net = out_.net(hier, id);
+            if (net != none && out_.nets_[net].canonical.net == id)
             {
-                const Index net = it->second;
                 // Joined to others through hierarchy, or to a top Port.
                 if (out_.segments(net).size() != 1 || !out_.net_ports(net).empty())
                     return false;
                 if (!alive)
                 {
-                    for (const Index pin : std::vector<Index>(out_.net_pins_[net]))
-                        disconnect(pin);
+                    while (!out_.net_pins(net).empty())
+                        disconnect(out_.net_pins(net).back());
                     out_.nets_[net].removed = true;
-                    out_.segment_nets_.erase(it);
+                    out_.net_positions_.set(id.index, none);
                     record(FlatConnectivity::kNetChange, net);
                     return true;
                 }
@@ -567,8 +695,7 @@ namespace le
                 return true;
             }
             // One of a merged net's other segments.
-            if (it != out_.segment_nets_.end() &&
-                std::ranges::find(out_.segments(it->second), FlatConnectivity::Segment{.hier = hier, .net = id}) != out_.segments(it->second).end())
+            if (net != none)
                 return false;
             if (!alive)
                 return true;
@@ -583,15 +710,16 @@ namespace le
                 if (instance && instance->schematic == schematic)
                     instances_.try_emplace(pin_data->instance, hier);
             }
-            const Index net = Index(out_.nets_.size());
+            const Index added = Index(out_.nets_.size());
             const FlatConnectivity::Segment segment{.hier = hier, .net = id};
             out_.nets_.push_back({.canonical = segment, .supply = data->use && is_supply(*data->use)});
+            out_.net_positions_.set(id.index, Index(out_.slots_.size()) - out_.hier_first_[hier].slot);
+            out_.slots_.push_back({.net = added, .segment = Index(out_.segments_.size())});
             out_.segments_.push_back(segment);
             out_.segment_offsets_.push_back(Index(out_.segments_.size()));
             out_.net_port_offsets_.push_back(out_.net_port_offsets_.back());
-            out_.net_pins_.emplace_back();
-            out_.segment_nets_.insert_or_assign(key, net);
-            record(FlatConnectivity::kNetChange, net);
+            out_.pin_lists_.push_back({.first = Index(out_.net_pins_.size())});
+            record(FlatConnectivity::kNetChange, added);
             return true;
         }
 
@@ -600,11 +728,9 @@ namespace le
             const SchematicId schematic = out_.hiers_[hier].schematic;
             const InstanceData *data = root_.get_instance(id);
             const bool alive = data && data->schematic == schematic;
-            const std::uint64_t key = FlatConnectivity::key(hier, id.index);
-            if (const auto child = out_.hier_children_.find(key); child != out_.hier_children_.end() && out_.hiers_[child->second].instance == id)
+            if (const auto child = out_.hier_children_.find(FlatConnectivity::key(hier, id.index)); child != out_.hier_children_.end() && out_.hiers_[child->second].instance == id)
                 return false;
-            const auto it = out_.leaf_children_.find(key);
-            const Index existing = it != out_.leaf_children_.end() && out_.leaves_[it->second].instance == id ? it->second : none;
+            const Index existing = out_.leaf_in(hier, id);
             if (!alive)
             {
                 if (existing != none && !out_.leaves_[existing].removed)
@@ -625,7 +751,7 @@ namespace le
             {
                 const Index leaf = Index(out_.leaves_.size());
                 out_.leaves_.push_back({.hier = hier, .instance = id, .design = data->reference_design});
-                out_.leaf_children_.insert_or_assign(key, leaf);
+                out_.leaf_positions_.set(id.index, leaf - out_.hier_first_[hier].leaf);
                 count_leaf(data->reference_design, 1);
                 record(FlatConnectivity::kLeafChange, leaf);
                 add_pins(leaf, pins);
@@ -682,12 +808,12 @@ namespace le
             const Index first = Index(out_.pins_.size());
             out_.leaves_[leaf].first_pin = first;
             out_.leaves_[leaf].pin_count = Index(pins.size());
-            const InstanceId instance = out_.leaves_[leaf].instance;
+            const Index hier_first = out_.hier_first_[out_.leaves_[leaf].hier].pin;
             for (Index offset = 0; offset < pins.size(); ++offset)
             {
                 out_.pins_.push_back(make_leaf_pin(root_, leaf, pins[offset], out_.leaves_[leaf].design));
                 out_.pin_net_slots_.push_back(none);
-                out_.pin_positions_.insert_or_assign(pins[offset].index, FlatConnectivity::PinPosition{instance.index, offset});
+                out_.pin_positions_.set(pins[offset].index, first + offset - hier_first);
                 connect(first + offset, net_of(first + offset));
                 record(FlatConnectivity::kPinChange, first + offset);
             }
@@ -724,19 +850,7 @@ namespace le
         Index net_of(Index pin) const
         {
             const PinData *data = root_.get_pin(out_.pins_[pin].pin);
-            const Index hier = out_.leaves_[out_.pins_[pin].leaf].hier;
-            if (!data)
-                return none;
-            const NetData *net = root_.get_net(data->net);
-            if (!net || net->schematic != out_.hiers_[hier].schematic)
-                return none;
-            const auto it = out_.segment_nets_.find(FlatConnectivity::key(hier, data->net.index));
-            if (it == out_.segment_nets_.end())
-                return none;
-            const FlatConnectivity::Segment segment{.hier = hier, .net = data->net};
-            return out_.nets_[it->second].canonical == segment || std::ranges::find(out_.segments(it->second), segment) != out_.segments(it->second).end()
-                       ? it->second
-                       : none;
+            return data && root_.get_net(data->net) ? out_.net(out_.leaves_[out_.pins_[pin].leaf].hier, data->net) : none;
         }
 
         void connect(Index pin, Index net)
@@ -744,8 +858,17 @@ namespace le
             out_.pins_[pin].net = net;
             if (net == none)
                 return;
-            out_.pin_net_slots_[pin] = Index(out_.net_pins_[net].size());
-            out_.net_pins_[net].push_back(pin);
+            FlatConnectivity::PinList &list = out_.pin_lists_[net];
+            if (list.count == list.capacity)
+            {
+                const Index first = Index(out_.net_pins_.size());
+                list.capacity = std::max<Index>(4, 2 * list.capacity);
+                out_.net_pins_.resize(first + std::size_t{list.capacity});
+                std::copy_n(out_.net_pins_.begin() + list.first, list.count, out_.net_pins_.begin() + first);
+                list.first = first;
+            }
+            out_.pin_net_slots_[pin] = list.count;
+            out_.net_pins_[list.first + list.count++] = pin;
             if (is_supply(out_.pins_[pin].use))
                 supply_dirty_.insert(net);
             record(FlatConnectivity::kNetChange, net);
@@ -757,11 +880,11 @@ namespace le
             const Index net = out_.pins_[pin].net;
             if (net == none)
                 return;
-            std::vector<Index> &pins = out_.net_pins_[net];
+            FlatConnectivity::PinList &list = out_.pin_lists_[net];
+            Index *pins = out_.net_pins_.data() + list.first;
             const Index slot = out_.pin_net_slots_[pin];
-            pins[slot] = pins.back();
+            pins[slot] = pins[--list.count];
             out_.pin_net_slots_[pins[slot]] = slot;
-            pins.pop_back();
             out_.pin_net_slots_[pin] = none;
             out_.pins_[pin].net = none;
             if (is_supply(out_.pins_[pin].use))
@@ -781,7 +904,7 @@ namespace le
                     supply = true;
             for (Index port : out_.net_ports(net))
                 supply = supply || is_supply(out_.ports_[port].use);
-            for (Index pin : out_.net_pins_[net])
+            for (Index pin : out_.net_pins(net))
                 supply = supply || is_supply(out_.pins_[pin].use);
             if (supply != data.supply)
             {
@@ -854,7 +977,9 @@ namespace le
     std::expected<std::shared_ptr<FlatConnectivity>, std::string> FlatConnectivity::build(const Root &root, DesignId top,
                                                                                            const ConnectivityOptions &options)
     {
-        return FlatConnectivityBuilder(root, top, options).build();
+        // Alone, a thread waiting for its parts could take up work that asks
+        // for connectivity too, and wait for a lock that this caller holds.
+        return tbb::this_task_arena::isolate([&] { return FlatConnectivityBuilder(root, top, options).build(); });
     }
 
     FlatConnectivity::Index FlatConnectivity::hier(const Occurrence &occurrence) const
@@ -875,37 +1000,43 @@ namespace le
         const Index parent = hier(instance.occurrence);
         if (parent == none)
             return none;
-        const auto it = leaf_children_.find(key(parent, instance.id.index));
-        return it == leaf_children_.end() || leaves_[it->second].instance != instance.id || leaves_[it->second].removed ? none : it->second;
+        const Index leaf = leaf_in(parent, instance.id);
+        return leaf == none || leaves_[leaf].removed ? none : leaf;
     }
 
     FlatConnectivity::Index FlatConnectivity::pin(const OccurrenceOf<PinId> &pin) const
     {
         // The occurrence names the Pin's Schematic, which its Instance is in.
         const Index parent = hier(pin.occurrence);
-        const auto position = pin_positions_.find(pin.id.index);
-        if (parent == none || position == pin_positions_.end())
-            return none;
-        const auto it = leaf_children_.find(key(parent, position->second.instance));
-        if (it == leaf_children_.end())
-            return none;
-        const Leaf &leaf = leaves_[it->second];
-        if (position->second.offset >= leaf.pin_count || pins_[leaf.first_pin + position->second.offset].pin != pin.id ||
-            pins_[leaf.first_pin + position->second.offset].removed)
-            return none;
-        return leaf.first_pin + position->second.offset;
+        return parent == none ? none : pin_in(parent, pin.id);
     }
 
     FlatConnectivity::Index FlatConnectivity::net(const OccurrenceOf<NetId> &net) const
     {
         const Index parent = hier(net.occurrence);
-        if (parent == none)
-            return none;
-        const auto it = segment_nets_.find(key(parent, net.id.index));
-        if (it == segment_nets_.end())
-            return none;
-        const std::span<const Segment> all = segments(it->second);
-        return std::ranges::find(all, Segment{.hier = parent, .net = net.id}) == all.end() ? none : it->second;
+        return parent == none ? none : this->net(parent, net.id);
+    }
+
+    FlatConnectivity::Index FlatConnectivity::leaf_in(Index hier, InstanceId instance) const
+    {
+        const Index position = leaf_positions_.get(instance.index);
+        const std::size_t leaf = std::size_t{hier_first_[hier].leaf} + position;
+        return position != none && leaf < leaves_.size() && leaves_[leaf].hier == hier && leaves_[leaf].instance == instance ? Index(leaf) : none;
+    }
+
+    FlatConnectivity::Index FlatConnectivity::pin_in(Index hier, PinId pin) const
+    {
+        const Index position = pin_positions_.get(pin.index);
+        const std::size_t at = std::size_t{hier_first_[hier].pin} + position;
+        return position != none && at < pins_.size() && pins_[at].pin == pin && !pins_[at].removed && leaves_[pins_[at].leaf].hier == hier ? Index(at)
+                                                                                                                                      : none;
+    }
+
+    FlatConnectivity::Index FlatConnectivity::net(Index hier, NetId net) const
+    {
+        const Index position = net_positions_.get(net.index);
+        const std::size_t slot = std::size_t{hier_first_[hier].slot} + position;
+        return position != none && slot < slots_.size() && segments_[slots_[slot].segment] == Segment{.hier = hier, .net = net} ? slots_[slot].net : none;
     }
 
     FlatConnectivity::Index FlatConnectivity::port(PortId port) const

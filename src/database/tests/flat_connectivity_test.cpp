@@ -3,6 +3,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <functional>
+#include <map>
+#include <optional>
+#include <random>
+#include <set>
 
 using namespace le;
 
@@ -306,4 +311,274 @@ TEST(FlatConnectivity, StaleOccurrencesAreNotFound)
     EXPECT_EQ(flat->net(at(f.w3, {f.u_mid1})), none);
     EXPECT_EQ(flat->leaf(at(f.u1, {f.u_inv})), none);
     EXPECT_EQ(flat->port(PortId{}), none);
+}
+
+namespace
+{
+    // Random Designs in levels, each with Instances of the cells and of the
+    // Designs a level below it: ports with and without a Net, two on one,
+    // Nets joined by joined_to, pins on no Net, on a deleted one or in another
+    // order, placeholders, and new objects in deleted ones' places.
+    struct RandomHierarchy
+    {
+        Root root;
+        std::mt19937 rng;
+        LibraryId library;
+        std::vector<DesignId> cells;
+        std::vector<std::vector<DesignId>> levels;
+        DesignId top;
+
+        std::size_t below(std::size_t end) { return std::uniform_int_distribution<std::size_t>(0, end - 1)(rng); }
+        bool chance(double p) { return std::uniform_real_distribution<>(0, 1)(rng) < p; }
+
+        RandomHierarchy(unsigned seed, int instances, int top_instances) : rng(seed)
+        {
+            library = root.create_library(LibraryData{.name = "lib"});
+            // Pins known by Terminals, by Ports, by both (which differ), by neither.
+            for (int kind = 0; kind < 4; ++kind)
+            {
+                cells.push_back(root.create_design(DesignData{.library = library, .name = "CELL" + std::to_string(kind)}));
+                const AbstractId abstract = kind % 2 ? root.create_abstract(AbstractData{.design = cells.back()}) : AbstractId{};
+                const SchematicId schematic = kind >= 2 ? root.create_schematic(SchematicData{.design = cells.back()}) : SchematicId{};
+                for (int pin = 0; pin < 4; ++pin)
+                {
+                    const std::string name = "P" + std::to_string(pin);
+                    if (abstract.valid() && pin != 3)
+                        root.create_terminal(TerminalData{.abstract = abstract,
+                                                          .name = name,
+                                                          .direction = pin == 0 ? SignalDirection::OUTPUT : SignalDirection::INPUT,
+                                                          .use = pin == 2 ? std::optional(SignalUse::POWER) : std::nullopt});
+                    if (schematic.valid())
+                        root.create_port(PortData{.schematic = schematic, .name = name, .direction = SignalDirection::INOUT});
+                }
+            }
+            for (const int designs : {3, 3, 1})
+            {
+                std::vector<DesignId> level;
+                for (int at = 0; at < designs; ++at)
+                    level.push_back(design("L" + std::to_string(levels.size()) + "_" + std::to_string(at), levels.size() == 2 ? top_instances : instances));
+                levels.push_back(level);
+            }
+            top = levels.back().front();
+        }
+
+        DesignId design(const std::string &name, int instances)
+        {
+            const DesignId id = root.create_design(DesignData{.library = library, .name = name});
+            const SchematicId schematic = root.create_schematic(SchematicData{.design = id});
+            std::vector<NetId> nets;
+            const auto add_net = [&](const std::string &net) {
+                nets.push_back(root.create_net(NetData{.schematic = schematic, .name = net, .use = chance(0.02) ? std::optional(SignalUse::GROUND) : std::nullopt}));
+            };
+            for (int at = 0; at < instances; ++at)
+                add_net("n" + std::to_string(below(1'000'000)) + "_" + std::to_string(at));
+            for (int port = 0; port < 4; ++port)
+            {
+                const std::string port_name = "P" + std::to_string(port);
+                if (chance(0.5))
+                    add_net(port_name);
+                root.create_port(PortData{.schematic = schematic, .name = port_name, .net = chance(0.7) ? nets[below(nets.size())] : NetId{}});
+            }
+            for (int at = 0; at < instances; ++at)
+            {
+                const std::size_t kind = below(std::max(20, instances / 25));
+                const DesignId of = kind == 0                      ? DesignId{}
+                                    : kind < 3 && !levels.empty() ? levels.back()[below(levels.back().size())]
+                                                                  : cells[below(cells.size())];
+                const InstanceId instance = root.create_instance(InstanceData{.schematic = schematic, .name = "u" + std::to_string(at), .reference_design = of});
+                std::vector<int> pins{0, 1, 2, 3, 4};
+                if (chance(0.2))
+                    std::ranges::shuffle(pins, rng);
+                pins.resize(below(pins.size() + 1));
+                for (const int pin : pins)
+                    root.create_pin(PinData{.instance = instance,
+                                            .name = "P" + std::to_string(pin),
+                                            .direction = chance(0.1) ? std::optional(SignalDirection::INOUT) : std::nullopt,
+                                            .net = chance(0.1) ? NetId{} : nets[below(nets.size())]});
+            }
+            for (const NetId net : nets)
+                if (const NetId other = nets[below(nets.size())]; chance(0.05) && other != net)
+                    root.update_net(net, SchematicId{}, std::nullopt, other, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+            for (int at = 0; at < instances / 10; ++at)
+                if (const NetId net = nets[below(nets.size())]; root.get_net(net))
+                    root.delete_net(net);
+            for (int at = 0; at < instances / 20; ++at)
+                add_net("late" + std::to_string(at));
+            return id;
+        }
+    };
+
+    // The same connectivity, worked out object by object from what the header
+    // says, with sets of occurrences.
+    struct Expected
+    {
+        const Root &root;
+        std::map<OccurrenceOf<NetId>, OccurrenceOf<NetId>> parent;
+        std::map<OccurrenceOf<PinId>, InstanceId> pins;
+        std::size_t leaves = 0;
+
+        Expected(const Root &r, DesignId top) : root(r) { walk(root.get_design_schematic(top), {}); }
+
+        OccurrenceOf<NetId> find(OccurrenceOf<NetId> net)
+        {
+            OccurrenceOf<NetId> &above = parent.at(net);
+            return above == net ? net : above = find(above);
+        }
+        NetId port_net(SchematicId schematic, const std::string &name) const
+        {
+            const PortData *port = root.get_port(root.get_port_by_name(schematic, name));
+            return !port ? NetId{} : root.get_net(port->net) ? port->net : root.get_net_by_name(schematic, name);
+        }
+        void walk(SchematicId schematic, std::vector<InstanceId> path)
+        {
+            for (const NetId net : root.get_schematic_nets(schematic))
+                parent.emplace(at(net, path), at(net, path));
+            for (const NetId net : root.get_schematic_nets(schematic))
+                if (const NetId other = root.get_net(net)->joined_to; root.get_net(other))
+                    parent[find(at(net, path))] = find(at(other, path));
+            for (const InstanceId instance : root.get_schematic_instances(schematic))
+            {
+                const DesignId design = root.get_instance(instance)->reference_design;
+                const SchematicId inner = design.valid() ? root.get_design_schematic(design) : SchematicId{};
+                if (!inner.valid() || root.get_schematic_instances(inner).empty())
+                {
+                    ++leaves;
+                    for (const PinId pin : root.get_instance_pins(instance))
+                        pins.emplace(at(pin, path), instance);
+                    continue;
+                }
+                std::vector<InstanceId> inner_path = path;
+                inner_path.push_back(instance);
+                walk(inner, inner_path);
+                for (const PinId id : root.get_instance_pins(instance))
+                {
+                    const PinData *pin = root.get_pin(id);
+                    const NetId port = port_net(inner, pin->name);
+                    if (root.get_net(pin->net) && port.valid())
+                        parent[find(at(pin->net, path))] = find(at(port, inner_path));
+                }
+            }
+        }
+    };
+
+    void expect_matches(const RandomHierarchy &design)
+    {
+        const Root &root = design.root;
+        const auto flat = *FlatConnectivity::build(root, design.top);
+        Expected expected(root, design.top);
+        ASSERT_EQ(flat->leaves().size(), expected.leaves);
+        ASSERT_EQ(flat->pins().size(), expected.pins.size());
+        for (FlatIndex leaf = 0; leaf < flat->leaves().size(); ++leaf)
+            ASSERT_EQ(flat->leaf(flat->leaf_occurrence(leaf)), leaf);
+
+        // An occurrence's leaves and children are consecutive, in the order of
+        // its Schematic's Instances.
+        FlatIndex leaf = 0, child = 1;
+        for (FlatIndex hier = 0; hier < flat->hiers().size(); ++hier)
+            for (const InstanceId instance : root.get_schematic_instances(flat->hiers()[hier].schematic))
+                if (child < flat->hiers().size() && flat->hiers()[child].instance == instance && flat->hiers()[child].parent == hier)
+                    ++child;
+                else
+                {
+                    ASSERT_LT(leaf, flat->leaves().size());
+                    ASSERT_EQ(flat->leaves()[leaf].instance, instance);
+                    ASSERT_EQ(flat->leaves()[leaf++].hier, hier);
+                }
+
+        // A net's segments are exactly one set, each found by its occurrence.
+        std::map<OccurrenceOf<NetId>, FlatIndex> net_of_set;
+        std::vector<std::size_t> segments(flat->nets().size(), 0);
+        std::vector<char> supply(flat->nets().size(), 0);
+        const auto is_supply = [](std::optional<SignalUse> use) { return use == SignalUse::POWER || use == SignalUse::GROUND; };
+        for (const auto &[net, unused] : expected.parent)
+        {
+            const FlatIndex found = flat->net(net);
+            ASSERT_NE(found, none);
+            ASSERT_EQ(net_of_set.try_emplace(expected.find(net), found).first->second, found);
+            ++segments[found];
+            supply[found] |= is_supply(root.get_net(net.id)->use);
+        }
+        ASSERT_EQ(net_of_set.size(), flat->nets().size());
+
+        std::vector<std::size_t> pins(flat->nets().size(), 0);
+        for (const auto &[occurrence, instance] : expected.pins)
+        {
+            const FlatIndex found = flat->pin(occurrence);
+            ASSERT_NE(found, none);
+            const FlatConnectivity::Pin &pin = flat->pins()[found];
+            const PinData *data = root.get_pin(occurrence.id);
+            const OccurrenceOf<InstanceId> leaf{.id = instance, .occurrence = occurrence.occurrence};
+            ASSERT_EQ(pin.leaf, flat->leaf(leaf));
+            ASSERT_EQ(flat->pin_occurrence(found), occurrence);
+            const FlatIndex net = root.get_net(data->net) ? flat->net({.id = data->net, .occurrence = occurrence.occurrence}) : none;
+            ASSERT_EQ(pin.net, net);
+
+            const DesignId cell = root.get_instance(instance)->reference_design;
+            const TerminalData *terminal = nullptr;
+            const PortData *port = nullptr;
+            if (cell.valid())
+            {
+                if (const AbstractId abstract = root.get_design_abstract(cell); abstract.valid())
+                    terminal = root.get_terminal(root.get_terminal_by_name(abstract, data->name));
+                if (const SchematicId schematic = root.get_design_schematic(cell); schematic.valid())
+                    port = root.get_port(root.get_port_by_name(schematic, data->name));
+            }
+            ASSERT_EQ(pin.direction, data->direction ? *data->direction : terminal ? terminal->direction : port ? port->direction : SignalDirection::NONE);
+            ASSERT_EQ(pin.use, terminal ? terminal->use.value_or(SignalUse::SIGNAL) : port ? port->use.value_or(SignalUse::SIGNAL) : SignalUse::SIGNAL);
+            if (net != none)
+            {
+                ++pins[net];
+                supply[net] |= is_supply(pin.use);
+            }
+        }
+        for (FlatIndex net = 0; net < flat->nets().size(); ++net)
+        {
+            ASSERT_EQ(flat->segments(net).size(), segments[net]);
+            ASSERT_EQ(flat->segments(net).front(), flat->nets()[net].canonical);
+            ASSERT_EQ(flat->net_pins(net).size(), pins[net]);
+            ASSERT_EQ(flat->nets()[net].supply, supply[net] != 0);
+            for (const FlatIndex pin : flat->net_pins(net))
+                ASSERT_EQ(flat->pins()[pin].net, net);
+            for (const FlatConnectivity::Segment &segment : flat->segments(net))
+                ASSERT_EQ(flat->net(segment.hier, segment.net), net);
+            for (const FlatConnectivity::Segment &segment : flat->segments(net))
+                ASSERT_LE(flat->hiers()[flat->nets()[net].canonical.hier].depth, flat->hiers()[segment.hier].depth);
+        }
+
+        // An object of one Schematic isn't in an occurrence of another.
+        for (FlatIndex hier = 0; hier < std::min<std::size_t>(flat->hiers().size(), 8); ++hier)
+            for (const FlatConnectivity::Hier &other : flat->hiers().first(std::min<std::size_t>(flat->hiers().size(), 8)))
+                if (other.schematic != flat->hiers()[hier].schematic)
+                {
+                    const Occurrence path = flat->path(hier);
+                    for (const NetId net : root.get_schematic_nets(other.schematic))
+                    {
+                        ASSERT_EQ(flat->net({.id = net, .occurrence = path}), none);
+                        ASSERT_EQ(flat->net(hier, net), none);
+                    }
+                    for (const InstanceId instance : root.get_schematic_instances(other.schematic))
+                    {
+                        ASSERT_EQ(flat->leaf({.id = instance, .occurrence = path}), none);
+                        for (const PinId pin : root.get_instance_pins(instance))
+                            ASSERT_EQ(flat->pin({.id = pin, .occurrence = path}), none);
+                    }
+                }
+    }
+}
+
+TEST(FlatConnectivity, RandomHierarchiesMatchTheirDefinition)
+{
+    for (unsigned seed = 0; seed < 40; ++seed)
+    {
+        SCOPED_TRACE(seed);
+        expect_matches(RandomHierarchy(seed, 25, 25));
+        if (HasFatalFailure())
+            return;
+    }
+}
+
+// Large enough that the build's parts run in parallel.
+TEST(FlatConnectivity, ALargeHierarchyMatchesItsDefinition)
+{
+    expect_matches(RandomHierarchy(1, 60, 6000));
 }

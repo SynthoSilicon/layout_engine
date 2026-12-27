@@ -642,6 +642,11 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   alongside; `hier`/`leaf`/`pin`/`net`/`port` map
   occurrences (paths from the top's Schematic) to live indices, and
   `path`/`leaf_occurrence`/`pin_occurrence`/`segment_occurrence` back.
+  In a loop over one occurrence's Nets, `net(hier, net_id)` needs no path.
+- **Order:** `hiers()` is breadth first. After a build, an occurrence's
+  leaves are consecutive in `leaves()` and its children in `hiers()`, each
+  in its Schematic's order of Instances, and a leaf's pins are always
+  consecutive in `pins()`.
 - **Leaves:** an Instance of a Design with no Schematic, or one with no
   Instances, or a placeholder. `connectivity(top, {.leaf_designs = {...}})`
   stops at more (a macro, or a cell with a gate-level netlist); each leaf
@@ -680,13 +685,13 @@ for (le::FlatConnectivity::Index pin : flat->net_pins(net))
   Terminals takes one pass over the leaves. What changes how segments
   merge (a Port, a Net joined to another, a hierarchical Instance or Pin, an edit in a Schematic
   placed more than once), a read or `link`, or a leaf Design gaining a
-  Schematic makes the next call rebuild it (about 0.6 s for a million flat
-  cells). What you get is a snapshot: it never changes and needs no view, so read it from any
+  Schematic makes the next call rebuild it (for a million flat cells
+  0.1 s on many processors, 0.5 s on one). What you get is a snapshot: it never changes and needs no view, so read it from any
   thread.
 - **Avoiding a copy:** a snapshot is patched in place only when nobody
   else holds it. One still held when a write ends is copied whole before
-  the next read patches it: at a million cells, hundreds of ms and the
-  snapshot's memory again. So:
+  the next read patches it: at a million cells, about 150 MB each
+  time. So:
   - Fetch it when you need it and let the `shared_ptr` go before anything
     writes. Never keep it in extension state (`data<T>()`), a member, or
     a lambda's capture; fetching again is cheap.

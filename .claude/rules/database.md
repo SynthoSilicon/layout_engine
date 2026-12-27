@@ -28,7 +28,9 @@ Hand-written here:
   cached on the `LeHandle` per top and leaf set, and patched from the change
   log as each write ends (`update`: stable indices, removed objects left as
   dead slots, `changes_since(version)`); copy-on-write if a snapshot is still
-  held, rebuilt when a change alters how segments merge. Tcl: `get_pins
+  held, rebuilt (in parallel) when a change alters how segments merge. An
+  object's index is its occurrence's first one plus its position in its
+  Schematic, so look-ups are arrays, not maps. Tcl: `get_pins
   -leaf`, `get_nets -connected`, a Net's `.canonical_net`/`.segments`.
 
 ## Codegen

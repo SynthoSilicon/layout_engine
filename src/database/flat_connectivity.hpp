@@ -163,7 +163,7 @@ namespace le
         /// @brief Every segment of `net`, its canonical one first.
         std::span<const Segment> segments(Index net) const { return span_of(segments_, segment_offsets_, net); }
         /// @brief The leaf pins on `net`, as indices into pins(), in no order.
-        std::span<const Index> net_pins(Index net) const { return net_pins_[net]; }
+        std::span<const Index> net_pins(Index net) const { return {net_pins_.data() + pin_lists_[net].first, pin_lists_[net].count}; }
         /// @brief The top ports on `net`, as indices into ports().
         std::span<const Index> net_ports(Index net) const { return span_of(net_ports_, net_port_offsets_, net); }
 
@@ -173,6 +173,8 @@ namespace le
         Index pin(const OccurrenceOf<PinId> &pin) const;
         /// @brief The merged net a segment is part of.
         Index net(const OccurrenceOf<NetId> &net) const;
+        /// @brief The same for a Net in hiers()[hier].
+        Index net(Index hier, NetId net) const;
         Index port(PortId port) const;
 
         // Indices to occurrences.
@@ -190,6 +192,32 @@ namespace le
         // A Schematic placed by more than one hierarchical occurrence.
         static constexpr Index kMany = none - 1;
 
+        // An Index by a pool index, in pages made when first written: a small
+        // block of a large Root takes only the pages its objects are in.
+        class PoolMap
+        {
+        public:
+            Index get(std::uint32_t at) const
+            {
+                const std::size_t page = at >> kPageBits;
+                return page < pages_.size() && !pages_[page].empty() ? pages_[page][at & kPageMask] : none;
+            }
+            void set(std::uint32_t at, Index value)
+            {
+                const std::size_t page = at >> kPageBits;
+                if (page >= pages_.size())
+                    pages_.resize(page + 1);
+                if (pages_[page].empty())
+                    pages_[page].assign(kPageMask + 1, none);
+                pages_[page][at & kPageMask] = value;
+            }
+
+        private:
+            static constexpr std::uint32_t kPageBits = 12;
+            static constexpr std::uint32_t kPageMask = (1u << kPageBits) - 1;
+            std::vector<std::vector<Index>> pages_;
+        };
+
         static std::uint64_t key(Index hier, std::uint32_t index) { return (std::uint64_t{hier} << 32) | index; }
         template <typename T>
         static std::span<const T> span_of(const std::vector<T> &values, const std::vector<Index> &offsets, Index at)
@@ -205,25 +233,55 @@ namespace le
         std::vector<Net> nets_;
         std::vector<Segment> segments_;
         std::vector<Index> segment_offsets_;
-        std::vector<std::vector<Index>> net_pins_;
-        // Each pin's position in its net's net_pins_ list.
+        // Each net's pins: pin_lists_[net] says where in net_pins_. One that
+        // outgrows its room moves to the end.
+        struct PinList
+        {
+            Index first = 0;
+            Index count = 0;
+            Index capacity = 0;
+        };
+        std::vector<PinList> pin_lists_;
+        std::vector<Index> net_pins_;
+        // Each pin's position in its net's list.
         std::vector<Index> pin_net_slots_;
         std::vector<Index> net_ports_;
         std::vector<Index> net_port_offsets_;
 
-        // (hierarchical occurrence, Instance index) -> hierarchical child or leaf.
+        // (hierarchical occurrence, Instance index) -> hierarchical child.
         std::unordered_map<std::uint64_t, Index> hier_children_;
-        std::unordered_map<std::uint64_t, Index> leaf_children_;
-        // (hierarchical occurrence, Net index) -> merged net.
-        std::unordered_map<std::uint64_t, Index> segment_nets_;
-        // Pin index -> its Instance's index and its position among the
-        // Instance's Pins, the same in every occurrence.
-        struct PinPosition
+
+        // A Schematic's leaves, their pins and its Nets take consecutive
+        // indices in each of its occurrences, in the same order: an object is
+        // at its occurrence's first index plus its position, which is the same
+        // in all of them. What update() adds is last, in a Schematic with one
+        // occurrence, so that holds for it too. The object found is compared
+        // with the one looked up, as a position may be a deleted object's or
+        // another Schematic's.
+        struct HierFirst
         {
-            std::uint32_t instance = 0;
-            Index offset = 0;
+            Index leaf = 0;
+            Index pin = 0;
+            Index slot = 0;
         };
-        std::unordered_map<std::uint32_t, PinPosition> pin_positions_;
+        std::vector<HierFirst> hier_first_;
+        PoolMap leaf_positions_; // by Instance
+        PoolMap pin_positions_;  // by Pin
+        PoolMap net_positions_;  // by Net
+        // One Net in one hierarchical occurrence: its merged net, and where
+        // it is in segments_.
+        struct Slot
+        {
+            Index net = none;
+            Index segment = 0;
+        };
+        std::vector<Slot> slots_;
+
+        // The leaf (perhaps removed) and the pin an object is in `hier`; none
+        // when it isn't there.
+        Index leaf_in(Index hier, InstanceId instance) const;
+        Index pin_in(Index hier, PinId pin) const;
+
         std::unordered_map<std::uint32_t, Index> port_indices_;
 
         // Sorted.
