@@ -1156,6 +1156,15 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
     )
 
+    # Blockages with and without a placement (src/tcl/tests/blockage_test.tcl).
+    add_test(
+        NAME le_tcl_blockage
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/blockage_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+    )
+
     # read_def -placements_only (src/tcl/tests/def_placements_test.tcl).
     add_test(
         NAME le_tcl_def_placements

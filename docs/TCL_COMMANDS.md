@@ -1788,14 +1788,14 @@ Writes a LEF file. -abstract writes one abstract's MACRO (the current abstract i
 
 ### create_blockage
 
-`create_blockage -layout <token> -placement <token> -kind <BlockageKind> [-layer_name <str>] [-spacing <um>] [-design_rule_width <um>] [-is_soft <bool>] [-placement_max_density <double>] [-help]`
+`create_blockage -layout <token> [-placement <token>] -kind <BlockageKind> [-layer_name <str>] [-spacing <um>] [-design_rule_width <um>] [-is_soft <bool>] [-placement_max_density <double>] [-help]`
 
 Creates a Blockage and returns its token. Blockage: A routing or placement blockage (DEF BLOCKAGES)
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layout` | `token` | yes | Parent Layout token |
-| `-placement` | `token` | yes | The placed instance this blockage is scoped to, if any |
+| `-placement` | `token` | no | The placed instance this blockage is scoped to, if any |
 | `-kind` | `BlockageKind` | yes | Whether this is a routing-layer or placement blockage |
 | `-layer_name` | `str` | no | The name of the blocked routing layer, as read - set only for a ROUTING blockage |
 | `-spacing` | `um` | no | Minimum spacing override, in microns (DEF BLOCKAGES SPACING) - ROUTING only, mutually exclusive with design_rule_width |
@@ -2333,7 +2333,7 @@ Changes the given fields of a Blockage; omitted flags leave a field unchanged.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `-layout` | `token` | no | Move it to this Layout (token) |
-| `-placement` | `token` | no | The placed instance this blockage is scoped to, if any |
+| `-placement` | `token` | no | The placed instance this blockage is scoped to, if any; an empty value clears it |
 | `-kind` | `BlockageKind` | no | Whether this is a routing-layer or placement blockage |
 | `-layer_name` | `str` | no | The name of the blocked routing layer, as read - set only for a ROUTING blockage; an empty value clears it |
 | `-spacing` | `um` | no | Minimum spacing override, in microns (DEF BLOCKAGES SPACING) - ROUTING only, mutually exclusive with design_rule_width; an empty value clears it |
