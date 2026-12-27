@@ -1040,19 +1040,80 @@ TEST(SVReaderAssigns, EachBitIsJoinedToTheNetThatDrivesIt)
     }
 }
 
-TEST(SVReaderAssigns, ConstantsAndLogicAreLeftOutWithAWarning)
+namespace
 {
-    const SourceRead constants(assign_source("assign {x, y} = {1'b0, a}; wire t = 1'b1;"));
-    ASSERT_EQ(constants.result, 0) << constants.messages();
-    EXPECT_EQ(joins(constants), "y=a");
-    EXPECT_NE(constants.messages().find("WARNING: read_verilog: 2 net(s) assigned a constant, which isn't recorded: top.x = 1'b0, top.t = 1'b1"), std::string::npos)
-        << constants.messages();
+    // Every net of `design` tied to a constant, by name: "k=0 t=1".
+    std::string constants(const SourceRead &read, const std::string &design = "top")
+    {
+        std::set<std::string> found;
+        for (const NetId id : read.root.get_schematic_nets(read.schematic(design)))
+            if (const NetData *net = read.root.get_net(id); net->constant)
+                found.insert(net->name + "=" + "01xz"[static_cast<int>(*net->constant)]);
+        std::string text;
+        for (const std::string &constant : found)
+            text += (text.empty() ? "" : " ") + constant;
+        return text;
+    }
 
+    std::string left_out(const SourceRead &read, const std::string &design = "top")
+    {
+        return read.root.get_schematic(read.schematic(design))->left_out.value_or("");
+    }
+}
+
+TEST(SVReaderAssigns, AConstantTiesTheNet)
+{
+    const std::pair<const char *, const char *> cases[] = {
+        {"assign x = 1'b0;", "x=0"},
+        {"assign {x, y} = {1'b1, a};", "x=1"},
+        {"assign q = 2'b10;", "q[0]=0 q[1]=1"},
+        {"assign q = 2'bxz;", "q[0]=z q[1]=x"},
+        {"wire t = 1'b1;", "t=1"},
+        {"parameter P = 2; assign q = P;", "q[0]=0 q[1]=1"},
+        {"supply0 g; supply1 [1:0] v; buffer i (.A(g), .Y(v[0]));", "g=0 v[0]=1 v[1]=1"},
+        {"assign x = n;", ""},
+    };
+    for (const auto &[body, expected] : cases)
+    {
+        const SourceRead read(assign_source(body));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(constants(read), expected) << body;
+        EXPECT_EQ(read.messages().find("WARNING"), std::string::npos) << body << "\n" << read.messages();
+        EXPECT_EQ(left_out(read), "") << body;
+    }
+    EXPECT_EQ(joins(SourceRead(assign_source("assign {x, y} = {1'b1, a};"))), "y=a");
+
+    const SourceRead rtl("module top (input supply0 G); supply1 v; endmodule\n", false);
+    EXPECT_EQ(constants(rtl), "G=0 v=1");
+    EXPECT_EQ(left_out(rtl), "widths, parameters and all but instances (read with -rtl)");
+}
+
+TEST(SVReaderAssigns, WhatIsNotConnectivityIsLeftOutWithAWarning)
+{
     const SourceRead logic(assign_source("assign x = a & b; assign y = a; wire t = ~a;"));
     ASSERT_EQ(logic.result, 0) << logic.messages();
     EXPECT_EQ(joins(logic), "y=a");
     EXPECT_NE(logic.messages().find("WARNING: read_verilog: 2 assign(s) of logic left out"), std::string::npos) << logic.messages();
     EXPECT_NE(logic.messages().find("top: x = a & b, top: t = ~a"), std::string::npos) << logic.messages();
+    EXPECT_EQ(left_out(logic), "2 assign(s) of logic: x = a & b, t = ~a");
+
+    const std::pair<const char *, const char *> cases[] = {
+        {"reg r; always @(a) r = b;", "1 always or initial block(s) or alias(es): always on line 5"},
+        {"reg r; initial r = 0;", "1 always or initial block(s) or alias(es): initial on line 5"},
+        {"wire r; alias r = n;", "1 always or initial block(s) or alias(es): alias on line 5"},
+        {"reg r = a;", "1 assign(s) of logic: r = a"},
+        {"wand r; assign r = a; assign r = b;", "1 net(s) of a kind other than wire: wand r"},
+        {"tri1 r;", "1 net(s) of a kind other than wire: tri1 r"},
+        {"not i (x, a); assign y = !a;", "1 assign(s) of logic: y = !a; 1 built-in gate(s) or UDP(s): not i"},
+        {"tri r; uwire s;", ""},
+    };
+    for (const auto &[body, expected] : cases)
+    {
+        const SourceRead read(assign_source(body));
+        EXPECT_EQ(read.result, 0) << body << "\n" << read.messages();
+        EXPECT_EQ(left_out(read), expected) << body;
+        EXPECT_EQ(read.messages().find("WARNING") == std::string::npos, std::string_view(expected).empty()) << body << "\n" << read.messages();
+    }
 }
 
 // A module with no instances is a cell, so its logic is its model's.
@@ -1067,6 +1128,9 @@ TEST(SVReaderAssigns, ACellsAssignsAreRecordedButItsLogicIsNotWarnedOf)
     EXPECT_NE(read.messages().find("1 module(s) join nets by assign but have no instances"), std::string::npos) << read.messages();
     EXPECT_NE(read.messages().find(": through"), std::string::npos) << read.messages();
     EXPECT_EQ(joins(read, "through"), "Y=A");
+    EXPECT_EQ(left_out(read, "gate"), "1 assign(s) of logic: Y = A & B");
+    EXPECT_EQ(constants(read, "gate"), "Z=0");
+    EXPECT_EQ(left_out(read, "through"), "");
     const auto flat = FlatConnectivity::build(read.root, find_design_by_name(read.root, "top")).value();
     EXPECT_EQ(flat->leaves().size(), 2u);
 }

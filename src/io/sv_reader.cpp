@@ -137,13 +137,20 @@ namespace le
                     shown.push_back(std::move(item));
             }
 
+            // "2 `text`: item, item", or empty if there are none.
+            std::string line(std::string_view text) const
+            {
+                if (count == 0)
+                    return {};
+                return fmt::format("{} {}: {}{}", count, text, fmt::join(shown, ", "), count > shown.size() ? ", ..." : "");
+            }
+
             // Logs a warning of `text` and the items, unless there are none.
             void warn(const std::string &text, std::vector<std::string> &messages) const
             {
                 if (count == 0)
                     return;
-                const std::string line =
-                    fmt::format("read_verilog: {} {}: {}{}", count, text, fmt::join(shown, ", "), count > shown.size() ? ", ..." : "");
+                const std::string line = "read_verilog: " + this->line(text);
                 spdlog::warn("{}", line);
                 messages.push_back("WARNING: " + line);
             }
@@ -343,7 +350,7 @@ namespace le
             const NetData *data = root.get_net(id);
             if (data && !data->bus.valid())
                 root.update_net(id, schematic_id, std::optional<NetBusId>(bus_id), std::nullopt, std::nullopt, std::nullopt, std::nullopt,
-                                std::optional<int>(bit), std::nullopt);
+                                std::optional<int>(bit), std::nullopt, std::nullopt);
             return id;
         }
 
@@ -412,13 +419,23 @@ namespace le
             return true;
         }
 
-        // Gives the Net named `name` in `schematic_id` the use `use`
-        // unless it already has one, creating it if needed.
-        void set_net_use(Root &root, SchematicId schematic_id, const std::string &name, SignalUse use)
+        // Makes the Net named `name` in `schematic_id`, created if needed, a
+        // supply of use `use`: supply1 is POWER and tied to 1, supply0 is
+        // GROUND and tied to 0.
+        void set_supply_net(Root &root, SchematicId schematic_id, const std::string &name, SignalUse use)
         {
             NetData *net = root.get_net(get_or_create_net(root, schematic_id, name));
-            if (net && !net->use)
+            if (!net)
+                return;
+            if (!net->use)
                 net->use = use;
+            net->constant = use == SignalUse::POWER ? LogicValue::ONE : LogicValue::ZERO;
+        }
+
+        // The value of '0', '1', 'x' or 'z'.
+        LogicValue logic_value(char constant)
+        {
+            return constant == '0' ? LogicValue::ZERO : constant == '1' ? LogicValue::ONE : constant == 'z' ? LogicValue::Z : LogicValue::X;
         }
 
         // A supply0 net is GROUND, a supply1 net POWER.
@@ -538,7 +555,7 @@ namespace le
                 std::vector<std::string> names;
                 append_bit_names(name_in_module(*net), net->getType(), names);
                 for (const std::string &name : names)
-                    set_net_use(root, schematic_id, name, *use); });
+                    set_supply_net(root, schematic_id, name, *use); });
             ports_take_net_use(root, schematic_id);
         }
 
@@ -1474,7 +1491,7 @@ namespace le
                 const NetId from = last(net), to = last(source);
                 if (from == to)
                     return;
-                root_.update_net(from, schematic_id_, std::nullopt, std::optional<NetId>(source), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                root_.update_net(from, schematic_id_, std::nullopt, std::optional<NetId>(source), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 last_.insert_or_assign(from.index, to);
             }
 
@@ -1500,24 +1517,55 @@ namespace le
         // What a netlist read says about its assigns once it's done.
         struct AssignReport
         {
-            ShownItems logic, gates, constants, cells;
+            ShownItems logic, gates, blocks, kinds, cells;
             ShownItems models; // modules with logic or gates but no instances
 
+            static constexpr std::string_view kLogic = "assign(s) of logic", kGates = "built-in gate(s) or UDP(s)",
+                                              kBlocks = "always or initial block(s) or alias(es)", kKinds = "net(s) of a kind other than wire";
 
             void warn(bool any_instance, std::vector<std::string> &messages) const
             {
                 if (!any_instance)
                     models.warn("module(s) with only logic or built-in gates, which aren't read, and no instances were read", messages);
-                gates.warn("built-in gate(s) or UDP(s) left out, as they are instances of no cell", messages);
-                logic.warn("assign(s) of logic left out, as only a net can be joined to a net", messages);
-                constants.warn("net(s) assigned a constant, which isn't recorded", messages);
+                gates.warn(fmt::format("{} left out, as they are instances of no cell", kGates), messages);
+                logic.warn(fmt::format("{} left out, as only a net can be joined to a net", kLogic), messages);
+                blocks.warn(fmt::format("{} left out", kBlocks), messages);
+                kinds.warn(fmt::format("{} read as wires", kKinds), messages);
                 cells.warn("module(s) join nets by assign but have no instances, so an instance of one is a cell and signals don't connect through it",
                            messages);
             }
         };
 
-        // Joins the nets of `assign y = a`, bit by bit. Both Nets stay, so
-        // either name still finds the signal.
+        // What a net of `kind` is called if it doesn't act as a wire, else empty.
+        std::string_view special_kind(slang::ast::NetType::NetKind kind)
+        {
+            using slang::ast::NetType;
+            switch (kind)
+            {
+            case NetType::WAnd:
+                return "wand";
+            case NetType::WOr:
+                return "wor";
+            case NetType::TriAnd:
+                return "triand";
+            case NetType::TriOr:
+                return "trior";
+            case NetType::Tri0:
+                return "tri0";
+            case NetType::Tri1:
+                return "tri1";
+            case NetType::TriReg:
+                return "trireg";
+            case NetType::UserDefined:
+                return "nettype";
+            default:
+                return {};
+            }
+        }
+
+        // Joins the nets of `assign y = a`, bit by bit, and ties those of
+        // `assign y = 1'b0`. Both Nets of a join stay, so either name still
+        // finds the signal. What is neither goes into Schematic.left_out.
         // `self_joined` gets the names of nets assigned to one of the same
         // name: `assign w[0] = \w[0] ;`.
         void populate_assigns(Root &root, SchematicId schematic_id, const slang::ast::InstanceBodySymbol &body, const std::string &design_name,
@@ -1527,7 +1575,14 @@ namespace le
             // what the cell does, not wiring.
             const bool is_cell = root.get_schematic_instances(schematic_id).empty();
             NetJoiner joiner(root, schematic_id);
-            bool joins = false, logic = false;
+            bool joins = false;
+            ShownItems logic, gates, blocks, kinds; // this module's
+            const auto leave_out = [&](ShownItems &own, ShownItems &all, const std::string &item)
+            {
+                own.add(item);
+                if (!is_cell)
+                    all.add(fmt::format("{}: {}", design_name, item));
+            };
             const auto join = [&](const std::vector<ConnectedBit> &left, std::vector<ConnectedBit> right)
             {
                 fit_width(right, left.size());
@@ -1535,8 +1590,8 @@ namespace le
                 {
                     if (left[i].net.empty())
                         continue;
-                    if (right[i].constant && !is_cell)
-                        report.constants.add(fmt::format("{}.{} = 1'b{}", design_name, left[i].net, right[i].constant));
+                    if (right[i].constant)
+                        root.get_net(get_or_create_net(root, schematic_id, left[i].net))->constant = logic_value(right[i].constant);
                     if (right[i].net.empty())
                         continue;
                     if (left[i].net == right[i].net)
@@ -1547,6 +1602,9 @@ namespace le
             };
             for_each_member(body, [&](const slang::ast::Symbol &member)
                             {
+                if (const auto *net = member.as_if<slang::ast::NetSymbol>())
+                    if (const std::string_view kind = special_kind(net->netType.netKind); !kind.empty())
+                        leave_out(kinds, report.kinds, fmt::format("{} {}", kind, name_in_module(*net)));
                 ConnectionBits reader(body, source_manager);
                 std::vector<ConnectedBit> left, right;
                 const slang::ast::Expression *value = nullptr;
@@ -1571,15 +1629,24 @@ namespace le
                     for (std::string &name : names)
                         left.push_back({.net = std::move(name)});
                 }
+                else if (const auto *variable = member.as_if<slang::ast::VariableSymbol>(); variable && variable->getInitializer())
+                {
+                    leave_out(logic, report.logic, fmt::format("{} = {}", name_in_module(*variable), source_text(source_manager, variable->getInitializer()->sourceRange)));
+                    return;
+                }
                 else
                 {
+                    const size_t line = source_manager.getLineNumber(member.location);
                     if (const auto *gate = member.as_if<slang::ast::PrimitiveInstanceSymbol>())
                     {
-                        logic = true;
                         const std::string name = name_in_module(*gate);
-                        if (!is_cell)
-                            report.gates.add(fmt::format("{}: {}{}{}", design_name, gate->primitiveType.name, name.empty() ? "" : " ", name));
+                        leave_out(gates, report.gates, fmt::format("{}{}{}", gate->primitiveType.name, name.empty() ? "" : " ", name));
                     }
+                    else if (const auto *block = member.as_if<slang::ast::ProceduralBlockSymbol>())
+                        leave_out(blocks, report.blocks,
+                                  fmt::format("{} on line {}", block->procedureKind == slang::ast::ProceduralBlockKind::Initial ? "initial" : "always", line));
+                    else if (member.kind == slang::ast::SymbolKind::NetAlias)
+                        leave_out(blocks, report.blocks, fmt::format("alias on line {}", line));
                     return;
                 }
                 if (ok && value && reader.append(*value, right))
@@ -1587,13 +1654,19 @@ namespace le
                     join(left, std::move(right));
                     return;
                 }
-                logic = true;
-                if (!is_cell)
-                    report.logic.add(fmt::format("{}: {}", design_name, text)); });
+                leave_out(logic, report.logic, text); });
             if (joins && is_cell)
                 report.cells.add(design_name);
-            if (logic && is_cell)
+            if (is_cell && logic.count + gates.count + blocks.count > 0)
                 report.models.add(design_name);
+
+            std::vector<std::string> left_out;
+            for (const std::string &line : {logic.line(AssignReport::kLogic), gates.line(AssignReport::kGates), blocks.line(AssignReport::kBlocks),
+                                            kinds.line(AssignReport::kKinds)})
+                if (!line.empty())
+                    left_out.push_back(line);
+            if (!left_out.empty())
+                root.get_schematic(schematic_id)->left_out = fmt::format("{}", fmt::join(left_out, "; "));
         }
 
         // Whether `type` is one vector of single bits.
@@ -2164,7 +2237,7 @@ namespace le
                     if (const std::optional<SignalUse> use = supply_net_use(declaration.netType.kind))
                     {
                         for (const auto *declarator : declaration.declarators)
-                            set_net_use(root, schematic_id, std::string(declarator->name.valueText()), *use);
+                            set_supply_net(root, schematic_id, std::string(declarator->name.valueText()), *use);
                         continue;
                     }
                 }
@@ -2295,11 +2368,12 @@ namespace le
                     const NetId net_id = get_or_create_net(root, schematic_id, port_info.name);
                     get_or_create_port(root, schematic_id, port_info.name, port_info.direction, net_id);
                     if (port_info.use)
-                        set_net_use(root, schematic_id, port_info.name, *port_info.use);
+                        set_supply_net(root, schematic_id, port_info.name, *port_info.use);
                 }
             }
 
             process_module(root, schematic_id, *module_syntax, tree->diagnostics(), ports_by_module, source_manager, unsplit);
+            root.get_schematic(schematic_id)->left_out = "widths, parameters and all but instances (read with -rtl)";
             ports_take_net_use(root, schematic_id);
         }
 

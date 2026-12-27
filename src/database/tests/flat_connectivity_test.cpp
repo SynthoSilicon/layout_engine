@@ -191,7 +191,7 @@ TEST(FlatConnectivity, JoinedNetsAreOneNetNamedByItsPort)
 {
     Fixture f;
     const NetId first = f.net(f.top_s, "a0"), last = f.net(f.top_s, "zz");
-    const auto join = [&](NetId net, NetId to) { f.root.update_net(net, SchematicId{}, std::nullopt, to, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt); };
+    const auto join = [&](NetId net, NetId to) { f.root.update_net(net, SchematicId{}, std::nullopt, to, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt); };
     join(f.z, last); // neither is a port's: the first by name
     join(f.y, first);
     join(f.n_mid, f.in); // inside MID, so in both of its placements
