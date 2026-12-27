@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.62.0",
+    version="0.63.0",
     classes=[
         Klass(
             name="Technology",
@@ -3042,7 +3042,7 @@ schema = Schema(
                 Field(name="layout", description="Parent layout", type="Layout", parent="blockages"),
                 Field(name="kind", example="PLACEMENT", description="Whether this is a routing-layer or placement blockage", type="BlockageKind"),
                 Field(name="layer_name", description="The name of the blocked routing layer, as read - set only for a ROUTING blockage", type="str", example="M1", is_optional=True),
-                Field(name="placement", description="The placed instance this blockage is scoped to, if any", type="Placement"),
+                Field(name="placement", description="The placed instance this blockage is scoped to, if any", type="Placement", is_optional=True),
                 Field(name="spacing", example=100, description="Minimum spacing override, in database units (DEF BLOCKAGES SPACING) - ROUTING only, mutually exclusive with design_rule_width", type="dbu", is_optional=True),
                 Field(name="design_rule_width", example=200, description="Effective width for design rule checks, in database units (DEF BLOCKAGES DESIGNRULEWIDTH) - ROUTING only, mutually exclusive with spacing", type="dbu", is_optional=True),
                 Field(name="is_soft", description="PLACEMENT ... SOFT - PLACEMENT only", type="bool", example=True),
