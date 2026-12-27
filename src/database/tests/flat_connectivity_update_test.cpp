@@ -46,6 +46,30 @@ namespace
                 add_instance();
         }
 
+        // Makes a CHIP the top, with the netlist as one block of it, beside
+        // two occurrences of another; the edits stay in the netlist's own.
+        void place_in_a_chip()
+        {
+            const DesignId pair = root.create_design(DesignData{.library = library, .name = "PAIR"});
+            const SchematicId pair_s = root.create_schematic(SchematicData{.design = pair});
+            const NetId inner = root.create_net(NetData{.schematic = pair_s, .name = "P"});
+            root.create_port(PortData{.schematic = pair_s, .name = "P", .direction = SignalDirection::INPUT, .net = inner});
+            const DesignId chip = root.create_design(DesignData{.library = library, .name = "CHIP"});
+            const SchematicId chip_s = root.create_schematic(SchematicData{.design = chip});
+            const NetId outer = root.create_net(NetData{.schematic = chip_s, .name = "outer"});
+            const auto place = [&](SchematicId schematic, const char *name, DesignId design, const char *pin, NetId net) {
+                const InstanceId instance = root.create_instance(InstanceData{.schematic = schematic, .name = name, .reference_design = design});
+                root.create_pin(PinData{.instance = instance, .name = pin, .net = net});
+            };
+            place(pair_s, "a", cells[0], "A", inner);
+            place(pair_s, "b", cells[1], "Z", inner);
+            place(chip_s, "before", pair, "P", outer);
+            place(chip_s, "netlist", top, "in", outer);
+            place(chip_s, "after", pair, "P", outer);
+            place(chip_s, "leaf", cells[0], "Z", outer);
+            top = chip;
+        }
+
         void cell(const std::string &name, std::vector<std::pair<std::string, SignalDirection>> terminals, bool vdd)
         {
             const DesignId design = root.create_design(DesignData{.library = library, .name = name});
@@ -247,9 +271,8 @@ namespace
     }
 }
 
-TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
+static void random_edits_match_a_rebuild(Netlist &n)
 {
-    Netlist n(200);
     auto patched = FlatConnectivity::build(n.root, n.top).value();
     int patched_steps = 0;
     for (int step = 0; step < 300; ++step)
@@ -275,6 +298,19 @@ TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
         ++patched_steps;
     }
     EXPECT_EQ(patched_steps, 300);
+}
+
+TEST(FlatConnectivityUpdate, RandomEditsMatchARebuild)
+{
+    Netlist n(200);
+    random_edits_match_a_rebuild(n);
+}
+
+TEST(FlatConnectivityUpdate, RandomEditsInABlockMatchARebuild)
+{
+    Netlist n(200);
+    n.place_in_a_chip();
+    random_edits_match_a_rebuild(n);
 }
 
 // Joining nets changes how segments merge: an update says it can't be

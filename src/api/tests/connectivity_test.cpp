@@ -1,9 +1,13 @@
 #include "views.hpp"
 
 #include <gtest/gtest.h>
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <thread>
 
 namespace
 {
@@ -451,4 +455,33 @@ TEST(Connectivity, ANetJoinsOnlyAnotherOfItsSchematic)
     EXPECT_FALSE(view.update_net(design.w, {.joined_to = design.in}));
     EXPECT_FALSE(view.create_net({.schematic = design.top_s, .name = "n", .joined_to = design.in}));
     EXPECT_TRUE(view.create_net({.schematic = design.top_s, .name = "n", .joined_to = design.w}));
+}
+
+// A build runs in parallel while its caller holds the cache's lock: the
+// caller mustn't take up another of its own loop's tasks meanwhile, which
+// would wait for that lock on the same thread.
+TEST(Connectivity, IsBuiltInsideAParallelLoop)
+{
+    Design design;
+    {
+        le::WriteView view = design.session.write();
+        for (int at = 0; at < 20'000; ++at)
+            view.create_net({.schematic = design.top_s, .name = "n" + std::to_string(at)}).value();
+    }
+    for (int round = 0; round < 10; ++round)
+    {
+        // A new Port of a walked Schematic rebuilds it.
+        design.session.write("port").create_port({.schematic = design.top_s, .name = "p" + std::to_string(round)}).value();
+        const le::ReadView view = design.session.read();
+        // Most tasks do something else, so that threads are free to help
+        // with the build and its caller waits for them.
+        std::atomic<int> alike = 0;
+        tbb::parallel_for(0, 64, [&](int task) {
+            if (task % 8 == 7)
+                alike += view.connectivity(design.top).value()->nets().size() == 20'001;
+            else
+                std::this_thread::sleep_for(std::chrono::microseconds(100 * (task % 8)));
+        }, tbb::simple_partitioner{});
+        EXPECT_EQ(alike, 8);
+    }
 }
