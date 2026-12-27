@@ -21,6 +21,14 @@ paths:
   (`leaf_instances.*`), which is most of a flat netlist's memory; whatever
   it isn't sure slang would connect the same way stays for slang. Both end
   with `link_unresolved_instances`, which is re-runnable so a later LEF read can resolve standard cells.
+- What `read_netlist` can't keep (logic assigns, gates, always blocks,
+  wand/tri nets) is listed in `Schematic.left_out`; names that would clash
+  once flattened to one string (`\w[0] ` and bit 0 of `w`) are errors.
+- `verilog_writer.*`: `write_verilog`, the reverse of `read_netlist`:
+  each module once, children first. It never writes a netlist that would read
+  back differently: whatever it can't write is an error naming it. A name
+  alone decides whether a net is a bus's bit, as it does in the reader.
+  A module with no instances is taken to be a cell and not written.
 - Parasitics (`RcCorner`, `NetParasitics`, session-only): extractors write and
   timers read them; the contract, SPEF included, is `docs/PARASITICS.md`.
 - Global routes (`GlobalRoute`, session-only): global routers write and RC

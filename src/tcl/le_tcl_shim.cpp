@@ -505,6 +505,19 @@ int read_verilog_cmd(const char *paths, int is_netlist, const char *library_name
     return status(write_view().read_verilog(files, is_netlist != 0, library_name ? library_name : ""));
 }
 
+int write_verilog_cmd(const char *path, const char *schematic_token, int empty_modules)
+{
+    le::WriteView view = write_view();
+    le::SchematicId schematic;
+    if (schematic_token && *schematic_token)
+    {
+        schematic = resolve_schematic_id(lookup(view), schematic_token);
+        if (!schematic.valid())
+            return status(std::expected<void, std::string>(std::unexpected(std::string("unknown schematic '") + schematic_token + "'")));
+    }
+    return status(view.write_verilog(path ? path : "", schematic, empty_modules != 0));
+}
+
 int write_verilog_stubs_cmd(const char *path, const char *library_token)
 {
     le::WriteView view = write_view();

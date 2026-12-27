@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (42 commands)
+- [Schematic](#schematic) (43 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2546,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -3109,6 +3109,18 @@ Writes the net parasitics at an RC corner as a SPEF file, naming nets and pins f
 | --- | --- | --- | --- |
 | `-rc_corner` | `str` | no | RC corner to write, a name or a token - may be omitted when there is only one |
 | `<filename>` | `file` | yes | Output SPEF file path |
+
+### write_verilog
+
+`write_verilog [-schematic <token>] [-empty_modules] <filename> [-help]`
+
+Writes the module of -schematic (the current schematic if omitted) and each module below it, once each, as a structural Verilog netlist that read_verilog -netlist reads back as the same objects. Anything that can't be written correctly is an error that names it, and leaves the file as it was: a schematic whose read left logic out (see .left_out) or read with -rtl, a pin its cell doesn't have, or a net and an instance of one name. A module with no instances is a cell and isn't written: one with a LEF view silently, another with a warning that lists it, unless an assign joins or ties its nets. -empty_modules writes those with nothing at all in them too. An instance of a cell read with parameters is written with their values. Comments, attributes and directives aren't kept by the read, and declared nets that nothing connects to aren't either. An unconnected bit of a bus port gets a wire of its own, unconnected_1 and so on, and unconnected supply pins aren't written.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-schematic` | `token` | no | Schematic to write - defaults to the current Schematic |
+| `-empty_modules` | `flag` | no | Also write modules with nothing in them, which are otherwise taken to be cells |
+| `<filename>` | `file` | yes | Output Verilog file path |
 
 ### write_verilog_stubs
 

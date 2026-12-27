@@ -152,6 +152,7 @@ const char *write_report_csv_cmd(const char *directory, const std::vector<std::s
 int read_verilog_cmd(const char *paths, int is_netlist, const char *library_name);
 int link_unresolved_instances_cmd();
 int write_verilog_stubs_cmd(const char *path, const char *library_token);
+int write_verilog_cmd(const char *path, const char *schematic_token, int empty_modules);
 int get_instances_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 int get_nets_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);
 int get_ports_by_path_cmd(const char *of_schematic, const char *path, const char *filter_expression);

@@ -615,6 +615,10 @@ namespace le
         return edit::write_report_csv(*root_, tables, directory);
     }
     std::expected<void, std::string> WriteView::write_db(const std::string &path, bool with_session) { return edit::write_db(*handle_, path, with_session); }
+    std::expected<void, std::string> WriteView::write_verilog(const std::string &path, SchematicId schematic, bool empty_modules)
+    {
+        return edit::write_verilog(*handle_, path, schematic, empty_modules);
+    }
     std::expected<void, std::string> WriteView::write_verilog_stubs(const std::string &path, LibraryId library)
     {
         return edit::write_verilog_stubs(*handle_, path, library);

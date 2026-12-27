@@ -83,6 +83,8 @@ int link_unresolved_instances_cmd();
 /// @brief Writes stub Verilog modules for `library_token`'s Abstract-only
 /// Designs; an empty token means the only Library.
 int write_verilog_stubs_cmd(const char *path, const char *library_token);
+/// @brief write_verilog: an empty `schematic_token` means the current one.
+int write_verilog_cmd(const char *path, const char *schematic_token, int empty_modules);
 
 /// @brief Hierarchical-path searches, called by get_instances/get_nets/
 /// get_ports when a name expression contains "/"; their results are read

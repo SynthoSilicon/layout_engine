@@ -552,4 +552,8 @@ namespace le::edit
     /// @brief Writes stub Verilog modules for `library`'s Abstract-only
     /// Designs; an invalid `library` means the only Library.
     std::expected<void, std::string> write_verilog_stubs(LeHandle &handle, const std::string &path, LibraryId library);
+    /// @brief Writes `schematic`'s module (the current Schematic's if
+    /// invalid) and each module below it as a Verilog netlist. An error,
+    /// with the file left as it was, if any of it can't be written.
+    std::expected<void, std::string> write_verilog(LeHandle &handle, const std::string &path, SchematicId schematic, bool empty_modules);
 }

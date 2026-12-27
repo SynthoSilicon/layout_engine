@@ -183,3 +183,17 @@ TEST(VerilogStubWriter, ForARead_OneModulePerNameResolvedLikeTheRead)
     EXPECT_NE(into_new.find("module BUF (I);"), std::string::npos) << into_new;
     EXPECT_EQ(ambiguous, std::vector<std::string>{"INV"});
 }
+
+TEST(VerilogStubWriter, NamesThatAreKeywordsAreEscaped)
+{
+    Root root;
+    const LibraryId library = root.create_library(LibraryData{.name = "lib"});
+    const DesignId design = root.create_design(DesignData{.library = library, .name = "buf"});
+    const AbstractId abstract_id = root.create_abstract(AbstractData{.design = design});
+    for (const char *name : {"do[0]", "do[1]", "bit", "a"})
+        add_terminal(root, abstract_id, name, SignalDirection::INPUT);
+
+    const std::string stub = generate_verilog_stubs(root, library);
+    EXPECT_NE(stub.find("module \\buf  (\\do , \\bit , a);"), std::string::npos) << stub;
+    EXPECT_NE(stub.find("input [1:0] \\do ;"), std::string::npos) << stub;
+}
