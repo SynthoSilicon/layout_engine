@@ -96,8 +96,10 @@ namespace le
             }
 
             // Whether `expression` is one bit of a wire. An input can't be
-            // connected to an output or inout port without a warning.
-            bool is_bit(const ExpressionSyntax &expression, bool may_be_input) const
+            // connected to an output or inout port without a warning. A name
+            // that nothing here declares goes to `undeclared`: it is a scalar
+            // wire if it is nothing else anywhere.
+            bool is_bit(const ExpressionSyntax &expression, bool may_be_input, std::vector<std::string_view> &undeclared) const
             {
                 std::string_view name;
                 std::optional<int> index;
@@ -117,7 +119,15 @@ namespace le
                     return false;
                 }
                 const auto it = nets_.find(name);
-                if (it == nets_.end() || !it->second.usable || (it->second.input && !may_be_input))
+                if (it == nets_.end())
+                {
+                    // `\w[0] ` may clash with bit 0 of `w`, which is looked for in what slang reads.
+                    if (index || name.empty() || name.contains('['))
+                        return false;
+                    undeclared.push_back(name);
+                    return true;
+                }
+                if (!it->second.usable || (it->second.input && !may_be_input))
                     return false;
                 const std::optional<Range> &range = it->second.range;
                 return index ? range && range->contains(*index) : !range;
@@ -286,8 +296,9 @@ namespace le
         }
 
         // Whether `instance` of a cell with `ports` can be taken, with the
-        // warnings slang gives for it.
-        bool is_simple(const HierarchicalInstanceSyntax &instance, const std::vector<LeafPort> &ports, const ModuleNets &nets, WarningCounts &warnings)
+        // warnings slang gives for it and the nets it names that nothing declares.
+        bool is_simple(const HierarchicalInstanceSyntax &instance, const std::vector<LeafPort> &ports, const ModuleNets &nets, WarningCounts &warnings,
+                       std::vector<std::string_view> &undeclared)
         {
             if (!instance.decl || !instance.decl->dimensions.empty() || instance.decl->name.valueText().empty())
                 return false;
@@ -310,7 +321,7 @@ namespace le
                 }
                 const ExpressionSyntax *expression = expression_of(*connection);
                 const bool input = port.direction == TokenKind::InputKeyword;
-                if (!expression || !(nets.is_bit(*expression, input) || (input && one_bit_constant(*expression))))
+                if (!expression || !(nets.is_bit(*expression, input, undeclared) || (input && one_bit_constant(*expression))))
                     return false;
             }
             // Any left over is a second connection to a port, one to a port
@@ -341,6 +352,17 @@ namespace le
                         mentioned.insert(*it);
             }
         };
+
+        // Whether a connection of `instance` is to one of `names`.
+        bool connects_to(const HierarchicalInstanceSyntax &instance, const std::unordered_set<std::string_view> &names)
+        {
+            return std::ranges::any_of(instance.connections, [&](const PortConnectionSyntax *connection) {
+                const auto *named = connection->as_if<NamedPortConnectionSyntax>();
+                const ExpressionSyntax *expression = named ? expression_of(*named) : nullptr;
+                const auto *identifier = expression ? expression->as_if<IdentifierNameSyntax>() : nullptr;
+                return identifier && names.contains(identifier->identifier.valueText());
+            });
+        }
 
         struct Candidate
         {
@@ -404,7 +426,9 @@ namespace le
             return {};
 
         std::vector<std::vector<Candidate>> candidates(modules.size());
-        std::unordered_set<std::string_view> names;
+        std::unordered_set<std::string_view> names; // of the candidates
+        std::vector<std::unordered_set<std::string_view>> undeclared(modules.size()); // nets, by the module using them
+        std::vector<std::string_view> own_undeclared; // one instance's
         std::unordered_set<const SyntaxNode *> skipped;
         std::unordered_set<std::string_view> repeated;
         for (size_t i = 0; i < modules.size(); ++i)
@@ -426,8 +450,10 @@ namespace le
                     nets.emplace(module);
                 WarningCounts warnings{};
                 const HierarchicalInstanceSyntax &instance = *instantiation->instances[0];
-                if (!is_simple(instance, cell->second, *nets, warnings))
+                own_undeclared.clear();
+                if (!is_simple(instance, cell->second, *nets, warnings, own_undeclared))
                     continue;
+                undeclared[i].insert(own_undeclared.begin(), own_undeclared.end());
                 const std::string_view name = instance.decl->name.valueText();
                 if (!own_names.insert(name).second)
                     repeated.insert(name);
@@ -439,9 +465,17 @@ namespace le
         if (skipped.empty())
             return {};
 
-        MentionVisitor visitor(names, skipped);
+        std::unordered_set<std::string_view> watched = names;
+        for (const auto &nets : undeclared)
+            watched.insert(nets.begin(), nets.end());
+        MentionVisitor visitor(watched, skipped);
         for (const auto &tree : trees)
             tree->root().visit(visitor);
+        // An undeclared net named like an instance is that instance.
+        for (const auto &nets : undeclared)
+            for (const std::string_view net : nets)
+                if (names.contains(net))
+                    visitor.mentioned.insert(net);
 
         LeafInstances result;
         for (size_t i = 0; i < modules.size(); ++i)
@@ -451,11 +485,16 @@ namespace le
             const auto &[module, tree] = modules[i];
             ModuleLeafInstances taken;
             WarningCounts left{}, counts{};
+            std::unordered_set<std::string_view> named_elsewhere;
+            for (const std::string_view net : undeclared[i])
+                if (visitor.mentioned.contains(net))
+                    named_elsewhere.insert(net);
             for (const Candidate &candidate : candidates[i])
             {
                 const HierarchicalInstanceSyntax &instance = *candidate.syntax->instances[0];
                 const std::string_view name = instance.decl->name.valueText();
-                bool keep = visitor.mentioned.contains(name) || repeated.contains(name);
+                bool keep = visitor.mentioned.contains(name) || repeated.contains(name) ||
+                            (!named_elsewhere.empty() && connects_to(instance, named_elsewhere));
                 for (size_t kind = 0; kind < kWarningKinds; ++kind)
                     keep = keep || (candidate.warnings[kind] > 0 && left[kind] < shown_per_kind);
                 for (size_t kind = 0; kind < kWarningKinds; ++kind)
