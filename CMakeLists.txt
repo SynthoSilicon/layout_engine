@@ -1481,7 +1481,7 @@ foreach directory [::tcl::tm::path list] {
     # backend_tests (unconditional, built even without SWIG/TCL) since
     # this needs both.
     add_executable(le_tcl_session_test src/tcl/tests/session_handle_test.cpp src/tcl/tests/extension_index_test.cpp
-        src/tcl/tests/line_display_test.cpp)
+        src/tcl/tests/line_display_test.cpp src/tcl/tests/token_order_test.cpp)
     target_include_directories(le_tcl_session_test PRIVATE src/api ${TCL_INCLUDE_PATH} ${nlohmann_json_header_SOURCE_DIR})
     target_link_libraries(le_tcl_session_test PRIVATE api linenoise ${TCL_LIBRARY} GTest::gtest_main)
     target_compile_definitions(le_tcl_session_test PRIVATE

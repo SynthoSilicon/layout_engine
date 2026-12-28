@@ -148,7 +148,7 @@ proc get_{{plural}} {args} {
         }
         {%- endif %}
     }
-    return [lsort -unique $result]
+    return [sort_tokens_cmd $result]
 }
 set get_{{plural}}_options {}
 {%- if id_field %}

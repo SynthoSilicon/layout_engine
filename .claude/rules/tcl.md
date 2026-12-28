@@ -17,6 +17,8 @@ paths:
 - Every command registered with `register_command_help` runs under an
   execution trace (the rollback traces) that makes it all or nothing: a
   failing command undoes its own edits while the script keeps what ran before.
+- Every `get_<type>` returns its tokens through `sort_tokens_cmd`
+  (`token_order.hpp`): once each, by character but numbers by their value.
 - `le_repl_eval` is the bracket point that makes a typed command undoable and
   recallable.
 - `le_shell.cpp`: a linenoise console on a spawned thread, polling for

@@ -33,9 +33,46 @@
 %{
 #include "le_tcl_shim.hpp"
 #include "le/extension_tcl.hpp"
+#include "token_order.hpp"
 #include <string>
 #include <vector>
+
+// Sorts a list of tokens by le::token_before and leaves out repeated ones. It works on Tcl's own
+// objects, as copying the strings of a million pins would take longer than sorting them.
+static int sort_tokens_cmd(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    if (objc != 2)
+    {
+        Tcl_WrongNumArgs(interp, 1, objv, "tokens");
+        return TCL_ERROR;
+    }
+    int count;
+    Tcl_Obj **elements;
+    if (Tcl_ListObjGetElements(interp, objv[1], &count, &elements) != TCL_OK)
+    {
+        return TCL_ERROR;
+    }
+    std::vector<le::Token<Tcl_Obj *>> tokens;
+    tokens.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i)
+    {
+        int length;
+        const char *text = Tcl_GetStringFromObj(elements[i], &length);
+        tokens.push_back({{text, static_cast<size_t>(length)}, elements[i]});
+    }
+    le::sort_tokens(tokens);
+    std::vector<Tcl_Obj *> sorted;
+    sorted.reserve(tokens.size());
+    for (const auto &token : tokens)
+    {
+        sorted.push_back(token.object);
+    }
+    Tcl_SetObjResult(interp, Tcl_NewListObj(static_cast<int>(sorted.size()), sorted.data()));
+    return TCL_OK;
+}
 %}
+
+%native(sort_tokens_cmd) int sort_tokens_cmd(ClientData, Tcl_Interp *, int, Tcl_Obj *const[]);
 
 // The module links its own copy of every extension, so it registers them
 // itself when Tcl loads it (le_shell's own copy registers in main()), then

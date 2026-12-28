@@ -3459,7 +3459,7 @@ proc get_instances {args} {
             }
         }
     }
-    return [lsort -unique $result]
+    return [sort_tokens_cmd $result]
 }
 register_command_help get_instances \
     "get_instances \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Returns the instances of a schematic" \
@@ -3488,7 +3488,7 @@ proc get_nets {args} {
                 }
             }
         }
-        return [lsort -unique $result]
+        return [sort_tokens_cmd $result]
     }
     check_of_prefixes get_nets [dict get $parsed of_tokens] {schematic}
     foreach of_token [default_to_unset [dict get $parsed of_tokens]] {
@@ -3510,7 +3510,7 @@ proc get_nets {args} {
             }
         }
     }
-    return [lsort -unique $result]
+    return [sort_tokens_cmd $result]
 }
 set get_nets_options [linsert $get_nets_options end-1 {-connected {type flag required 0 description {With -of net: tokens: every net joined to them through hierarchical pins and ports, each from the current schematic}}}]
 register_command_help get_nets \
@@ -3544,7 +3544,7 @@ proc get_ports {args} {
             }
         }
     }
-    return [lsort -unique $result]
+    return [sort_tokens_cmd $result]
 }
 register_command_help get_ports \
     "get_ports \[<name-expr>...\] \[-of <token>...\] \[-filter <expr>\] \[-help\] - Returns the ports of a schematic" \
@@ -3574,7 +3574,7 @@ proc get_pins {args} {
                 }
             }
         }
-        return [lsort -unique $result]
+        return [sort_tokens_cmd $result]
     }
     check_of_prefixes get_pins $of_tokens {instance}
     foreach of_token [default_to_unset $of_tokens] {
@@ -3588,7 +3588,7 @@ proc get_pins {args} {
             }
         }
     }
-    return [lsort -unique $result]
+    return [sort_tokens_cmd $result]
 }
 set get_pins_options [linsert $get_pins_options end-1 {-leaf {type flag required 0 description {With -of net: tokens: the pins of leaf instances (cells and placeholders, not hierarchical instances) on the electrical net each is part of across hierarchy, each from the current schematic}}}]
 register_command_help get_pins \

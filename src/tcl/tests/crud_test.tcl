@@ -1048,4 +1048,30 @@ check "-of a found name with a brace" $braced_design [get_designs -of [get_libra
 check "-of its bare token" $braced_design [get_designs -of $braced_library]
 check "its properties" "br\{ace" [get_properties [get_libraries "br\{ace"] .name]
 
+# Numbers in tokens go by their value, whether they are the whole token or part of a name.
+set ordered_schematic [create_schematic -design [create_design -library $braced_library -name ORDERED]]
+current_schematic $ordered_schematic
+foreach i {10 9 1 11 2} {
+    create_net -schematic $ordered_schematic -name "D\[$i\]"
+    create_instance -schematic $ordered_schematic -name u$i
+    create_port -schematic $ordered_schematic -name p$i -direction INPUT
+}
+foreach i {10 9 1 11 2} {
+    create_pin -instance instance:u1 -name A$i
+}
+check "nets by their bits" {{net:D[1]} {net:D[2]} {net:D[9]} {net:D[10]} {net:D[11]}} [get_nets]
+check "instances by their numbers" {instance:u1 instance:u2 instance:u9 instance:u10 instance:u11} [get_instances]
+check "ports by their numbers" {port:p1 port:p2 port:p9 port:p10 port:p11} [get_ports]
+check "pins by their numbers" {pin:u1/A1 pin:u1/A2 pin:u1/A9 pin:u1/A10 pin:u1/A11} [get_pins -of instance:u1]
+check "what two patterns find comes once" {instance:u1 instance:u10 instance:u11} [get_instances u1* u10]
+set ordered_layout [create_layout -design design:ORDERED]
+current_layout $ordered_layout
+set ordered_rows {}
+for {set i 0} {$i < 12} {incr i} {
+    lappend ordered_rows [create_blockage -layout $ordered_layout -kind PLACEMENT]
+}
+check "tokens that are numbers" $ordered_rows [get_blockages -of $ordered_layout]
+check "sort_tokens_cmd wants one list" 1 [catch {sort_tokens_cmd}]
+check "nothing sorts to nothing" {} [sort_tokens_cmd {}]
+
 puts "le_tcl CRUD test passed"
