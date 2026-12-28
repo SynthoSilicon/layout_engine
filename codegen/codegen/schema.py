@@ -113,7 +113,7 @@ NUMERIC_LEAF_TYPES = ("int", "double", "dbu", "dbu2")
 
 
 def _to_dbu_fn(type_name: str) -> str:
-    return "to_dbu2" if type_name == "dbu2" else "to_dbu"
+    return {"dbu2": "to_dbu2", "dbu32": "to_dbu32"}.get(type_name, "to_dbu")
 
 
 def _to_um_fn(type_name: str) -> str:
@@ -178,6 +178,11 @@ def _leaf_param_name(field_name: str, flat: str, leaf: "Field") -> str:
     return f"{field_name}_{flat}_um" if leaf.type in DBU_TYPES else f"{field_name}_{flat}"
 
 
+def _not_an_int(param: str) -> str:
+    """The condition that a double isn't a whole number that a C++ int holds."""
+    return f"{param} != std::floor({param}) || {param} < -2147483648.0 || {param} > 2147483647.0"
+
+
 def _leaf_value_expr(leaf: "Field", param: str) -> str:
     """
     The Tcl-shim-layer expression converting one flattened scalar leaf's
@@ -191,6 +196,11 @@ def _leaf_value_expr(leaf: "Field", param: str) -> str:
     if leaf.type == "bool":
         return f"{param} != 0"
     return param
+
+
+def _array_leaf_value_expr(leaf: "Field", param: str) -> str:
+    """_leaf_value_expr() of an element of a flat array, which is a double whatever the leaf is."""
+    return f"static_cast<int>({param})" if leaf.type == "int" else _leaf_value_expr(leaf, param)
 
 
 def to_snake_case(name: str) -> str:
@@ -2107,7 +2117,7 @@ class Field:
                 offset += consumed
             else:
                 index_expr = base_expr if offset == 0 else f"{base_expr} + {offset}"
-                parts.append(f".{f.name} = " + _leaf_value_expr(f, f"{array_expr}[{index_expr}]"))
+                parts.append(f".{f.name} = " + _array_leaf_value_expr(f, f"{array_expr}[{index_expr}]"))
                 offset += 1
         return f"le::{klass.name}{{" + ", ".join(parts) + "}", offset - start_offset
 
@@ -2192,6 +2202,12 @@ class Field:
             add("{", d)
             add(f"    const double item = {param}[i];", d)
             if self.type in DBU_TYPES:
+                if self.type == "dbu32":
+                    add("    if (!fits_dbu32(item, *dbu_per_um))", d)
+                    add("    {", d)
+                    for fail_line in fail(f"-{name}: {{}} um is too long", "item"):
+                        add(f"        {fail_line}", d)
+                    add("    }", d)
                 value = f"{_to_dbu_fn(self.type)}(item, *dbu_per_um)"
             elif self.type == "bool":
                 value = "item != 0.0"
@@ -2214,7 +2230,7 @@ class Field:
                     bad = f"item != std::floor(item) || item < 0 || item > {SMALL_UINT_MAX[self.type]}"
                     message = f"-{name}: {{}} is not an integer from 0 to {SMALL_UINT_MAX[self.type]}"
                 else:
-                    bad = "item != std::floor(item)"
+                    bad = _not_an_int("item")
                     message = f"-{name}: {{}} is not an integer"
                 add(f"    if ({bad})", d)
                 add("    {", d)
@@ -2263,6 +2279,13 @@ class Field:
         def add(text: str = "", depth: int = 0) -> None:
             lines.append(f"        {'    ' * depth}{text}" if text else "")
 
+        def add_int_check(value: str, leaf_name: str, depth: int) -> None:
+            add(f"if ({_not_an_int(value)})", depth)
+            add("{", depth)
+            for fail_line in fail(f"-{name}: {leaf_name} {{}} is not an integer", value):
+                add(f"    {fail_line}", depth)
+            add("}", depth)
+
         add(f"std::vector<le::{element_klass.name}> {name}_value;")
         guarded = mode == "update"
         if guarded:
@@ -2271,7 +2294,8 @@ class Field:
         d = 1 if guarded else 0
 
         if kind == "flat":
-            leaf_count = len(element_klass.embedded_scalar_leaves())
+            leaves = element_klass.embedded_scalar_leaves()
+            leaf_count = len(leaves)
             add(f"if ({count_param} % {leaf_count} != 0)", d)
             add("{", d)
             for fail_line in fail(f"-{name}: each entry needs {leaf_count} coordinates"):
@@ -2279,7 +2303,12 @@ class Field:
             add("}", d)
             ctor_expr, _ = Field._compound_ctor_expr_indexed(element_klass, param, "i")
             add(f"for (int32_t i = 0; i < {count_param}; i += {leaf_count})", d)
+            add("{", d)
+            for offset, (flat_name, leaf) in enumerate(leaves):
+                if leaf.type == "int":
+                    add_int_check(f"{param}[i]" if offset == 0 else f"{param}[i + {offset}]", flat_name, d + 1)
             add(f"    {name}_value.push_back({ctor_expr});", d)
+            add("}", d)
         elif kind == "points":
             # {count_param} == 0 is a genuinely valid "zero records"
             # input (not just the Tcl preamble's own always-present
@@ -2339,7 +2368,9 @@ class Field:
             add("        }", d)
             scalar_value_exprs = []
             for sf in scalar_fields:
-                scalar_value_exprs.append(_leaf_value_expr(sf, f"{param}[i]"))
+                if sf.type == "int":
+                    add_int_check(f"{param}[i]", sf.name, d + 2)
+                scalar_value_exprs.append(_array_leaf_value_expr(sf, f"{param}[i]"))
                 add(f"        const auto {name}_{sf.name} = {scalar_value_exprs[-1]};", d)
                 add("        ++i;", d)
             add(f"        const int32_t {name}_point_count = static_cast<int32_t>({param}[i++]);", d)

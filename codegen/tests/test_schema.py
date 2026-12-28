@@ -183,3 +183,36 @@ class TestSmallUnsignedCreateFields(unittest.TestCase):
         self.assertEqual(self.schema.get_field("Marker", "index")._optional_default_cpp(), "static_cast<unsigned char>(0)")
 
 
+class TestDbu32CreateFields(unittest.TestCase):
+    """A 32-bit length is refused when it doesn't fit, and converts to
+    int32_t: Clang refuses a wider value in a struct's braces."""
+
+    def setUp(self):
+        self.klass = Klass(
+            name="Marker",
+            description="",
+            fields=[
+                Field(name="margin", description="", type="dbu32"),
+                Field(name="gap", description="", type="dbu32", is_optional=True),
+                Field(name="steps", description="", type="dbu32", is_list=True),
+            ],
+        )
+        Schema(name="t", description="", namespace="t", classes=[self.klass], version="1.0.0").link()
+
+    def test_converts_to_32_bits(self):
+        create = tcl_shim.create_native_body(self.klass)
+        self.assertIn("to_dbu32(margin_um, *dbu_per_um)", create)
+        self.assertIn("to_dbu32(item, *dbu_per_um)", create)
+        self.assertNotIn("to_dbu(", create)
+
+    def test_refuses_a_length_that_does_not_fit(self):
+        create = tcl_shim.create_native_body(self.klass)
+        self.assertIn("if (!fits_dbu32(margin_um, *dbu_per_um))", create)
+        self.assertIn("if (has_gap && !fits_dbu32(gap_um, *dbu_per_um))", create)
+        self.assertIn("if (!fits_dbu32(item, *dbu_per_um))", create)
+        update = tcl_shim.update_native_body(self.klass)
+        self.assertIn("if (has_margin && !fits_dbu32(margin_um, *dbu_per_um))", update)
+        self.assertIn("if (has_gap && !fits_dbu32(gap_um, *dbu_per_um))", update)
+
+
+

@@ -27,6 +27,21 @@ def _fail(message: str, args: str = "") -> List[str]:
     return [f"return std::unexpected({text});"]
 
 
+def _dbu32_checks(fields, mode: str) -> List[str]:
+    """Refuses a length too long for a dbu32 field, which would wrap around."""
+    lines = []
+    for f in fields:
+        if f.type != "dbu32" or f.is_list:
+            continue
+        param = f.create_c_param_name()
+        given = f"has_{f.name} && " if f.create_needs_has_flag(mode) else ""
+        lines.append(f"if ({given}!fits_dbu32({param}, *dbu_per_um))")
+        lines.append("{")
+        lines.extend(f"    {line}" for line in _fail(f"{f.name}: {{}} um is too long", param))
+        lines.append("}")
+    return lines
+
+
 def create_native_body(klass) -> str:
     """
     The statement-list body of the Tcl shim's create_<type>_native
@@ -126,6 +141,8 @@ def create_native_body(klass) -> str:
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
+        for line in _dbu32_checks(create_fields, "create"):
+            add(line)
 
     if any(f.type in UNIT_TYPES for f in create_fields):
         add()
@@ -236,6 +253,8 @@ def update_native_body(klass) -> str:
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
+        for line in _dbu32_checks(create_fields, "update"):
+            add(line)
 
     if any(f.type in UNIT_TYPES for f in create_fields):
         add()
