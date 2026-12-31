@@ -38,8 +38,8 @@ netlists with `schematic_profile --show`, they need:
   A group is wired only to what drives or loads it: a reset whose driver isn't
   shown tied every group to the others.
 - Straight long paths. A cell with one wired input and one wired output has
-  the two across from each other, whatever its pin order: a path of 34 cells
-  climbed over half its symbols' heights before. With more inputs wired, pins
+  the two across from each other, whatever its pin order: the drawing of a
+  path of 34 cells is a third as high as it was. With more inputs wired, pins
   are in the cell's own order.
 
 ## Liberty functions: decided by John, 2026-12-31
