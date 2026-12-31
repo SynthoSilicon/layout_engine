@@ -35,7 +35,7 @@ netlists with `schematic_profile --show`, they need:
   says as much as its registers drawn out.
 - A buffer's registers as one symbol. A clock of 6 buffers and 153 registers
   drawn in full is 39 times as high as wide, and most clocks have thousands.
-- Straight long paths: pins at different heights make a path of 36 cells climb.
+- Straight long paths: pins at different heights make a path of 34 cells climb.
 
 ## Liberty functions: decided by John, 2026-12-31
 
