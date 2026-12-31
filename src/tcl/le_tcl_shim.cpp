@@ -8,6 +8,8 @@
 #include "../core/themes.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
+#include "../schematic/routes.hpp"
+#include "../schematic/svg.hpp"
 
 #include <blend2d/blend2d.h>
 
@@ -25,6 +27,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -901,6 +905,222 @@ const char *get_selection_at_cmd(int index)
                                         else
                                             return format_region_id(lk, entry); },
                                     selection[static_cast<size_t>(index)]));
+}
+
+// --- The schematic view ---
+
+namespace
+{
+    // What a command changes: a new view of the current Schematic, or with
+    // `add` a copy of the one shown.
+    std::expected<le::schematic::Contents, std::string> schematic_to_change(const le::WriteView &view, bool add)
+    {
+        const le::SchematicId current = view.current_schematic();
+        if (!view.root().get_schematic(current))
+            return std::unexpected("there is no current schematic (use current_schematic)");
+        const le::schematic::Contents &shown = view.schematic_contents();
+        if (!add || !view.root().get_schematic(shown.top()))
+            return le::schematic::Contents(current);
+        if (shown.top() != current)
+            return std::unexpected("the schematic view shows another schematic than the current one");
+        return shown;
+    }
+
+    // Calls `use` with each token's object and its occurrence: false when it
+    // doesn't take that kind, of which `kinds` lists those it does.
+    std::expected<void, std::string> for_each_object(const Lookup &lk, const std::vector<std::string> &tokens, const char *kinds,
+                                                     const std::function<bool(const le::ObjectId &, const le::Occurrence &)> &use)
+    {
+        for (const std::string &token : tokens)
+        {
+            lk.occurrence = {};
+            const std::expected<le::ObjectId, std::string> id = le::tokens::resolve_token(lk, token);
+            if (!id)
+                return std::unexpected(id.error());
+            if (!use(*id, lk.occurrence))
+                return std::unexpected(std::format("'{}' is not {}", token, kinds));
+        }
+        return {};
+    }
+}
+
+int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, add != 0);
+    if (!contents)
+        return fail("schematic_show: " + contents.error());
+    const le::Root &root = view.root();
+    if (all != 0)
+        contents->add_all(root);
+    // Out of its group too, if it is in one, to be seen.
+    const auto show = [&](le::InstanceId instance, const le::Occurrence &occurrence)
+    {
+        contents->add(le::OccurrenceOf<le::InstanceId>{instance, occurrence});
+        contents->group(occurrence, {instance});
+    };
+    const auto done = for_each_object(lookup(view), objects, "an instance, a pin, a net, or a port of the current schematic",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          if (const auto *instance = std::get_if<le::InstanceId>(&id))
+                                              show(*instance, occurrence);
+                                          else if (const auto *pin = std::get_if<le::PinId>(&id))
+                                              show(root.get_pin(*pin)->instance, occurrence);
+                                          else if (const auto *port = std::get_if<le::PortId>(&id); port && occurrence.empty())
+                                              contents->add(*port);
+                                          else if (const auto *net = std::get_if<le::NetId>(&id))
+                                          {
+                                              for (const le::PinId on : root.get_net_pins(*net))
+                                                  show(root.get_pin(on)->instance, occurrence);
+                                              if (occurrence.empty())
+                                                  for (const le::PortId on : le::net_ports(root, *net))
+                                                      contents->add(on);
+                                          }
+                                          else
+                                              return false;
+                                          return true;
+                                      });
+    if (!done)
+        return fail("schematic_show: " + done.error());
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_show_path_cmd(const std::vector<std::string> &points, int add)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, add != 0);
+    if (!contents)
+        return fail("schematic_show_path: " + contents.error());
+    std::vector<le::schematic::PathPoint> path;
+    const auto done = for_each_object(lookup(view), points, "a pin of a cell or a port of the current schematic",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          if (const auto *pin = std::get_if<le::PinId>(&id))
+                                              path.push_back(le::OccurrenceOf<le::PinId>{*pin, occurrence});
+                                          else if (const auto *port = std::get_if<le::PortId>(&id); port && occurrence.empty())
+                                              path.push_back(*port);
+                                          else
+                                              return false;
+                                          return true;
+                                      });
+    if (!done)
+        return fail("schematic_show_path: " + done.error());
+    le::schematic::show_path(view.root(), *contents, path);
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, add != 0);
+    if (!contents)
+        return fail("schematic_show_clock: " + contents.error());
+    const le::Root &root = view.root();
+    const auto connectivity = view.connectivity(root.get_schematic(contents->top())->design);
+    if (!connectivity)
+        return fail("schematic_show_clock: " + connectivity.error());
+    const Lookup lk = lookup(view);
+    le::schematic::ClockOptions options{.group = group != 0};
+    for (const std::string &token : through)
+    {
+        const le::DesignId design = resolve_design_id(lk, token.c_str());
+        if (!design.valid())
+            return fail(std::format("schematic_show_clock: unknown design '{}'", token));
+        options.through.insert(design);
+    }
+    std::vector<le::FlatConnectivity::Index> nets;
+    const auto done = for_each_object(lk, sources, "a net, a pin or a port on a net",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          le::NetId net;
+                                          if (const auto *given = std::get_if<le::NetId>(&id))
+                                              net = *given;
+                                          else if (const auto *pin = std::get_if<le::PinId>(&id))
+                                              net = root.get_pin(*pin)->net;
+                                          else if (const auto *port = std::get_if<le::PortId>(&id))
+                                              net = le::port_net(root, *port);
+                                          nets.push_back((*connectivity)->net(le::OccurrenceOf<le::NetId>{net, occurrence}));
+                                          return nets.back() != le::FlatConnectivity::none;
+                                      });
+    if (!done)
+        return fail("schematic_show_clock: " + done.error());
+    le::schematic::show_clock(root, **connectivity, *contents, nets, options);
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_hide_cmd(const std::vector<std::string> &objects)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, true);
+    if (!contents)
+        return fail("schematic_hide: " + contents.error());
+    const auto done = for_each_object(lookup(view), objects, "an instance or a port of the current schematic",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          if (const auto *instance = std::get_if<le::InstanceId>(&id))
+                                              contents->remove(le::OccurrenceOf<le::InstanceId>{*instance, occurrence});
+                                          else if (const auto *port = std::get_if<le::PortId>(&id); port && occurrence.empty())
+                                              contents->remove(*port);
+                                          else
+                                              return false;
+                                          return true;
+                                      });
+    if (!done)
+        return fail("schematic_hide: " + done.error());
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_objects_cmd()
+{
+    const le::ReadView view = read_view();
+    const Lookup lk = lookup(view);
+    const le::Root &root = view.root();
+    const le::schematic::Contents &contents = view.schematic_contents();
+    std::vector<std::string> tokens;
+    if (contents.top() == view.current_schematic())
+        for (const le::PortId port : contents.ports())
+            if (root.get_port(port))
+                tokens.push_back(format_port_id(lk, port));
+    const std::function<void(const le::Occurrence &)> add = [&](const le::Occurrence &occurrence)
+    {
+        for (const le::InstanceId instance : contents.instances(occurrence))
+        {
+            if (!root.get_instance(instance))
+                continue;
+            lk.occurrence = occurrence;
+            tokens.push_back(format_instance_id(lk, instance));
+            if (contents.is_open({instance, occurrence}))
+            {
+                le::Occurrence inside = occurrence;
+                inside.path.push_back(instance);
+                add(inside);
+            }
+        }
+    };
+    if (contents.top() == view.current_schematic())
+        add({});
+    return keep_search_results(tokens, [](const std::string &token) { return token; });
+}
+
+const char *schematic_objects_at_cmd(int index) { return search_result_at(index); }
+
+int schematic_write_svg_cmd(const char *path)
+{
+    std::string text;
+    {
+        const le::ReadView view = read_view();
+        if (!view.root().get_schematic(view.schematic_contents().top()))
+            return fail("schematic_write_svg: the schematic view shows nothing");
+        text = le::schematic::svg(view.root(), le::schematic::build_scene(view.root(), view.schematic_contents()));
+    }
+    std::ofstream file(path ? path : "", std::ios::binary);
+    file << text;
+    file.close();
+    return file ? 0 : fail(std::format("schematic_write_svg: can't write '{}'", path ? path : ""));
 }
 
 int select_cmd(const char *token)

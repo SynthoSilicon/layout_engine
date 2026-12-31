@@ -68,6 +68,9 @@ namespace le::schematic
         std::string name;
         /// @brief It has pins or ports the schematic doesn't show.
         bool leads_on = false;
+        /// @brief The part of its wires that the Contents' path goes along, as
+        /// lines between its corners and junctions.
+        std::vector<GridLine> on_path;
     };
 
     /// @brief One occurrence of a Schematic: graph.nodes[i] is symbols[i], and

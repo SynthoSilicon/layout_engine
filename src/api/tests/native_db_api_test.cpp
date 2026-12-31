@@ -77,6 +77,19 @@ TEST_F(NativeDbApi, WriteThenReadIntoAFreshSessionRestoresTheDesign)
     EXPECT_EQ(loaded.read().can_undo(), 0);
 }
 
+TEST_F(NativeDbApi, ReadingForgetsWhatTheSchematicViewShowed)
+{
+    ASSERT_TRUE(source.write().write_db(path, true).has_value());
+    // Ids start over in what is read, so one kept would name another object.
+    le::test::SessionHelpers loaded;
+    le::schematic::Contents contents(le::SchematicId{0, 0});
+    contents.add(le::OccurrenceOf<le::InstanceId>{{0, 0}, {}});
+    loaded.write().set_schematic_contents(contents);
+    EXPECT_EQ(loaded.read().schematic_contents(), contents);
+    ASSERT_TRUE(loaded.write().read_db(path).has_value());
+    EXPECT_EQ(loaded.read().schematic_contents(), le::schematic::Contents());
+}
+
 TEST_F(NativeDbApi, WriteSavesPendingEdits)
 {
     source.write().create_library({.name = "EDITLIB"}).value_or(le::LibraryId{});

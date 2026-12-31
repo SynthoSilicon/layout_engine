@@ -1,5 +1,6 @@
 #include "le/extension.hpp"
 #include "le/extension_overlay.hpp"
+#include "le/schematic.hpp"
 #include "session_test.hpp"
 #include "../../pipelines/pipeline_options.hpp"
 #include "../../test_support/scratch_dir.hpp"
@@ -1787,4 +1788,21 @@ TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
     EXPECT_FALSE(registry.add_property<le::LibraryId>(
         {.name = "computed_test_y"}, std::function<le::ext::ComputedValue(le::ext::ExtensionContext &, const le::ext::ReadView &, le::LibraryId)>{}));
     EXPECT_TRUE(registry.add_property<le::LibraryId>({.name = "computed_test_y"}, getter));
+}
+
+TEST(ExtensionSchematic, ShowsAPathInTheSchematicView)
+{
+    le::test::SessionHelpers session;
+    le::ext::ExtensionContext context(session.handle);
+    le::ext::WriteView view = context.write("netlist");
+    const le::LibraryId library = view.create_library({.name = "lib"}).value();
+    const le::DesignId design = view.create_design({.library = library, .name = "top"}).value();
+    const le::SchematicId top = view.create_schematic({.design = design}).value();
+    const le::InstanceId u0 = view.create_instance({.schematic = top, .name = "u0"}).value();
+    const le::PinId pin = view.create_pin({.instance = u0, .name = "Z"}).value();
+    le::schematic::Contents contents(top);
+    le::schematic::show_path(view.root(), contents, std::vector<le::schematic::PathPoint>{le::OccurrenceOf<le::PinId>{pin, {}}});
+    view.set_schematic_contents(contents);
+    EXPECT_TRUE(view.schematic_contents().shows({u0, {}}));
+    EXPECT_EQ(view.schematic_contents().path().size(), 1u);
 }

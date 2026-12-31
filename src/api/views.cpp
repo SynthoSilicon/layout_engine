@@ -309,12 +309,15 @@ namespace le
 
     std::span<const SelectedObject> ReadView::selection() const { return handle_->selection(); }
     uint64_t ReadView::selection_version() const { return handle_->selection_version(); }
+    const schematic::Contents &ReadView::schematic_contents() const { return handle_->schematic_contents; }
     std::span<const Ruler> ReadView::rulers() const { return handle_->rulers(); }
     ViewState ReadView::view() const { return edit::view_state(*handle_); }
     Point ReadView::pixel_to_dbu(int32_t x_px, int32_t y_px) const { return edit::pixel_to_dbu(*handle_, x_px, y_px); }
 
     std::span<const SelectedObject> WriteView::selection() const { return handle_->selection(); }
     uint64_t WriteView::selection_version() const { return handle_->selection_version(); }
+    const schematic::Contents &WriteView::schematic_contents() const { return handle_->schematic_contents; }
+    void WriteView::set_schematic_contents(schematic::Contents contents) { handle_->schematic_contents = std::move(contents); }
     std::expected<void, std::string> WriteView::select(SelectableObject object) { return edit::select(*handle_, object); }
     std::expected<void, std::string> WriteView::select_entry(const SelectedObject &entry) { return edit::select_entry(*handle_, entry); }
     void WriteView::deselect(const SelectedObject &entry) { edit::deselect_entry(*handle_, entry); }

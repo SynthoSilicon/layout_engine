@@ -181,7 +181,8 @@ set ::command_categories {}
 foreach {_le_category _le_names} {
     Abstract {read_lef write_lef}
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
-    Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net}
+    Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
+        schematic_show schematic_show_path schematic_show_clock schematic_hide schematic_objects schematic_write_svg}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -1476,6 +1477,127 @@ register_command_help select \
     "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object." \
     {
         {<tokens> {type token... required 1 description {One or more shape:/wire:/route:/physical_port:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+# --- The schematic view ---
+
+proc schematic_show {args} {
+    _return_usage_if_help schematic_show $args
+    set opts [_parse_options schematic_show {} $args {-all -add} positional]
+    if {([llength $positional] == 1) == [dict get $opts -all]} {
+        error "schematic_show: expected one list of objects, or -all"
+    }
+    if {[schematic_show_cmd [_token_list [lindex $positional 0]] [dict get $opts -all] [dict get $opts -add]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_show \
+    "schematic_show <objects> \[-all\] \[-add\] \[-help\] - Shows objects of the current schematic in the schematic view" \
+    "Shows the given instances and ports, the cells of the given pins, and all cells and ports on the given nets, with the wires between them. An instance inside a block opens the block. Replaces what the view shows, unless -add is given. An empty list with -add changes nothing. The view isn't part of the database: it is not undone, and not saved." \
+    {
+        {<objects> {type token... required 0 description {A list of instance:, port:, pin: or net: tokens, e.g. [get_instances u1*]}}}
+        {-all {type flag required 0 description {Show all instances and ports of the current schematic, its blocks closed}}}
+        {-add {type flag required 0 description {Keep what the view shows already}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_show_path {args} {
+    _return_usage_if_help schematic_show_path $args
+    set opts [_parse_options schematic_show_path {} $args {-add} positional]
+    if {[llength $positional] != 1} {
+        error "schematic_show_path: expected one list of pins and ports, got \"$positional\""
+    }
+    if {[schematic_show_path_cmd [_token_list [lindex $positional 0]] [dict get $opts -add]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_show_path \
+    "schematic_show_path <pins> \[-add\] \[-help\] - Shows a path, such as a timing path, in one row of the schematic view" \
+    "Shows the cells and ports of a path of the current schematic. Its cells are in one row from start to end, and its wires red. The pins are in order: the pin a cell is entered by, the one it is left by, and so on. Cells inside blocks are shown in their opened blocks, one row in each. Replaces what the view shows, unless -add is given; the view has one path at a time." \
+    {
+        {<pins> {type token... required 1 description {The path's pin: and port: tokens in order, e.g. {pin:r0/CK pin:r0/Q pin:u1/A pin:u1/Z pin:r1/D}}}}
+        {-add {type flag required 0 description {Keep what the view shows already}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_show_clock {args} {
+    _return_usage_if_help schematic_show_clock $args
+    set opts [_parse_options schematic_show_clock {-through {}} $args {-each -add} positional]
+    if {[llength $positional] != 1 || [lindex $positional 0] eq {}} {
+        error "schematic_show_clock: expected the clock's source, got \"$positional\""
+    }
+    if {[schematic_show_clock_cmd [_token_list [lindex $positional 0]] [_token_list [dict get $opts -through]] \
+             [expr {![dict get $opts -each]}] [dict get $opts -add]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_show_clock \
+    "schematic_show_clock <sources> \[-through <designs>\] \[-each\] \[-add\] \[-help\] - Shows a clock network in the schematic view" \
+    "Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given." \
+    {
+        {<sources> {type token... required 1 description {The port:, pin: or net: tokens the clock starts at, e.g. port:clk}}}
+        {-through {type token... required 0 description {design: tokens of cells with several inputs to go on through, such as clock gates}}}
+        {-each {type flag required 0 description {Show each register as a symbol of its own}}}
+        {-add {type flag required 0 description {Keep what the view shows already}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_hide {args} {
+    _return_usage_if_help schematic_hide $args
+    if {[llength $args] != 1} {
+        error "schematic_hide: expected one list of objects, got \"$args\""
+    }
+    if {[schematic_hide_cmd [_token_list [lindex $args 0]]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_hide \
+    "schematic_hide <objects> \[-help\] - Takes objects out of the schematic view" \
+    "Hides the given instances, with all that is shown inside them, and ports. The design doesn't change." \
+    {
+        {<objects> {type token... required 1 description {A list of instance: or port: tokens}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_objects {args} {
+    _return_usage_if_help schematic_objects $args
+    if {[llength $args] > 0} {
+        error "schematic_objects: expected no arguments, got \"$args\""
+    }
+    set tokens {}
+    set count [schematic_objects_cmd]
+    for {set i 0} {$i < $count} {incr i} {
+        lappend tokens [schematic_objects_at_cmd $i]
+    }
+    return [sort_tokens_cmd $tokens]
+}
+register_command_help schematic_objects \
+    "schematic_objects \[-help\] - Returns the instances and ports that the schematic view shows" \
+    "Returns the tokens of the instances, also those inside opened blocks and those that are part of one symbol, and ports that the schematic view shows. Empty when it shows another schematic than the current one." \
+    {
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_write_svg {args} {
+    _return_usage_if_help schematic_write_svg $args
+    if {[llength $args] != 1} {
+        error "schematic_write_svg: expected exactly one <filename> argument, got \"$args\""
+    }
+    if {[schematic_write_svg_cmd [_expand_path [lindex $args 0]]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_write_svg \
+    "schematic_write_svg <filename> \[-help\] - Draws the schematic view as an SVG picture" \
+    "Places and wires what the schematic view shows, and writes it as an SVG file, which a web browser opens. A net with pins that aren't shown is orange, with their number at its driver." \
+    {
+        {<filename> {type file required 1 description {The file to write}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
