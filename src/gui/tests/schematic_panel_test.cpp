@@ -150,6 +150,9 @@ TEST_F(SchematicWindow, OtherCellFunctionsMakeANewScene)
 
 TEST_F(SchematicWindow, AnotherDatabaseMakesANewScene)
 {
+    CellLogicLibrary logic;
+    ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+    session.write().set_cell_logic(logic);
     show({"r0"});
     GuiProvider provider(handle);
     ASSERT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r0"});
@@ -174,6 +177,7 @@ TEST_F(SchematicWindow, AnotherDatabaseMakesANewScene)
     provider.open_design_schematic(read_back);
     EXPECT_EQ(provider.schematic_view().message, "");
     EXPECT_EQ(provider.schematic_view().scene->levels.front().symbols.size(), 10u);
+    EXPECT_EQ(provider.schematic_view().scene->drawings.size(), 5u); // what cells do is kept
 }
 
 // What is drawn stays until the larger scene, placed on another thread, is done.
