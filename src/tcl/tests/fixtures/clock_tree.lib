@@ -1,0 +1,18 @@
+library (clock_tree) {
+  cell (BUF) {
+    pin (A) { direction : input; }
+    pin (Z) { direction : output; function : "A"; }
+  }
+  cell (GATE) {
+    clock_gating_integrated_cell : "latch_posedge";
+    pin (CK) { direction : input; clock_gate_clock_pin : true; }
+    pin (EN) { direction : input; }
+    pin (Z) { direction : output; }
+  }
+  cell (DFF) {
+    ff (IQ, IQN) { next_state : "D"; clocked_on : "CK"; }
+    pin (D) { direction : input; }
+    pin (CK) { direction : input; }
+    pin (Q) { direction : output; function : "IQ"; }
+  }
+}

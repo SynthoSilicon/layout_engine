@@ -157,7 +157,8 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   `function` or `when`. Errors are returned, not thrown.
 - **The schematic view**: Tcl `schematic_show_path <pins>` shows a path in one
   row, `schematic_show_clock port:clk` a clock network, and
-  `schematic_write_svg` draws it; the schematic window shows the same. C++:
+  `schematic_write_svg` draws it; the schematic window shows the same.
+  `schematic_read_liberty <files>` has cells drawn as gates. C++:
   `view.set_schematic_contents(...)`.
 - **Compile options.** Every target compiles with `-Werror=return-type`.
   The core library (`CORE_SOURCES`) must not depend on Tcl or the GUI.

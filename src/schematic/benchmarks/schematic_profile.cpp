@@ -1,7 +1,7 @@
 // Times building and laying out a schematic, and draws it.
 //
 //   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N |
-//                     --show FILE] [--group PIN] [--svg FILE] FILE.v|FILE.lef ...
+//                     --show FILE] [--group PIN] [--svg FILE] FILE.v|FILE.lef|FILE.lib ...
 //
 // --top: the module, else one nothing instantiates. --open: opens the blocks
 // directly in it. --around: only that instance and the nearest N - 1 by
@@ -37,6 +37,7 @@ int main(int argc, char **argv)
     std::string top_name, around, show, group, svg_file;
     std::size_t count = 40;
     bool open = false;
+    CellLogicLibrary logic;
     std::vector<std::string> verilog;
     Root root;
     for (int i = 1; i < argc; ++i)
@@ -57,6 +58,11 @@ int main(int argc, char **argv)
             svg_file = value();
         else if (arg == "--open")
             open = true;
+        else if (arg.ends_with(".lib") || arg.ends_with(".lib.gz"))
+        {
+            if (const auto read = read_cell_logic(arg, logic); !read)
+                return std::fprintf(stderr, "%s\n", read.error().c_str()), 1;
+        }
         else if (arg.ends_with(".lef"))
         {
             if (LEFReader().read_lef(arg, root, "lef") != 0)
@@ -164,7 +170,7 @@ int main(int argc, char **argv)
     }
 
     const auto start = std::chrono::steady_clock::now();
-    const Scene scene = build_scene(root, contents);
+    const Scene scene = build_scene(root, contents, {.logic = &logic});
     const double scene_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     std::size_t symbols = 0, nets = 0, crossings = 0;
     double layout_ms = 0;

@@ -8,5 +8,6 @@
 //     le::schematic::show_path(view.root(), contents, points);
 //     view.set_schematic_contents(std::move(contents));
 
+#include "schematic/cell_logic.hpp"
 #include "schematic/contents.hpp"
 #include "schematic/routes.hpp"

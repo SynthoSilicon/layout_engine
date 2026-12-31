@@ -471,3 +471,76 @@ TEST(SchematicScene, APathGoesThroughABlockByItsPins)
         }
     }
 }
+
+namespace
+{
+    // in -> a NAND2 (with `side` on B) -> n -> a register, clocked by `ck`.
+    struct WithLogic : Netlist
+    {
+        DesignId nand = cell("NAND2", {"A", "B"});
+        DesignId flop = cell("DFF", {"D", "CK"});
+        SchematicId top = module("TOP").second;
+        InstanceId gate = place(top, nand, "gate", {{"A", "in"}, {"B", "side"}, {"Z", "n"}});
+        InstanceId r0 = place(top, flop, "r0", {{"D", "n"}, {"CK", "ck"}, {"Z", "q0"}});
+        InstanceId r1 = place(top, flop, "r1", {{"D", "n"}, {"CK", "ck"}, {"Z", "q1"}});
+        Contents contents{top};
+        CellLogicLibrary logic{{"NAND2", {.output = "Z", .gates = gates_of("!(A&B)").value()}}, {"DFF", {.kind = CellLogic::Kind::FLOP, .clock = "CK"}}};
+
+        WithLogic() { contents.add_all(root); }
+        Scene scene() const
+        {
+            Scene built = build_scene(root, contents, {.logic = &logic});
+            for (const SceneLevel &level : built.levels)
+                check_layout(level.graph, level.layout);
+            return built;
+        }
+    };
+}
+
+TEST(SchematicScene, CellsOfKnownFunctionAreDrawnAsWhatTheyAre)
+{
+    WithLogic design;
+    Scene scene = design.scene();
+    const SceneSymbol *gate = symbol(scene.levels[0], "gate");
+    ASSERT_TRUE(gate->drawing.has_value());
+    EXPECT_EQ(scene.drawings.at(*gate->drawing).bubbles.size(), 1u);
+    EXPECT_NE(pin(*gate, "A")->row, pin(*gate, "B")->row);
+    ASSERT_TRUE(symbol(scene.levels[0], "r0")->drawing.has_value());
+
+    // None for a cell it doesn't have.
+    design.logic.erase("NAND2");
+    scene = design.scene();
+    EXPECT_FALSE(symbol(scene.levels[0], "gate")->drawing.has_value());
+    EXPECT_TRUE(symbol(scene.levels[0], "r0")->drawing.has_value());
+}
+
+// A function of other pins than the cell's is of another cell with its name.
+TEST(SchematicScene, AFunctionOfOtherPinsIsNotDrawn)
+{
+    WithLogic design;
+    for (const char *function : {"!(A&C)", "!(A&B&C)", "!A"})
+    {
+        design.logic["NAND2"].gates = gates_of(function).value();
+        EXPECT_FALSE(symbol(design.scene().levels[0], "gate")->drawing.has_value()) << function;
+    }
+    design.logic["NAND2"] = {.output = "Y", .gates = gates_of("!(A&B)").value()};
+    EXPECT_FALSE(symbol(design.scene().levels[0], "gate")->drawing.has_value());
+}
+
+TEST(SchematicScene, APathThroughAGateIsStraightAndAGroupOfRegistersIsMarked)
+{
+    WithLogic design;
+    const PinId in = design.root.get_pin_by_name(design.gate, "B"), out = design.root.get_pin_by_name(design.gate, "Z"), end = design.root.get_pin_by_name(design.r0, "D");
+    design.contents.set_path({{in, {}}, {out, {}}, {end, {}}});
+    Scene scene = design.scene();
+    const SceneSymbol *gate = symbol(scene.levels[0], "gate");
+    ASSERT_TRUE(gate->drawing.has_value());
+    EXPECT_EQ(pin(*gate, "B")->row, pin(*gate, "Z")->row);
+
+    design.contents.set_path({});
+    design.contents.group({}, {design.r0, design.r1});
+    scene = design.scene();
+    const auto group = std::ranges::find(scene.levels[0].symbols, SymbolKind::GROUP, &SceneSymbol::kind);
+    ASSERT_NE(group, scene.levels[0].symbols.end());
+    EXPECT_TRUE(group->drawing.has_value());
+}

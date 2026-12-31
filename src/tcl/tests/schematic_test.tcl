@@ -159,5 +159,19 @@ check "and undone" {instance:r0 instance:r1} [schematic_objects]
 check "selected again" {instance:r0 pin:r0/D instance:r1} [get_selection]
 deselect_all
 
+# Cells drawn from their functions, and a clock that goes on through the gates
+# known to be some.
+schematic_show_clock port:clk
+check "the clock stops at an unknown gate" 0 [expr {"instance:u/b" in [schematic_objects]}]
+set boxes [picture]
+set lib_path [file join [file dirname $lef_path] clock_tree.lib]
+check_error "no file" {schematic_read_liberty {}} "*expected one list*"
+check_error "an unknown file" [list schematic_read_liberty [list $lib_path /nowhere/x.lib]] "schematic_read_liberty: */nowhere/x.lib*"
+check "nothing read after an error" 1 [expr {[picture] eq $boxes}]
+schematic_read_liberty [list $lib_path]
+check "gates drawn" 1 [regexp {<circle|Z" fill="#fdf6e3"} [picture]]
+schematic_show_clock port:clk
+check "the clock goes on" 1 [expr {"instance:u/b" in [schematic_objects]}]
+
 check_error "a file that can't be written" {schematic_write_svg /nowhere/x.svg} "*can't write*"
 puts "all schematic view checks passed"

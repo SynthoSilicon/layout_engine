@@ -29,8 +29,8 @@ paths:
   `~/.layout_engine/window_layout.ini`.
 - The schematic window (`components/schematic_panel.*`) is a `Panel` drawn with
   ImGui's own lines, not by the render pipeline. `GuiProvider::schematic_view`
-  keeps its `Scene`, made again when the database or the contents change: at
-  once up to 100 symbols, else on another thread. A click waits in the panel
+  keeps its `Scene`, made again when the database, the contents or the
+  cells' functions change: at once up to 100 symbols, else on another thread. A click waits in the panel
   until the session is free (`session_is_busy`).
 - `panels.*`, the schematic panel and the extension GUI SDK run headless
   (`gui_tests`); the render/input loop itself has no automated coverage.
