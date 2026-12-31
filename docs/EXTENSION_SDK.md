@@ -459,11 +459,13 @@ database change, except reading a file. Every read is on `ReadView` and
 
 | Member | Use |
 |---|---|
-| `selection()` | The selection, in the order it was made: a `std::span<const le::SelectedObject>`, each a `le::ShapePiece` (one rect, polygon, path, via or via array of a Shape or Wire), a whole `le::RowId`, `PlacementId` or `RegionId`, or a whole `le::RenderedObject` (an object of a class with `render=`, yours included; `le::object_id(object)` gives its id, e.g. a `MyExtMarkerId` in the `le::ObjectId`). Valid while the view lives. |
+| `selection()` | The selection, in the order it was made: a `std::span<const le::SelectedObject>`, each a `le::ShapePiece` (one rect, polygon, path, via or via array of a Shape or Wire), a whole `le::RowId`, `PlacementId` or `RegionId`, or a whole `le::RenderedObject` (an object of a class with `render=`, yours included; `le::object_id(object)` gives its id, e.g. a `MyExtMarkerId` in the `le::ObjectId`), or a netlist object, a `le::SchematicObject`: an Instance, Net, Pin or Port with its `le::Occurrence` from the current Schematic. Valid while the view lives. |
 | `selection_version()` | Bumped on every selection change. |
-| `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement, Region or rendered object (`*le::rendered_object(marker_id)`). An error if it doesn't exist or has no geometry. |
+| `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement, Region, rendered object (`*le::rendered_object(marker_id)`) or netlist object (`le::SchematicObject{net_id, occurrence}`). An error if it doesn't exist or has no geometry. |
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
-| `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network. Not undoable. |
+| `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network. Setting them opens the schematic window. Not undoable. |
+| `open_schematic(design)` | Shows a Design's netlist there, and makes it the current Schematic. |
+| `schematic_layer_visible(layer)`, `schematic_layer_selectable(layer)` and their `set_` forms | The rows of the Layers panel for the schematic window, a `le::SchematicLayer` each. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
 | `fit_view(padding_px)`, `fit_rect(rect, padding_px)` | Fits the open view's boundary, or a dbu rect, into the viewport: when it first gets a size, if it has none yet. |
@@ -1517,7 +1519,7 @@ release without notice.
 - the shape operations' types: `le::shape_ops::LayerOrPurpose`,
   `le::shape_ops::ShapeParent`, `le::BooleanOp`, `le::FractureDirection`
 - the session state types: `le::SelectedObject`, `le::ShapePiece`,
-  `le::SelectableObject`, `le::PlacementSnap`, `le::Ruler`, `le::ViewState`, `le::ViewFlip`,
+  `le::SelectableObject`, `le::SchematicObject`, `le::SchematicLayer`, `le::PlacementSnap`, `le::Ruler`, `le::ViewState`, `le::ViewFlip`,
   `le::LefLayerWriteMode`
 - the Tcl helpers `register_command_help` (with its optional attributes
   dict), `help` and `man`
@@ -1833,7 +1835,11 @@ The first version.
 - The schematic view (added after 0.3.1, without a version bump: it can't
   break an extension): `ReadView::schematic_contents()`,
   `WriteView::set_schematic_contents()`, and `<le/schematic.hpp>`'s
-  `le::schematic::show_path` and `show_clock`, which fill it.
+  `le::schematic::show_path` and `show_clock`, which fill it. Its window:
+  `WriteView::open_schematic()`, the `schematic_layer_*` members, and
+  `le::SchematicObject` in `SelectedObject` and `SelectableObject`, so a
+  selection can hold netlist objects. A `std::visit` of an entry needs a case
+  for it.
 - `OverlayContext::current_layout()` (added after 0.3.1, without a version
   bump): the Layout on show, so an overlay draws only over its own.
 - Bools as `true` and `false` (changed after 0.3.1, without a version bump):

@@ -6,6 +6,7 @@
 
 #include "flat_connectivity.hpp"
 
+#include <cstddef>
 #include <set>
 #include <span>
 #include <variant>
@@ -21,6 +22,12 @@ namespace le::schematic
     /// pin driving the next or in the same cell; the pins of the blocks the
     /// path crosses in between are found here.
     void show_path(const Root &root, Contents &contents, std::span<const PathPoint> points);
+
+    /// @brief Shows the cells and ports on a net, with those that `assign`s
+    /// join to it, the cells out of any group. On a net of more than
+    /// `group_over` cells, those already shown stay as they are, and the
+    /// others of one Design are one symbol.
+    void show_net(const Root &root, Contents &contents, const OccurrenceOf<NetId> &net, std::size_t group_over = static_cast<std::size_t>(-1));
 
     struct ClockOptions
     {

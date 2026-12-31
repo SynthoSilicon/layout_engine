@@ -42,6 +42,8 @@ namespace le::schematic
         /// @brief How many pin rows it is high, at least 1.
         int rows = 1;
         Column column = Column::ANY;
+
+        friend bool operator==(const GridNode &, const GridNode &) = default;
     };
 
     /// @brief One end of a net. A node has at most one pin per side and row.
@@ -59,6 +61,8 @@ namespace le::schematic
     {
         /// @brief Those on a RIGHT side are taken as the net's drivers.
         std::vector<GridPin> pins;
+
+        friend bool operator==(const GridNet &, const GridNet &) = default;
     };
 
     /// @brief A node on the spine, with the rows of the pins it is entered
@@ -68,6 +72,8 @@ namespace le::schematic
         std::uint32_t node = 0;
         int in_row = 0;
         int out_row = 0;
+
+        friend bool operator==(const SpineStep &, const SpineStep &) = default;
     };
 
     struct GridGraph
@@ -79,6 +85,8 @@ namespace le::schematic
         /// the one before is straight. All else gives way. A node's second
         /// time in it is left out.
         std::vector<SpineStep> spine;
+
+        friend bool operator==(const GridGraph &, const GridGraph &) = default;
     };
 
     /// @brief y grows downwards.
@@ -95,6 +103,8 @@ namespace le::schematic
     {
         GridPoint a;
         GridPoint b;
+
+        friend bool operator==(const GridLine &, const GridLine &) = default;
     };
 
     struct GridWires
@@ -103,6 +113,8 @@ namespace le::schematic
         /// @brief Where three or more of its lines meet, to be drawn as a dot
         /// (lines of two nets that cross have none).
         std::vector<GridPoint> junctions;
+
+        friend bool operator==(const GridWires &, const GridWires &) = default;
     };
 
     struct GridLayout
@@ -114,6 +126,8 @@ namespace le::schematic
         /// @brief Everything is within (0, 0) to (width, height).
         int width = 0;
         int height = 0;
+
+        friend bool operator==(const GridLayout &, const GridLayout &) = default;
     };
 
     struct GridOptions

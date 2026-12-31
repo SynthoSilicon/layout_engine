@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <system_error>
+#include <utility>
 
 namespace le::gui
 {
@@ -149,6 +150,8 @@ namespace le::gui
         {
             if (!panel.open)
                 continue;
+            if (std::exchange(panel.to_front, false))
+                ImGui::SetNextWindowFocus();
             // A docked tab that isn't selected is "collapsed": End without drawing.
             if (ImGui::Begin(panel.imgui_name().c_str(), &panel.open) && panel.draw)
                 panel.draw();

@@ -1,9 +1,13 @@
 #include "gui_provider.hpp"
 
+#include "../core/saved_value_check.hpp"
 #include "../core/themes.hpp"
+#include "../schematic/routes.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <format>
 #include <type_traits>
 #include <variant>
 
@@ -56,6 +60,12 @@ namespace le::gui
                 for (size_t mode = 0; mode < state_.resize.snap_available[kind].size(); ++mode)
                     state_.resize.snap_available[kind][mode] = view.shape_snap_mode_available(piece, static_cast<ShapeSnapMode>(mode));
             }
+        }
+
+        if (const uint64_t version = view.schematic_version(); version != schematic_version_seen_)
+        {
+            schematic_version_seen_ = version;
+            schematic_window_requested_ = view.root().get_schematic(view.schematic_contents().top()) != nullptr;
         }
 
         const std::span<const SelectedObject> selection = view.selection();
@@ -144,6 +154,8 @@ namespace le::gui
                               }
                               else if constexpr (std::is_same_v<T, RenderedObject>)
                                   return object_id(selected);
+                              else if constexpr (std::is_same_v<T, SchematicObject>)
+                                  return std::visit([](const auto id) -> ObjectId { return id; }, selected.id);
                               else
                                   return selected; },
                           selection[index]);
@@ -161,9 +173,17 @@ namespace le::gui
         return chain;
     }
 
-    std::vector<PropertyValue> GuiProvider::properties(const ObjectId &id) const
+    Occurrence GuiProvider::selected_occurrence(size_t index) const
     {
-        return ReadView(handle_).properties(id);
+        const ReadView view(handle_);
+        const std::span<const SelectedObject> selection = view.selection();
+        const auto *object = index < selection.size() ? std::get_if<SchematicObject>(&selection[index]) : nullptr;
+        return object ? object->occurrence : Occurrence{};
+    }
+
+    std::vector<PropertyValue> GuiProvider::properties(const ObjectId &id, const Occurrence &occurrence) const
+    {
+        return ReadView(handle_).properties(id, occurrence);
     }
 
     std::vector<ObjectId> GuiProvider::children(const ObjectId &id) const
@@ -260,10 +280,15 @@ namespace le::gui
             LibraryEntry &entry = libraries_.emplace_back(LibraryEntry{.name = library->name, .designs = {}});
             for (const DesignId design_id : root.get_library_designs(library_id))
                 if (const DesignData *design = root.get_design(design_id))
-                    entry.designs.push_back(DesignEntry{.id = design_id,
-                                                        .name = design->name,
-                                                        .has_abstract = root.get_design_abstract(design_id).valid(),
-                                                        .has_layout = root.get_design_layout(design_id).valid()});
+                {
+                    const SchematicId schematic = root.get_design_schematic(design_id);
+                    entry.designs.push_back(DesignEntry{
+                        .id = design_id,
+                        .name = design->name,
+                        .has_abstract = root.get_design_abstract(design_id).valid(),
+                        .has_layout = root.get_design_layout(design_id).valid(),
+                        .has_schematic = root.get_schematic(schematic) && !root.get_schematic_instances(schematic).empty()});
+                }
         }
         libraries_version_ = root.mutation_version();
         return libraries_;
@@ -309,6 +334,140 @@ namespace le::gui
         WriteView view(handle_);
         if (view.open_layout(design))
             view.fit_view(kFitScenePaddingPx);
+    }
+
+    // --- The schematic window ---
+
+    GuiProvider::SceneKey GuiProvider::scene_key(const ReadView &view)
+    {
+        return {view.root().serial(), view.root().mutation_version(), view.schematic_version()};
+    }
+
+    GuiProvider::PlacedScene GuiProvider::place_scene(const ReadView &view)
+    {
+        return {scene_key(view), std::make_shared<const schematic::Scene>(schematic::build_scene(view.root(), view.schematic_contents()))};
+    }
+
+    void GuiProvider::show_scene(PlacedScene placed)
+    {
+        schematic_key_ = placed.key;
+        schematic_.contents_version = placed.key.contents_version;
+        schematic_.scene = std::move(placed.scene);
+        ++schematic_.scene_number;
+    }
+
+    const GuiProvider::SchematicView &GuiProvider::schematic_view()
+    {
+        // Few enough to place within a frame.
+        constexpr size_t kPlacedAtOnce = 100;
+        if (schematic_placing_.valid() && schematic_placing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            show_scene(schematic_placing_.get());
+
+        const ReadView view(handle_);
+        const Root &root = view.root();
+        const schematic::Contents &contents = view.schematic_contents();
+        const SchematicData *top = root.get_schematic(contents.top());
+        const DesignData *design = top ? root.get_design(top->design) : nullptr;
+        schematic_.design = design ? design->name : "";
+        for (const SchematicLayerInfo &info : kSchematicLayers)
+        {
+            schematic_.visible[static_cast<size_t>(info.layer)] = view.schematic_layer_visible(info.layer);
+            schematic_.selectable[static_cast<size_t>(info.layer)] = view.schematic_layer_selectable(info.layer);
+        }
+        schematic_.selected.clear();
+        for (const SelectedObject &selected : view.selection())
+            if (const auto *object = std::get_if<SchematicObject>(&selected); object && exists(root, *object))
+                schematic_.selected.push_back(*object);
+
+        if (const SceneKey key = scene_key(view); schematic_key_ != key && !schematic_placing_.valid())
+        {
+            const size_t size = top ? contents.size() : 0;
+            schematic_.message.clear();
+            if (size == 0)
+                schematic_.message = "Nothing to show. Open a design's Schematic from the Browser, or use schematic_show, schematic_show_path or schematic_show_clock.";
+            else if (size > kMostSchematicSymbols)
+                schematic_.message = std::format("{} cells and ports are more than this window draws ({}). Show fewer, such as a path or a clock.", size, kMostSchematicSymbols);
+            if (!schematic_.message.empty())
+                show_scene({key, std::make_shared<schematic::Scene>()});
+            else if (size <= kPlacedAtOnce)
+                show_scene(place_scene(view));
+            else
+                schematic_placing_ = std::async(std::launch::async, [handle = handle_] { return place_scene(ReadView(handle)); });
+        }
+        schematic_.placing = schematic_placing_.valid();
+        if (schematic_key_ == scene_key(view) && schematic_.message.empty())
+            saved_values::check("the schematic window's scene", [&]
+                                { return *schematic_.scene == schematic::build_scene(root, contents) ? std::string() : std::string("the netlist or the contents have changed"); });
+        return schematic_;
+    }
+
+    std::vector<GuiProvider::FilterRow> GuiProvider::schematic_layers() const
+    {
+        const ReadView view(handle_);
+        std::vector<FilterRow> rows;
+        for (const SchematicLayerInfo &info : kSchematicLayers)
+            rows.push_back({info.name, view.schematic_layer_visible(info.layer), view.schematic_layer_selectable(info.layer)});
+        return rows;
+    }
+
+    void GuiProvider::open_design_schematic(DesignId design)
+    {
+        (void)WriteView(handle_).open_schematic(design);
+    }
+
+    void GuiProvider::select_in_schematic(const std::vector<SchematicObject> &objects, bool add)
+    {
+        WriteView view(handle_);
+        if (const SchematicId top = view.schematic_contents().top(); view.root().get_schematic(top))
+            view.set_current_schematic(top);
+        if (!add)
+            view.clear_selection();
+        for (const SchematicObject &object : objects)
+            (void)view.select(object); // one deleted since it was drawn is left out
+    }
+
+    bool GuiProvider::change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change)
+    {
+        WriteView view(handle_);
+        schematic::Contents contents = view.schematic_contents();
+        change(view.root(), contents);
+        if (contents == view.schematic_contents())
+            return false;
+        view.set_schematic_contents(std::move(contents));
+        return true;
+    }
+
+    bool GuiProvider::toggle_schematic_block(const OccurrenceOf<InstanceId> &block)
+    {
+        return change_schematic([&](const Root &root, schematic::Contents &contents)
+                                {
+                                    if (contents.is_open(block))
+                                        contents.close(block);
+                                    else if (contents.shows(block))
+                                        contents.open(root, block);
+                                });
+    }
+
+    bool GuiProvider::ungroup_in_schematic(const OccurrenceOf<InstanceId> &member)
+    {
+        return change_schematic([&](const Root &, schematic::Contents &contents) { contents.ungroup(member); });
+    }
+
+    bool GuiProvider::follow_schematic_net(const OccurrenceOf<NetId> &net)
+    {
+        // About as many as can be looked at one by one.
+        constexpr size_t kGroupOver = 12;
+        return change_schematic([&](const Root &root, schematic::Contents &contents) { schematic::show_net(root, contents, net, kGroupOver); });
+    }
+
+    void GuiProvider::set_schematic_layer_visible(const std::string &name, bool value)
+    {
+        run_tcl_command("schematic_visible " + name + (value ? " true" : " false"));
+    }
+
+    void GuiProvider::set_schematic_layer_selectable(const std::string &name, bool value)
+    {
+        run_tcl_command("schematic_selectable " + name + (value ? " true" : " false"));
     }
 
     void GuiProvider::set_mode(InteractionMode mode)

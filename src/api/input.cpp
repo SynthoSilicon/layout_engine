@@ -537,6 +537,10 @@ namespace
         { return std::holds_alternative<le::PlacementId>(s); };
         if (std::ranges::any_of(selection, is_placement) && !std::ranges::all_of(selection, is_placement))
             return false;
+        // Netlist objects have nothing to move.
+        if (std::ranges::all_of(selection, [](const LeHandle::SelectedObject &s)
+                                { return std::holds_alternative<le::SchematicObject>(s); }))
+            return false;
         // FIXED and COVER placements stay where they are until unlocked.
         if (locked_placement_count_unlocked(handle) > 0)
             return false;

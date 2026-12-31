@@ -130,6 +130,15 @@ namespace le::schematic
         return instances(instance.occurrence).contains(instance.id);
     }
 
+    std::size_t Contents::size() const
+    {
+        std::size_t count = ports_.size();
+        for (const auto &[occurrence, shown] : instances_)
+            if (!shown.empty() && shows({*shown.begin(), occurrence}))
+                count += shown.size();
+        return count;
+    }
+
     const std::set<InstanceId> &Contents::instances(const Occurrence &occurrence) const
     {
         static const std::set<InstanceId> none;

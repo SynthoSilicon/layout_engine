@@ -6,9 +6,12 @@
 // the database's ids.
 
 #include "../database/database.hpp"
+#include "../database/occurrence.hpp"
 #include "../database/piece_kind.hpp"
 #include "../database/wire_helpers.hpp"
 
+#include <algorithm>
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -49,16 +52,89 @@ namespace le
         friend auto operator<=>(const RenderedObject &, const RenderedObject &) = default;
     };
 
+    /// @brief A netlist object where a schematic view shows it: `occurrence`
+    /// is from the current Schematic. It has no geometry, so nothing in a
+    /// layout is outlined, moved or deleted for one.
+    struct SchematicObject
+    {
+        std::variant<InstanceId, NetId, PinId, PortId> id;
+        Occurrence occurrence;
+
+        friend auto operator<=>(const SchematicObject &, const SchematicObject &) = default;
+    };
+
+    /// @brief Whether it, and each Instance on the way to it, is in the
+    /// database. A selection keeps what an edit deletes, for its undo.
+    inline bool exists(const Root &root, const SchematicObject &object)
+    {
+        struct
+        {
+            const Root &root;
+            bool operator()(InstanceId id) const { return root.get_instance(id) != nullptr; }
+            bool operator()(NetId id) const { return root.get_net(id) != nullptr; }
+            bool operator()(PinId id) const { return root.get_pin(id) != nullptr; }
+            bool operator()(PortId id) const { return root.get_port(id) != nullptr; }
+        } const found{root};
+        return std::visit(found, object.id) && std::ranges::all_of(object.occurrence.path, found);
+    }
+
+    /// @brief The Schematic its occurrence is from, where its name starts:
+    /// that of the first Instance on the way to it, else its own.
+    inline SchematicId top_schematic(const Root &root, const SchematicObject &object)
+    {
+        struct
+        {
+            const Root &root;
+            SchematicId operator()(InstanceId id) const { return root.get_instance(id) ? root.get_instance(id)->schematic : SchematicId{}; }
+            SchematicId operator()(NetId id) const { return root.get_net(id) ? root.get_net(id)->schematic : SchematicId{}; }
+            SchematicId operator()(PinId id) const { return root.get_pin(id) ? (*this)(root.get_pin(id)->instance) : SchematicId{}; }
+            SchematicId operator()(PortId id) const { return root.get_port(id) ? root.get_port(id)->schematic : SchematicId{}; }
+        } const of{root};
+        return object.occurrence.empty() ? std::visit(of, object.id) : of(object.occurrence.path.front());
+    }
+
     /// @brief One selection entry: a piece of anything with Shape or Wire
     /// geometry (Terminal, Obstruction, Blockage, Route, PhysicalPort), a
-    /// whole Row, Placement or Region, which have none of their own, or a
-    /// whole object of a rendered class.
-    using SelectedObject = std::variant<ShapePiece, RowId, PlacementId, RegionId, RenderedObject>;
+    /// whole Row, Placement or Region, which have none of their own, a whole
+    /// object of a rendered class, or a netlist object.
+    using SelectedObject = std::variant<ShapePiece, RowId, PlacementId, RegionId, RenderedObject, SchematicObject>;
 
     /// @brief What selecting a whole object takes: a Shape, Wire, Route or
     /// PhysicalPort selects every piece of its geometry; a Row, Placement,
-    /// Region or rendered object selects itself.
-    using SelectableObject = std::variant<ShapeId, WireId, RouteId, PhysicalPortId, RowId, PlacementId, RegionId, RenderedObject>;
+    /// Region, rendered or netlist object selects itself.
+    using SelectableObject = std::variant<ShapeId, WireId, RouteId, PhysicalPortId, RowId, PlacementId, RegionId, RenderedObject, SchematicObject>;
+
+    /// @brief The schematic view's rows in the Layers panel: what can be shown
+    /// or hidden there and, up to PINS, selected or not.
+    enum class SchematicLayer : std::uint8_t
+    {
+        CELLS,
+        BLOCKS,
+        PORTS,
+        NETS,
+        PINS, // shown: their names
+        CELL_NAMES,
+        CELL_TYPES,
+        NET_NAMES,
+    };
+    struct SchematicLayerInfo
+    {
+        SchematicLayer layer;
+        const char *name;
+        bool selectable; // has objects to select
+        bool visible_by_default;
+    };
+    /// @brief Every SchematicLayer, in its order.
+    inline constexpr std::array<SchematicLayerInfo, 8> kSchematicLayers{{
+        {SchematicLayer::CELLS, "cells", true, true},
+        {SchematicLayer::BLOCKS, "blocks", true, true},
+        {SchematicLayer::PORTS, "ports", true, true},
+        {SchematicLayer::NETS, "nets", true, true},
+        {SchematicLayer::PINS, "pins", true, true},
+        {SchematicLayer::CELL_NAMES, "cell_names", false, true},
+        {SchematicLayer::CELL_TYPES, "cell_types", false, true},
+        {SchematicLayer::NET_NAMES, "net_names", false, false},
+    }};
 
     /// @brief Where a Placement would land (ReadView::snap_placement):
     /// its location (placed-bbox lower-left, dbu) and orientation.

@@ -9,10 +9,10 @@ namespace le::gui
     /// `show_designs_without_views`.
     bool design_shown_in_browser(const GuiProvider::DesignEntry &design, const char *filter, bool show_designs_without_views);
 
-    // A filterable Library -> Design -> {Abstract, Layout} tree, backing
+    // A filterable Library -> Design -> {Abstract, Layout, Schematic} tree, backing
     // the "Browser" dock panel (le_gui.cpp). Clicking a Design row only
     // expands/collapses its own view list - opening a view
-    // is unambiguous only for its "Abstract"/"Layout" leaf, each its own
+    // is unambiguous only for one of its leaves, each its own
     // click target. Draws GuiProvider::libraries() every frame, which
     // re-reads the tree only after the database changes.
     // Draws directly into whatever ImGui window is currently active -

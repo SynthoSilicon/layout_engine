@@ -1,9 +1,12 @@
 #pragma once
 
 #include "views.hpp"
+#include "schematic/scene.hpp"
 
 #include <array>
 #include <cstdint>
+#include <future>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -168,8 +171,10 @@ namespace le::gui
         /// @brief `id` and its owners, the outermost first; empty if `id`
         /// doesn't exist.
         std::vector<ObjectId> ancestry(const ObjectId &id) const;
+        /// @brief Where a selected netlist object is in the hierarchy; else empty.
+        Occurrence selected_occurrence(size_t index) const;
         /// @brief `id`'s property table, as Tcl shows it (lengths in microns).
-        std::vector<PropertyValue> properties(const ObjectId &id) const;
+        std::vector<PropertyValue> properties(const ObjectId &id, const Occurrence &occurrence = {}) const;
         /// @brief The children the Property Viewer links to: a Library's
         /// Designs, a Design's Abstract, an Abstract's Terminals,
         /// Obstructions and free Shapes, ... (never a Layout's placements or
@@ -187,6 +192,7 @@ namespace le::gui
             std::string name;
             bool has_abstract = false;
             bool has_layout = false;
+            bool has_schematic = false; // with Instances in it: a cell's, made from its pins, has none
         };
         struct LibraryEntry
         {
@@ -211,12 +217,60 @@ namespace le::gui
         /// the database has changed.
         const std::vector<ReportTableEntry> &report_tables();
 
+        // The schematic window. A large scene is placed on a thread of its
+        // own, and the one before stays until it is done.
+        struct SchematicView
+        {
+            // Never null; empty when `message` says why nothing is drawn.
+            std::shared_ptr<const schematic::Scene> scene = std::make_shared<schematic::Scene>();
+            uint64_t scene_number = 0;     // another one for each new scene
+            uint64_t contents_version = 0; // ReadView::schematic_version it shows
+            std::string design;            // the name of the top's
+            std::string message;
+            bool placing = false;
+            std::array<bool, kSchematicLayers.size()> visible{};
+            std::array<bool, kSchematicLayers.size()> selectable{};
+            std::vector<SchematicObject> selected;
+        };
+        const SchematicView &schematic_view();
+        // More Instances and Ports than this aren't drawn: placing them takes
+        // seconds, and what comes out is a black square.
+        static constexpr size_t kMostSchematicSymbols = 20000;
+        // Its rows in the Layers panel, in kSchematicLayers' order.
+        std::vector<FilterRow> schematic_layers() const;
+
         // --- Actions ---
 
         // Opens `design`'s Abstract/Layout and fits the view to it: direct
         // calls, not queued Tcl commands.
         void open_design_abstract(DesignId design);
         void open_design_layout(DesignId design);
+        // Shows `design`'s netlist in the schematic window.
+        void open_design_schematic(DesignId design);
+
+        // What a click in the schematic window does: direct calls too. They
+        // wait for a render, a Tcl command or a scene being placed, so call
+        // them only when !session_is_busy().
+        bool session_is_busy() const { return state_.is_rendering || state_.is_command_running || schematic_placing_.valid(); }
+        // Replaces the selection, or adds to it. The Schematic shown becomes
+        // the current one, which Tcl names the objects from.
+        void select_in_schematic(const std::vector<SchematicObject> &objects, bool add);
+        // These return whether the view shows anything else now.
+        bool toggle_schematic_block(const OccurrenceOf<InstanceId> &block);
+        bool ungroup_in_schematic(const OccurrenceOf<InstanceId> &member);
+        // Shows what else is on a net, the many cells of a large one grouped.
+        bool follow_schematic_net(const OccurrenceOf<NetId> &net);
+        void set_schematic_layer_visible(const std::string &name, bool value);
+        void set_schematic_layer_selectable(const std::string &name, bool value);
+
+        // The schematic window opens, and comes to the front, when what it
+        // shows is set: from the Browser, or by a Tcl command. le_gui.cpp takes
+        // the request.
+        bool take_schematic_window_request() { return std::exchange(schematic_window_requested_, false); }
+        // Whether the schematic window or the design view was used last: the
+        // Layers panel shows that one's rows.
+        bool schematic_in_front() const { return schematic_in_front_; }
+        void set_schematic_in_front(bool in_front) { schematic_in_front_ = in_front; }
 
         void set_mode(InteractionMode mode);
         /// @brief Queues `set_mode <name>` for an extension's mode.
@@ -316,7 +370,33 @@ namespace le::gui
         std::pair<Point, std::optional<PointUm>> design_point(int x, int y);
 
     private:
+        // Everything a scene is made from: the database and the contents.
+        struct SceneKey
+        {
+            uint64_t database = 0;
+            uint64_t mutation_version = 0;
+            uint64_t contents_version = 0;
+
+            friend bool operator==(const SceneKey &, const SceneKey &) = default;
+        };
+        struct PlacedScene
+        {
+            SceneKey key;
+            std::shared_ptr<const schematic::Scene> scene;
+        };
+        static SceneKey scene_key(const ReadView &view);
+        static PlacedScene place_scene(const ReadView &view);
+        void show_scene(PlacedScene placed);
+        // Changes what the schematic view shows; whether it did.
+        bool change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change);
+
         LeHandle *handle_;
+        SchematicView schematic_;
+        std::optional<SceneKey> schematic_key_; // of schematic_.scene
+        std::future<PlacedScene> schematic_placing_;
+        uint64_t schematic_version_seen_ = 0; // by refresh()
+        bool schematic_window_requested_ = false;
+        bool schematic_in_front_ = false;
         bool window_layout_reset_requested_ = false;
         std::optional<int> extension_mode_cursor_;
         State state_;

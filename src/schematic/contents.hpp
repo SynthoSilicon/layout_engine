@@ -7,6 +7,7 @@
 #include "database.hpp"
 #include "occurrence.hpp"
 
+#include <cstddef>
 #include <map>
 #include <set>
 #include <utility>
@@ -64,6 +65,9 @@ namespace le::schematic
         /// @brief The Instances shown in one occurrence of a Schematic.
         const std::set<InstanceId> &instances(const Occurrence &occurrence) const;
         const std::set<PortId> &ports() const { return ports_; }
+        /// @brief How many Instances and Ports are shown, a group's members
+        /// each counted.
+        std::size_t size() const;
 
         friend bool operator==(const Contents &, const Contents &) = default;
 

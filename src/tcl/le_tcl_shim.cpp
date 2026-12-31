@@ -762,6 +762,8 @@ int set_current_design_layout_cmd(long long design_id)
     return result;
 }
 
+int open_schematic_cmd(long long design_id) { return status(write_view().open_schematic(unpack<le::DesignId>(design_id))); }
+
 void zoom_cmd(double factor)
 {
     le::WriteView view = write_view();
@@ -902,6 +904,14 @@ const char *get_selection_at_cmd(int index)
                                             return format_placement_id(lk, entry);
                                         else if constexpr (std::is_same_v<T, le::RenderedObject>)
                                             return le::tokens::format_token(lk, le::object_id(entry));
+                                        else if constexpr (std::is_same_v<T, le::SchematicObject>)
+                                        {
+                                            // From another Schematic, its name would be another object's here.
+                                            if (!le::exists(view.root(), entry) || le::top_schematic(view.root(), entry) != view.current_schematic())
+                                                return {};
+                                            lk.occurrence = entry.occurrence;
+                                            return le::tokens::format_token(lk, std::visit([](auto id) { return le::ObjectId(id); }, entry.id));
+                                        }
                                         else
                                             return format_region_id(lk, entry); },
                                     selection[static_cast<size_t>(index)]));
@@ -969,13 +979,7 @@ int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add
                                           else if (const auto *port = std::get_if<le::PortId>(&id); port && occurrence.empty())
                                               contents->add(*port);
                                           else if (const auto *net = std::get_if<le::NetId>(&id))
-                                          {
-                                              for (const le::PinId on : root.get_net_pins(*net))
-                                                  show(root.get_pin(on)->instance, occurrence);
-                                              if (occurrence.empty())
-                                                  for (const le::PortId on : le::net_ports(root, *net))
-                                                      contents->add(on);
-                                          }
+                                              le::schematic::show_net(root, *contents, {*net, occurrence});
                                           else
                                               return false;
                                           return true;
@@ -1051,6 +1055,47 @@ int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std:
     return 0;
 }
 
+int schematic_open_cmd(const std::vector<std::string> &objects, int open)
+{
+    const char *command = open != 0 ? "schematic_open" : "schematic_close";
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, true);
+    if (!contents)
+        return fail(std::format("{}: {}", command, contents.error()));
+    const auto done = for_each_object(lookup(view), objects, open != 0 ? "an instance with a netlist inside" : "an instance of the current schematic",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          const auto *block = std::get_if<le::InstanceId>(&id);
+                                          if (block && open != 0)
+                                              return contents->open(view.root(), {*block, occurrence});
+                                          if (block)
+                                              contents->close({*block, occurrence});
+                                          return block != nullptr;
+                                      });
+    if (!done)
+        return fail(std::format("{}: {}", command, done.error()));
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_layer_cmd(const char *name, int selectable, int value)
+{
+    const auto info = std::ranges::find_if(le::kSchematicLayers, [&](const le::SchematicLayerInfo &each) { return name && std::string_view(name) == each.name; });
+    if (info == le::kSchematicLayers.end() || (selectable != 0 && !info->selectable))
+        return -1;
+    if (value < 0)
+    {
+        const le::ReadView view = read_view();
+        return selectable != 0 ? view.schematic_layer_selectable(info->layer) : view.schematic_layer_visible(info->layer);
+    }
+    le::WriteView view = write_view();
+    if (selectable != 0)
+        view.set_schematic_layer_selectable(info->layer, value != 0);
+    else
+        view.set_schematic_layer_visible(info->layer, value != 0);
+    return value != 0;
+}
+
 int schematic_hide_cmd(const std::vector<std::string> &objects)
 {
     le::WriteView view = write_view();
@@ -1115,7 +1160,7 @@ int schematic_write_svg_cmd(const char *path)
         const le::ReadView view = read_view();
         if (!view.root().get_schematic(view.schematic_contents().top()))
             return fail("schematic_write_svg: the schematic view shows nothing");
-        text = le::schematic::svg(view.root(), le::schematic::build_scene(view.root(), view.schematic_contents()));
+        text = le::schematic::svg(le::schematic::build_scene(view.root(), view.schematic_contents()));
     }
     std::ofstream file(path ? path : "", std::ios::binary);
     file << text;
@@ -1145,6 +1190,21 @@ int select_cmd(const char *token)
         object = resolve_placement_id(lk, token);
     else if (sv.starts_with("region:"))
         object = resolve_region_id(lk, token);
+    else if (sv.starts_with("instance:") || sv.starts_with("net:") || sv.starts_with("pin:") || sv.starts_with("port:"))
+    {
+        const std::expected<le::ObjectId, std::string> id = le::tokens::resolve_token(lk, sv);
+        if (!id)
+            return fail(id.error());
+        object = std::visit([&](const auto typed) -> le::SelectableObject
+                            {
+                                using T = std::decay_t<decltype(typed)>;
+                                if constexpr (std::is_same_v<T, le::InstanceId> || std::is_same_v<T, le::NetId> || std::is_same_v<T, le::PinId> || std::is_same_v<T, le::PortId>)
+                                    return le::SchematicObject{typed, lk.occurrence};
+                                else
+                                    return le::ShapeId{}; // not of these kinds
+                            },
+                            *id);
+    }
     else
     {
         // A rendered class's object (an extension's, say), selected whole.

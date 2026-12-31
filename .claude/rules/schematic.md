@@ -34,6 +34,11 @@ What a schematic view shows, where it goes, and a picture of it. Links
   `Scene`.
 - The session's `Contents` is `LeHandle::schematic_contents`
   (`WriteView::set_schematic_contents`), changed by the `schematic_*` Tcl
-  commands: not undone, not saved, forgotten by `read_db`.
+  commands and the GUI's schematic window: not undone, not saved, forgotten by
+  `read_db`. `schematic_version` counts its changes.
+- `pick.*`: what of a `Scene` is at a point or in a rectangle, and the netlist
+  objects it stands for (`SchematicObject`, a selection entry), by
+  `SchematicLayer`, the rows of the Layers panel. An open block is hit at its
+  title only.
 - `schematic_profile` times a netlist and draws it as SVG: look at the picture
   after changing the layout, as fewer crossings can still read worse.

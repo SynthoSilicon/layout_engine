@@ -37,6 +37,8 @@ namespace le::schematic
         /// @brief The constant it is tied to, such as 0 or 1; else empty.
         /// Supplies and constants are shown at the pin, never wired.
         std::string tied_to;
+
+        friend bool operator==(const ScenePin &, const ScenePin &) = default;
     };
 
     struct SceneSymbol
@@ -55,6 +57,8 @@ namespace le::schematic
         std::vector<ScenePin> pins;
         /// @brief An OPEN_BLOCK's inside, as an index into Scene::levels.
         std::uint32_t level = 0;
+
+        friend bool operator==(const SceneSymbol &, const SceneSymbol &) = default;
     };
 
     /// @brief A pin's name as it is drawn, with how many it stands for.
@@ -65,12 +69,18 @@ namespace le::schematic
     {
         /// @brief The Net it is named after: a Port's, else the first by name.
         NetId net;
+        /// @brief All of them, that one first.
+        std::vector<NetId> nets;
         std::string name;
         /// @brief It has pins or ports the schematic doesn't show.
         bool leads_on = false;
+        /// @brief How many pins of Instances those are.
+        std::size_t pins_not_shown = 0;
         /// @brief The part of its wires that the Contents' path goes along, as
         /// lines between its corners and junctions.
         std::vector<GridLine> on_path;
+
+        friend bool operator==(const SceneNet &, const SceneNet &) = default;
     };
 
     /// @brief One occurrence of a Schematic: graph.nodes[i] is symbols[i], and
@@ -85,6 +95,8 @@ namespace le::schematic
         GridLayout layout;
         /// @brief Where the layout's (0, 0) is, in levels[0]'s.
         GridPoint origin;
+
+        friend bool operator==(const SceneLevel &, const SceneLevel &) = default;
     };
 
     struct Scene
@@ -92,6 +104,8 @@ namespace le::schematic
         /// @brief The top one first, a block's after the one it is in. Empty
         /// when the Contents' Schematic is gone.
         std::vector<SceneLevel> levels;
+
+        friend bool operator==(const Scene &, const Scene &) = default;
     };
 
     struct SceneOptions

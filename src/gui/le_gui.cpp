@@ -13,6 +13,7 @@
 #include "components/settings_panel.hpp"
 #include "components/info_panel.hpp"
 #include "components/reports_panel.hpp"
+#include "components/schematic_panel.hpp"
 #include "components/design_saver.hpp"
 #include "components/file_dialog.hpp"
 #include "components/compact_button.hpp"
@@ -507,6 +508,7 @@ namespace le::gui
         constexpr const char *kSettingsWindowTitle = "Settings";
         constexpr const char *kInfoWindowTitle = "Info";
         constexpr const char *kReportsWindowTitle = "Reports";
+        constexpr const char *kSchematicWindowTitle = "Schematic";
         constexpr const char *kLayoutWindowTitle = "Layout";
 
         // The dark gray line separating
@@ -691,6 +693,9 @@ namespace le::gui
             panels.add({kInfoWindowTitle, kInfoWindowTitle, DockSlot::LEFT_BOTTOM, [&provider] { draw_info_panel(provider); }});
             panels.add({kReportsWindowTitle, kReportsWindowTitle, DockSlot::BOTTOM,
                         [&provider, reports = std::make_shared<ReportsPanel>()] { reports->draw(provider); }, false});
+            // Beside the design view; opened by what is shown in it.
+            panels.add({kSchematicWindowTitle, kSchematicWindowTitle, DockSlot::CENTER,
+                        [&provider, schematic = std::make_shared<SchematicPanel>()] { schematic->draw(provider); }, false});
             for (const ExtensionWindow &registered : extension_windows())
             {
                 const ext::GuiWindow &window = registered.window;
@@ -1299,7 +1304,12 @@ namespace le::gui
                 // unconditionally, even mid-render: the panels' le_* calls
                 // take the handle's lock shared, so they run alongside a
                 // render instead of going blank or blocking behind it.
+                Panel *const schematic = panels.find(kSchematicWindowTitle);
+                if (provider.take_schematic_window_request())
+                    schematic->open = schematic->to_front = true;
                 panels.draw();
+                if (!schematic->open)
+                    provider.set_schematic_in_front(false);
 
                 // Zero window padding - the design view/status bar sizing
                 // below budgets against its own content region's *full*
@@ -1332,6 +1342,8 @@ namespace le::gui
                 ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
                 ImGui::Begin(kLayoutWindowTitle, nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+                    provider.set_schematic_in_front(false);
 
                 const ImVec2 full_panel_avail = ImGui::GetContentRegionAvail();
                 const float full_panel_height = full_panel_avail.y > 1.0f ? full_panel_avail.y : 1.0f;

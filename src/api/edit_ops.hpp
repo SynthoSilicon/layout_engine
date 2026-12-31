@@ -175,6 +175,8 @@ namespace le::edit
     /// @brief Adds one entry - a single piece, or a whole Row, Placement or
     /// Region - to the selection. An error if it doesn't exist.
     std::expected<void, std::string> select_entry(LeHandle &handle, const SelectedObject &entry);
+    /// @brief WriteView::open_schematic.
+    std::expected<void, std::string> open_schematic(LeHandle &handle, DesignId design);
     /// @brief Removes one entry from the selection, if it's there.
     void deselect_entry(LeHandle &handle, const SelectedObject &entry);
     void clear_selection(LeHandle &handle);

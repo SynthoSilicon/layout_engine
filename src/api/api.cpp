@@ -618,6 +618,31 @@ namespace le::edit
 
     std::expected<void, std::string> open_layout(LeHandle &handle, DesignId design) { return open_view(handle, design, true); }
 
+    std::expected<void, std::string> open_schematic(LeHandle &handle, DesignId design)
+    {
+        // More cells than this fill a drawing that no one can read, and take a
+        // second to place; from the ports, what matters can be followed.
+        constexpr size_t kMostInstances = 5000;
+        const Root &root = handle.root;
+        if (!root.get_design(design))
+            return std::unexpected("unknown Design");
+        const SchematicId schematic = root.get_design_schematic(design);
+        if (!root.get_schematic(schematic))
+            return std::unexpected("the Design has no Schematic");
+        // A cell's, made from its pins.
+        if (root.get_schematic_instances(schematic).empty())
+            return std::unexpected("the Design's Schematic has no Instances");
+        schematic::Contents contents(schematic);
+        if (root.get_schematic_instances(schematic).size() <= kMostInstances)
+            contents.add_all(root);
+        else
+            for (const PortId port : root.get_schematic_ports(schematic))
+                contents.add(port);
+        handle.current_schematic_id = schematic;
+        handle.set_schematic_contents(std::move(contents));
+        return {};
+    }
+
     std::expected<void, std::string> read_lef(LeHandle &handle, const std::string &path, const std::string &library)
     {
         LeHandle *const h = &handle;
@@ -1050,7 +1075,7 @@ namespace le::edit
         // Id from before may survive.
         h->root.bump_mutation_version();
         h->command_history.clear_undo_redo();
-        h->schematic_contents = schematic::Contents();
+        h->set_schematic_contents(schematic::Contents());
         h->clear_selection();
         h->current_technology_id = {};
         h->current_abstract_id = {};

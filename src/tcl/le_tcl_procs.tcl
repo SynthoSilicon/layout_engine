@@ -182,7 +182,8 @@ foreach {_le_category _le_names} {
     Abstract {read_lef write_lef}
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
     Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
-        schematic_show schematic_show_path schematic_show_clock schematic_hide schematic_objects schematic_write_svg}
+        schematic_show schematic_show_path schematic_show_clock schematic_hide schematic_open schematic_close schematic_objects
+        schematic_visible schematic_selectable schematic_write_svg}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -1058,8 +1059,8 @@ proc open_design {name args} {
     # A bare `open_design -help` binds "-help" to $name.
     _return_usage_if_help open_design [list $name {*}$args]
     array set opts [_parse_options open_design {-view abstract} $args]
-    if {$opts(-view) ne "abstract" && $opts(-view) ne "layout"} {
-        error "open_design: -view $opts(-view) is not supported - only \"abstract\" or \"layout\" are meaningful"
+    if {$opts(-view) ni {abstract layout schematic}} {
+        error "open_design: -view $opts(-view) is not supported - expected \"abstract\", \"layout\" or \"schematic\""
     }
     set design_id [design_by_name $name]
     if {$design_id == $::kInvalidId} {
@@ -1069,7 +1070,12 @@ proc open_design {name args} {
     # set_current_design_abstract_cmd (Abstract) and set_current_design_layout_cmd
     # (Layout) each deactivate the other's own current-instance tracker
     # as a side effect - see their own api.cpp comments.
-    if {$opts(-view) eq "abstract"} {
+    if {$opts(-view) eq "schematic"} {
+        # In a window of its own: the design view stays as it is.
+        if {[open_schematic_cmd $design_id] != 0} {
+            error "open_design: failed to open design \"$name\": [last_error_cmd]"
+        }
+    } elseif {$opts(-view) eq "abstract"} {
         if {[set_current_design_abstract_cmd $design_id] != 0} {
             error "open_design: failed to select design \"$name\": [last_error_cmd]"
         }
@@ -1085,11 +1091,11 @@ proc open_design {name args} {
     return "design:$name"
 }
 register_command_help open_design \
-    "open_design <name> \[-view abstract|layout\] \[-help\] - Selects <name>'s Design as this session's current view" \
-    "Opens the design <name> as the current view - its abstract (the default) or its layout. A design's name is unique only within its library: when several libraries have one of that name, give it as <library>/<name>. Commands with an -of flag search the current view when it's omitted." \
+    "open_design <name> \[-view abstract|layout|schematic\] \[-help\] - Selects <name>'s Design as this session's current view" \
+    "Opens the design <name> as the current view - its abstract (the default) or its layout; or shows its schematic in the schematic view, and makes it the current one. A design's name is unique only within its library: when several libraries have one of that name, give it as <library>/<name>. Commands with an -of flag search the current view when it's omitted." \
     {
         {<name> {type str required 1 description {Name of the Design to open, or <library>/<name> if several libraries have one}}}
-        {-view {type str required 0 description {"abstract" (the default) or "layout"}}}
+        {-view {type str required 0 description {"abstract" (the default), "layout" or "schematic"}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
@@ -1424,7 +1430,8 @@ register_command_help deselect_all \
 
 # get_selection/select, the script-driven counterpart to
 # select_all/deselect_all/a real mouse click. Only
-# shape:/wire:/row:/placement:/region: tokens and those of classes drawn
+# shape:/wire:/row:/placement:/region: and instance:/net:/pin:/port: tokens
+# and those of classes drawn
 # through a Render declaration (an extension's, such as hello_marker:) are
 # meaningful (the kinds WriteView::select takes) - selecting a shape: or
 # wire: token selects every one of its pieces, not one piece,
@@ -1448,7 +1455,7 @@ proc get_selection {args} {
 }
 register_command_help get_selection \
     "get_selection \[-help\] - Returns the current selection as a list of tokens" \
-    "Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, or an extension object's such as hello_marker:), each object once - the form select accepts." \
+    "Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, instance:, net:, pin:, port:, or an extension object's such as hello_marker:), each object once - the form select accepts. Netlist objects selected in another schematic than the current one are left out, as their names don't hold there." \
     {
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -1464,7 +1471,7 @@ proc select {args} {
         foreach token [_token_list $arg] {
             set status [select_cmd $token]
             if {$status == 2} {
-                error "select: unrecognized token \"$token\" (expected a shape:/wire:/route:/physical_port:/row:/placement:/region: token, or an extension object's drawn in the layout)"
+                error "select: unrecognized token \"$token\" (expected a shape:/wire:/route:/physical_port:/row:/placement:/region:/instance:/net:/pin:/port: token, or an extension object's drawn in the layout)"
             } elseif {$status != 0} {
                 error "select: failed to select \"$token\": [last_error_cmd]"
             }
@@ -1474,9 +1481,9 @@ proc select {args} {
 }
 register_command_help select \
     "select <tokens> \[-help\] - Adds the given objects to the current selection" \
-    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object." \
+    "Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object. An instance:, net:, pin: or port: token selects what the schematic view shows of it." \
     {
-        {<tokens> {type token... required 1 description {One or more shape:/wire:/route:/physical_port:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
+        {<tokens> {type token... required 1 description {One or more shape:/wire:/route:/physical_port:/row:/placement:/region:/instance:/net:/pin:/port: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1])}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
@@ -1561,6 +1568,87 @@ register_command_help schematic_hide \
     "Hides the given instances, with all that is shown inside them, and ports. The design doesn't change." \
     {
         {<objects> {type token... required 1 description {A list of instance: or port: tokens}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_open {args} {
+    _return_usage_if_help schematic_open $args
+    if {[llength $args] != 1} {
+        error "schematic_open: expected one list of blocks, got \"$args\""
+    }
+    if {[schematic_open_cmd [_token_list [lindex $args 0]] 1] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_open \
+    "schematic_open <blocks> \[-help\] - Shows what is inside blocks, in the schematic view" \
+    "Shows each block's inside in place: what was shown there when it was last open, else all of it. A block that the view doesn't show is added." \
+    {
+        {<blocks> {type token... required 1 description {A list of instance: tokens of blocks that have a netlist}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_close {args} {
+    _return_usage_if_help schematic_close $args
+    if {[llength $args] != 1} {
+        error "schematic_close: expected one list of blocks, got \"$args\""
+    }
+    if {[schematic_open_cmd [_token_list [lindex $args 0]] 0] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_close \
+    "schematic_close <blocks> \[-help\] - Shows opened blocks as one symbol each again" \
+    "Closes blocks that schematic_open, or showing something inside them, has opened. What they showed is kept for when they are opened again." \
+    {
+        {<blocks> {type token... required 1 description {A list of instance: tokens}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc _schematic_layer {command selectable names arguments} {
+    if {[llength $arguments] ni {1 2}} {
+        error "$command: expected a row and optionally true or false, got \"$arguments\""
+    }
+    lassign $arguments name value
+    if {[llength $arguments] == 1} {
+        set value -1
+    } elseif {![string is boolean -strict $value]} {
+        error "$command: expected true or false, got \"$value\""
+    } else {
+        set value [expr {$value ? 1 : 0}]
+    }
+    set state [schematic_layer_cmd $name $selectable $value]
+    if {$state < 0} {
+        error "$command: unknown row \"$name\" - expected one of $names"
+    }
+    return [expr {$state ? "true" : "false"}]
+}
+
+proc schematic_visible {args} {
+    _return_usage_if_help schematic_visible $args
+    return [_schematic_layer schematic_visible 0 {cells blocks ports nets pins cell_names cell_types net_names} $args]
+}
+register_command_help schematic_visible \
+    "schematic_visible <row> \[<visible>\] \[-help\] - Returns, or sets, whether the schematic window shows a kind of object or text" \
+    "The rows are those of the Layers panel while the schematic window is in front. All are shown at first except net_names." \
+    {
+        {<row> {type str required 1 description {One of cells, blocks, ports, nets, pins (their names), cell_names, cell_types, net_names}}}
+        {<visible> {type bool required 0 description {true to show, false to hide; left out, nothing changes}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_selectable {args} {
+    _return_usage_if_help schematic_selectable $args
+    return [_schematic_layer schematic_selectable 1 {cells blocks ports nets pins} $args]
+}
+register_command_help schematic_selectable \
+    "schematic_selectable <row> \[<selectable>\] \[-help\] - Returns, or sets, whether a click in the schematic window selects a kind of object" \
+    "The rows are those of the Layers panel while the schematic window is in front. What is hidden can't be selected either." \
+    {
+        {<row> {type str required 1 description {One of cells, blocks, ports, nets, pins}}}
+        {<selectable> {type bool required 0 description {true to select it by a click, false not to; left out, nothing changes}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

@@ -1,0 +1,466 @@
+#include "components/schematic_panel.hpp"
+
+#include "gui_provider.hpp"
+
+#include <gtest/gtest.h>
+#include <imgui.h>
+
+#include "../../test_support/scratch_dir.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <string>
+#include <thread>
+#include <variant>
+#include <vector>
+
+using namespace le;
+using namespace le::schematic;
+using le::gui::GuiProvider;
+using le::gui::SchematicPanel;
+
+namespace
+{
+    // The clock tree of the Tcl tests: `top` with a buffer b, a clock gate g,
+    // registers r0 to r2 and a block u.
+    struct SchematicWindow : ::testing::Test
+    {
+        Session session;
+        LeHandle *handle = session.handle();
+        SchematicId top;
+        DesignId top_design;
+
+        SchematicWindow()
+        {
+            WriteView view = session.write();
+            EXPECT_TRUE(view.read_lef(SCHEMATIC_FIXTURES_DIR "/clock_tree.lef", "cells").has_value());
+            const std::vector<std::string> files{SCHEMATIC_FIXTURES_DIR "/clock_tree.v"};
+            EXPECT_TRUE(view.read_verilog(files, true, "work").has_value());
+            top_design = design(view.root(), "top");
+            top = view.root().get_design_schematic(top_design);
+        }
+
+        static DesignId design(const Root &root, const std::string &name)
+        {
+            for (const DesignId id : root.get_design_ids())
+                if (root.get_design(id)->name == name)
+                    return id;
+            ADD_FAILURE() << "no design " << name;
+            return {};
+        }
+        OccurrenceOf<InstanceId> instance(const std::string &name) const
+        {
+            const ReadView view(handle);
+            return {view.root().get_instance_by_name(top, name), {}};
+        }
+        NetId net(const std::string &name) const
+        {
+            const ReadView view(handle);
+            return view.root().get_net_by_name(top, name);
+        }
+        void show(const std::vector<std::string> &names)
+        {
+            Contents contents(top);
+            for (const std::string &name : names)
+                contents.add(instance(name));
+            session.write().set_schematic_contents(std::move(contents));
+        }
+    };
+
+    std::vector<std::string> symbol_names(const Scene &scene)
+    {
+        std::vector<std::string> names;
+        for (const SceneLevel &level : scene.levels)
+            for (const SceneSymbol &symbol : level.symbols)
+                names.push_back(symbol.name);
+        std::ranges::sort(names);
+        return names;
+    }
+    using Names = std::vector<std::string>;
+}
+
+TEST_F(SchematicWindow, SaysWhatToDoWhenThereIsNothingToShow)
+{
+    GuiProvider provider(handle);
+    EXPECT_TRUE(provider.schematic_view().scene->levels.empty());
+    EXPECT_NE(provider.schematic_view().message, "");
+    EXPECT_FALSE(provider.schematic_view().placing);
+}
+
+TEST_F(SchematicWindow, TheBrowserOffersDesignsWithANetlist)
+{
+    GuiProvider provider(handle);
+    std::vector<std::string> with;
+    for (const auto &library : provider.libraries())
+        for (const auto &entry : library.designs)
+            if (entry.has_schematic)
+                with.push_back(entry.name);
+    std::ranges::sort(with);
+    EXPECT_EQ(with, (Names{"block", "top"}));
+
+    provider.open_design_schematic(top_design);
+    EXPECT_EQ(provider.schematic_view().design, "top");
+    EXPECT_EQ(symbol_names(*provider.schematic_view().scene), (Names{"b", "clk", "d", "en", "g", "q", "r0", "r1", "r2", "u"}));
+}
+
+// The scene is saved, and made from the netlist, the contents and which
+// database it is.
+TEST_F(SchematicWindow, AnEditOfTheNetlistMakesANewScene)
+{
+    show({"r0", "r1"});
+    GuiProvider provider(handle);
+    ASSERT_EQ(symbol_names(*provider.schematic_view().scene), (Names{"r0", "r1"}));
+    const uint64_t before = provider.schematic_view().scene_number;
+    EXPECT_EQ(provider.schematic_view().scene_number, before); // unchanged, not made again
+
+    const InstanceId gone = instance("r0").id;
+    ASSERT_TRUE(session.write("delete").delete_instance(gone).has_value());
+    EXPECT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r1"});
+    EXPECT_NE(provider.schematic_view().scene_number, before);
+    ASSERT_EQ(session.write().undo(), true);
+    EXPECT_EQ(symbol_names(*provider.schematic_view().scene), (Names{"r0", "r1"}));
+}
+
+TEST_F(SchematicWindow, OtherContentsMakeANewScene)
+{
+    show({"r0"});
+    GuiProvider provider(handle);
+    ASSERT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r0"});
+    const uint64_t version = provider.schematic_view().contents_version;
+    show({"r1", "r2"});
+    EXPECT_EQ(symbol_names(*provider.schematic_view().scene), (Names{"r1", "r2"}));
+    EXPECT_NE(provider.schematic_view().contents_version, version);
+}
+
+TEST_F(SchematicWindow, AnotherDatabaseMakesANewScene)
+{
+    show({"r0"});
+    GuiProvider provider(handle);
+    ASSERT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r0"});
+    const std::string path = le::test::scratch_path("schematic_window.led");
+    ASSERT_TRUE(session.write().write_db(path).has_value());
+    // Reading a database takes an empty one.
+    {
+        WriteView view = session.write();
+        const auto libraries = view.root().get_library_ids();
+        for (const LibraryId library : std::vector<LibraryId>(libraries.begin(), libraries.end()))
+            ASSERT_TRUE(view.delete_library(library).has_value());
+        const auto technologies = view.root().get_technology_ids();
+        for (const TechnologyId technology : std::vector<TechnologyId>(technologies.begin(), technologies.end()))
+            ASSERT_TRUE(view.delete_technology(technology).has_value());
+    }
+    EXPECT_TRUE(provider.schematic_view().scene->levels.empty());
+    EXPECT_NE(provider.schematic_view().message, "");
+
+    ASSERT_TRUE(session.write().read_db(path).has_value());
+    EXPECT_NE(provider.schematic_view().message, ""); // what was shown is forgotten
+    const DesignId read_back = design(session.read().root(), "top");
+    provider.open_design_schematic(read_back);
+    EXPECT_EQ(provider.schematic_view().message, "");
+    EXPECT_EQ(provider.schematic_view().scene->levels.front().symbols.size(), 10u);
+}
+
+// What is drawn stays until the larger scene, placed on another thread, is done.
+TEST_F(SchematicWindow, ALargeSceneIsPlacedMeanwhile)
+{
+    {
+        WriteView view = session.write();
+        const DesignId cell = design(view.root(), "BUF");
+        for (int i = 0; i < 150; ++i)
+            ASSERT_TRUE(view.create_instance({.schematic = top, .name = "x" + std::to_string(i), .reference_design = cell}).has_value());
+    }
+    show({"r0"});
+    GuiProvider provider(handle);
+    ASSERT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r0"});
+    provider.open_design_schematic(top_design);
+    const GuiProvider::SchematicView &view = provider.schematic_view();
+    EXPECT_TRUE(view.placing);
+    EXPECT_TRUE(provider.session_is_busy()); // a click would wait for it
+    EXPECT_EQ(symbol_names(*view.scene), Names{"r0"});
+    for (int i = 0; i < 2000 && provider.schematic_view().placing; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT_FALSE(view.placing);
+    EXPECT_FALSE(provider.session_is_busy());
+    EXPECT_EQ(view.scene->levels.front().symbols.size(), 160u);
+}
+
+TEST_F(SchematicWindow, SelectsWithTheSchematicAsTheCurrentOne)
+{
+    show({"r0", "r1"});
+    GuiProvider provider(handle);
+    provider.select_in_schematic({{instance("r0").id, {}}}, false);
+    provider.select_in_schematic({{net("n0"), {}}}, true);
+    EXPECT_EQ(provider.schematic_view().selected, (std::vector<SchematicObject>{{instance("r0").id, {}}, {net("n0"), {}}}));
+    EXPECT_EQ(session.read().current_schematic(), top);
+    provider.select_in_schematic({}, false);
+    EXPECT_TRUE(provider.schematic_view().selected.empty());
+}
+
+TEST_F(SchematicWindow, AsksForItsWindowWhenItsContentsAreSet)
+{
+    GuiProvider provider(handle);
+    provider.refresh();
+    EXPECT_FALSE(provider.take_schematic_window_request());
+    show({"r0"});
+    provider.refresh();
+    EXPECT_TRUE(provider.take_schematic_window_request());
+    EXPECT_FALSE(provider.take_schematic_window_request());
+    provider.refresh();
+    EXPECT_FALSE(provider.take_schematic_window_request());
+}
+
+namespace
+{
+    // The panel in a window of 800 by 600 at the screen's corner, with a mouse.
+    struct PanelTest : SchematicWindow
+    {
+        GuiProvider provider{handle};
+        SchematicPanel panel;
+
+        PanelTest()
+        {
+            ImGui::CreateContext();
+            ImGuiIO &io = ImGui::GetIO();
+            io.IniFilename = nullptr;
+            io.DisplaySize = ImVec2(800, 600);
+            io.DeltaTime = 1.0f / 60.0f;
+            unsigned char *pixels = nullptr;
+            int width = 0, height = 0;
+            io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        }
+        ~PanelTest() override { ImGui::DestroyContext(); }
+
+        void frame()
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({800, 600});
+            ImGui::Begin("Schematic", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+            panel.draw(provider);
+            ImGui::End();
+            ImGui::Render();
+        }
+        void move(const ImVec2 &to)
+        {
+            ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+            frame();
+        }
+        void button(ImGuiMouseButton which, bool down)
+        {
+            ImGui::GetIO().AddMouseButtonEvent(which, down);
+            frame();
+        }
+        void click(const ImVec2 &at)
+        {
+            // Long after the last one, so that it is no double-click.
+            ImGui::GetIO().DeltaTime = 5;
+            move(at);
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            button(ImGuiMouseButton_Left, true);
+            button(ImGuiMouseButton_Left, false);
+            frame();
+        }
+        void double_click(const ImVec2 &at)
+        {
+            click(at);
+            button(ImGuiMouseButton_Left, true);
+            button(ImGuiMouseButton_Left, false);
+            frame();
+        }
+        void drag(ImGuiMouseButton which, const ImVec2 &from, const ImVec2 &to)
+        {
+            move(from);
+            button(which, true);
+            move(to);
+            button(which, false);
+            frame();
+        }
+        void key(ImGuiKey which)
+        {
+            ImGui::GetIO().AddKeyEvent(which, true);
+            frame();
+            ImGui::GetIO().AddKeyEvent(which, false);
+            frame();
+        }
+
+        const Scene &scene() { return *provider.schematic_view().scene; }
+        // The middle of a symbol of the top, on the screen.
+        ImVec2 middle(const std::string &name)
+        {
+            const SceneLevel &level = scene().levels.front();
+            const auto i = static_cast<size_t>(std::ranges::find(level.symbols, name, &SceneSymbol::name) - level.symbols.begin());
+            if (i == level.symbols.size())
+            {
+                ADD_FAILURE() << "no symbol " << name;
+                return {};
+            }
+            const GridPoint at = level.layout.nodes[i];
+            return panel.to_screen(at.x + level.graph.nodes[i].width / 2.0, at.y - 1.0 + level.graph.nodes[i].rows);
+        }
+        std::vector<SchematicObject> selected() { return provider.schematic_view().selected; }
+        SchematicObject object(const std::string &name) const { return {instance(name).id, {}}; }
+    };
+}
+
+TEST_F(PanelTest, FitsWhatItShows)
+{
+    show({"r0", "r1", "r2"});
+    frame();
+    for (const char *name : {"r0", "r1", "r2"})
+    {
+        const ImVec2 at = middle(name);
+        EXPECT_GT(at.x, 0);
+        EXPECT_LT(at.x, 800);
+        EXPECT_GT(at.y, 0);
+        EXPECT_LT(at.y, 600);
+    }
+}
+
+TEST_F(PanelTest, ClicksAndDragsSelect)
+{
+    show({"r0", "r1", "r2"});
+    frame();
+    click(middle("r0"));
+    EXPECT_EQ(selected(), std::vector{object("r0")});
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    click(middle("r2"));
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+    EXPECT_EQ(selected(), (std::vector{object("r0"), object("r2")}));
+
+    drag(ImGuiMouseButton_Left, {12, 12}, {788, 588});
+    for (const char *name : {"r0", "r1", "r2"})
+        EXPECT_EQ(std::ranges::count(selected(), object(name)), 1) << name;
+    click({12, 12}); // nothing there
+    EXPECT_TRUE(selected().empty());
+}
+
+TEST_F(PanelTest, WhatIsNotSelectableIsNotSelected)
+{
+    show({"r0"});
+    session.write().set_schematic_layer_selectable(SchematicLayer::CELLS, false);
+    frame();
+    click(middle("r0"));
+    EXPECT_TRUE(selected().empty());
+}
+
+TEST_F(PanelTest, ZoomsAboutTheMouseAndPans)
+{
+    show({"r0", "r1"});
+    frame();
+    const ImVec2 at = middle("r0");
+    const float apart = middle("r1").x - at.x;
+    move(at);
+    ImGui::GetIO().AddMouseWheelEvent(0, 2);
+    frame();
+    EXPECT_NEAR(middle("r0").x, at.x, 0.5);
+    EXPECT_NEAR(middle("r0").y, at.y, 0.5);
+    EXPECT_GT(middle("r1").x - middle("r0").x, apart * 1.2f);
+
+    drag(ImGuiMouseButton_Middle, {400, 300}, {450, 320});
+    EXPECT_NEAR(middle("r0").x, at.x + 50, 0.5);
+    EXPECT_NEAR(middle("r0").y, at.y + 20, 0.5);
+
+    key(ImGuiKey_F);
+    EXPECT_GT(middle("r0").x, 0);
+    EXPECT_LT(middle("r1").x, 800);
+    EXPECT_TRUE(selected().empty());
+}
+
+TEST_F(PanelTest, ADoubleClickOpensABlockWhereItIsAndClosesIt)
+{
+    show({"r2", "u"});
+    frame();
+    const OccurrenceOf<InstanceId> block = instance("u");
+    const ImVec2 before = middle("u");
+    double_click(before);
+    ASSERT_TRUE(session.read().schematic_contents().is_open(block));
+    ASSERT_EQ(scene().levels.size(), 2u);
+    frame();
+    // Its top left corner hasn't moved, so its middle is right of where it was.
+    EXPECT_GE(middle("u").x, before.x);
+    EXPECT_GE(middle("u").y, before.y);
+
+    // On its edge, above the cells in it.
+    const SceneLevel &level = scene().levels[0];
+    const auto i = static_cast<size_t>(std::ranges::find(level.symbols, "u", &SceneSymbol::name) - level.symbols.begin());
+    double_click(panel.to_screen(level.layout.nodes[i].x + 0.5, level.layout.nodes[i].y - 0.8));
+    EXPECT_FALSE(session.read().schematic_contents().is_open(block));
+}
+
+TEST_F(PanelTest, ADoubleClickOnANetShowsTheRestOfIt)
+{
+    show({"r0"});
+    frame();
+    const SceneLevel &level = scene().levels.front();
+    const auto n = static_cast<size_t>(std::ranges::find(level.nets, "n0", &SceneNet::name) - level.nets.begin());
+    ASSERT_LT(n, level.nets.size());
+    ASSERT_FALSE(level.layout.nets[n].lines.empty());
+    const GridLine line = level.layout.nets[n].lines.front();
+    double_click(panel.to_screen((line.a.x + line.b.x) / 2.0, (line.a.y + line.b.y) / 2.0));
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1"}));
+}
+
+// One that changes nothing leaves nothing behind: what is shown next is fitted.
+TEST_F(PanelTest, OtherContentsAreFittedAfterADoubleClickOnACell)
+{
+    show({"r0", "r1", "r2"});
+    frame();
+    double_click(middle("r2"));
+    drag(ImGuiMouseButton_Middle, {400, 300}, {40, 20});
+    show({"b", "r2"});
+    frame();
+    const SceneLevel &level = scene().levels.front();
+    const ImVec2 low = panel.to_screen(0, 0), high = panel.to_screen(level.layout.width, level.layout.height);
+    EXPECT_NEAR((low.x + high.x) / 2, 400, 1);
+    EXPECT_NEAR((low.y + high.y) / 2, 300, 1);
+}
+
+TEST_F(PanelTest, OtherContentsAreFittedAfterADoubleClickOnAWholeNet)
+{
+    show({"r0", "r1"});
+    frame();
+    const SceneLevel &level = scene().levels.front();
+    const auto n = static_cast<size_t>(std::ranges::find(level.nets, "n0", &SceneNet::name) - level.nets.begin());
+    ASSERT_LT(n, level.nets.size());
+    ASSERT_FALSE(level.nets[n].leads_on);
+    const GridLine line = level.layout.nets[n].lines.front();
+    double_click(panel.to_screen((line.a.x + line.b.x) / 2.0, (line.a.y + line.b.y) / 2.0));
+    drag(ImGuiMouseButton_Middle, {400, 300}, {40, 20});
+    show({"b", "r0"});
+    frame();
+    const SceneLevel &after = scene().levels.front();
+    EXPECT_NEAR((panel.to_screen(0, 0).x + panel.to_screen(after.layout.width, 0).x) / 2, 400, 1);
+}
+
+TEST_F(PanelTest, ADoubleClickTakesAGroupApart)
+{
+    show({"r0", "r1", "r2"});
+    Contents contents = session.read().schematic_contents();
+    contents.group({}, {instance("r0").id, instance("r1").id, instance("r2").id});
+    session.write().set_schematic_contents(contents);
+    frame();
+    ASSERT_EQ(scene().levels.front().symbols.size(), 1u);
+    double_click(middle(scene().levels.front().symbols.front().name));
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1", "r2"}));
+}
+
+// The mouse over things that go while it is there.
+TEST_F(PanelTest, DrawsAfterTheObjectsAreGone)
+{
+    show({"r0", "r1"});
+    frame();
+    click(middle("r0"));
+    const ImVec2 at = middle("r0");
+    for (const char *name : {"r0", "r1"})
+    {
+        const InstanceId gone = instance(name).id;
+        ASSERT_TRUE(session.write("delete").delete_instance(gone).has_value());
+        move(at);
+    }
+    EXPECT_TRUE(selected().empty());
+    double_click(at);
+    const std::expected<bool, std::string> undone = session.write().undo();
+    ASSERT_EQ(undone, true);
+    frame();
+    EXPECT_EQ(symbol_names(scene()), Names{"r1"});
+}
