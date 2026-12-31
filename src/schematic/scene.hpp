@@ -1,0 +1,92 @@
+#pragma once
+
+// A schematic ready to be drawn: the symbols of what a Contents shows, the
+// nets between them, and where all of it goes.
+
+#include "contents.hpp"
+#include "grid_layout.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace le::schematic
+{
+    enum class SymbolKind : std::uint8_t
+    {
+        CELL,       // an Instance with nothing inside
+        BLOCK,      // one that can be opened
+        OPEN_BLOCK, // one shown with what is inside it, a level of its own
+        INPUT_PORT, // an INOUT Port too
+        OUTPUT_PORT,
+    };
+
+    struct ScenePin
+    {
+        Side side = Side::LEFT;
+        int row = 0;
+        /// @brief An Instance's Pin; invalid on a port's symbol.
+        PinId pin;
+        std::string name;
+        /// @brief The constant it is tied to, such as 0 or 1; else empty.
+        /// Supplies and constants are shown at the pin, never wired.
+        std::string tied_to;
+    };
+
+    struct SceneSymbol
+    {
+        SymbolKind kind = SymbolKind::CELL;
+        /// @brief Invalid for a port's symbol.
+        InstanceId instance;
+        /// @brief Of a port's symbol.
+        PortId port;
+        std::string name;
+        /// @brief The Design an Instance is of.
+        std::string reference;
+        std::vector<ScenePin> pins;
+        /// @brief An OPEN_BLOCK's inside, as an index into Scene::levels.
+        std::uint32_t level = 0;
+    };
+
+    /// @brief The Nets of one Schematic that are one signal.
+    struct SceneNet
+    {
+        /// @brief The Net it is named after: a Port's, else the first by name.
+        NetId net;
+        std::string name;
+        /// @brief It has pins or ports the schematic doesn't show.
+        bool leads_on = false;
+    };
+
+    /// @brief One occurrence of a Schematic: graph.nodes[i] is symbols[i], and
+    /// graph.nets[i] is nets[i].
+    struct SceneLevel
+    {
+        Occurrence occurrence;
+        SchematicId schematic;
+        std::vector<SceneSymbol> symbols;
+        std::vector<SceneNet> nets;
+        GridGraph graph;
+        GridLayout layout;
+        /// @brief Where the layout's (0, 0) is, in levels[0]'s.
+        GridPoint origin;
+    };
+
+    struct Scene
+    {
+        /// @brief The top one first, a block's after the one it is in. Empty
+        /// when the Contents' Schematic is gone.
+        std::vector<SceneLevel> levels;
+    };
+
+    struct SceneOptions
+    {
+        /// @brief A character's width in grid units, which symbols are sized for.
+        double character_width = 0.6;
+        GridOptions grid{.node_gap = 2};
+    };
+
+    /// @brief Builds and lays out what `contents` shows. The caller holds the
+    /// lock on `root`.
+    Scene build_scene(const Root &root, const Contents &contents, const SceneOptions &options = {});
+}

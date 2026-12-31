@@ -27,6 +27,7 @@ module details there, not here.
 | `src/database/`, `codegen/` | the object-pool database, generated from `schema.py`; connectivity across hierarchy | `database.md` |
 | `src/geometry/`, `src/core/` | geometry over the database's shapes; header-only code several modules share | `geometry.md` |
 | `src/pipelines/` | the render pipeline | `pipelines.md` |
+| `src/schematic/` | what a schematic view shows, and its placement and wiring | `schematic.md` |
 | `src/io/` | LEF/DEF, SystemVerilog, SPEF, the native `.led` format | `io.md` |
 | `src/editing/`, `src/api/` | undo/redo; the C++ API (`views.hpp`) and `le::edit` ops every front end calls | `api.md` |
 | `src/tcl/` | the Tcl commands and `le_shell` | `tcl.md` |
