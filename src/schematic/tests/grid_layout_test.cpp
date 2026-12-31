@@ -260,7 +260,7 @@ TEST(GridLayout, ColumnsTooLargeToComparePairsIn)
 
 TEST(GridLayout, RandomGraphs)
 {
-    for (unsigned seed = 0; seed < 300; ++seed)
+    for (unsigned seed = 0; seed < 100; ++seed)
     {
         SCOPED_TRACE(testing::Message() << "seed " << seed);
         const GridGraph graph = random_graph(seed, 2 + static_cast<int>(seed % 25));

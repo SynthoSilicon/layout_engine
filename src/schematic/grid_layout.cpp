@@ -493,7 +493,7 @@ namespace le::schematic
                 std::minstd_rand random; // always the same numbers
                 std::size_t fewest = std::numeric_limits<std::size_t>::max();
                 std::vector<std::vector<int>> best;
-                for (std::size_t start = 0; start < starts; ++start)
+                for (std::size_t start = 0; start < starts && fewest > 0; ++start)
                 {
                     if (start > 0)
                         for (std::vector<int> &column : columns_)

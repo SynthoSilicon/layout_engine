@@ -72,8 +72,8 @@ Release build, cells from gate-level netlists:
 (`schematic_profile`, which also draws the result as SVG.)
 
 Looking at both neighbouring columns while sorting, after a few sweeps that
-look at one, took the 853-symbol case from 89,297 crossings to 54,221. Lining registers up,
-even swaps and new starts then took it to 49,845. Of 15 views of three
+look at one, took the 853-symbol case from 89,297 crossings to 54,221.
+Lining registers up, even swaps and new starts then took it to 49,845. Of 15 views of three
 netlists, of 12 to 2,500 cells, 11 have fewer crossings than before those, one
 as many, and three, all of one netlist, more: 57,576 to 62,221 at 850 cells,
 under 1 % at 200 and 2,251.
