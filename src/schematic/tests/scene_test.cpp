@@ -372,3 +372,45 @@ TEST(SchematicScene, AGroupOfDifferentCellsAndAClosedOneOfBlocks)
     EXPECT_EQ(group.reference, "2 cells");
     EXPECT_EQ(group.pins.size(), 4u); // a, z, A and Z: names stay apart
 }
+
+TEST(SchematicScene, AChosenPathIsInOneRow)
+{
+    // Three gates in a row; the first also drives the last, whose path input
+    // is the lower one.
+    Netlist design;
+    const DesignId nand = design.cell("NAND3", {"A", "B", "C"});
+    const SchematicId top = design.module("TOP").second;
+    const InstanceId u0 = design.place(top, nand, "u0", {{"A", "in"}, {"B", "x0"}, {"C", "x1"}, {"Z", "n0"}});
+    const InstanceId u1 = design.place(top, nand, "u1", {{"A", "x2"}, {"B", "x3"}, {"C", "n0"}, {"Z", "n1"}});
+    const InstanceId u2 = design.place(top, nand, "u2", {{"A", "n0"}, {"B", "x4"}, {"C", "n1"}, {"Z", "out"}});
+    const auto pin_of = [&](InstanceId instance, const std::string &name) -> OccurrenceOf<PinId>
+    {
+        for (const PinId pin : design.root.get_instance_pins(instance))
+            if (design.root.get_pin(pin)->name == name)
+                return {pin, {}};
+        return {};
+    };
+    Contents contents(top);
+    contents.add_all(design.root);
+    contents.set_path({pin_of(u0, "A"), pin_of(u0, "Z"), pin_of(u1, "C"), pin_of(u1, "Z"), pin_of(u2, "C"), pin_of(u2, "Z")});
+    const auto y_of = [](const SceneLevel &level, const std::string &name, const std::string &pin_name)
+    {
+        const SceneSymbol &at = *symbol(level, name);
+        return level.layout.nodes[static_cast<std::size_t>(&at - level.symbols.data())].y + kRowPitch * pin(at, pin_name)->row;
+    };
+    const Scene scene = checked_scene(design.root, contents);
+    const SceneLevel &level = scene.levels[0];
+    ASSERT_EQ(level.graph.spine.size(), 3u);
+    for (const char *name : {"u0", "u1", "u2"})
+        EXPECT_EQ(y_of(level, name, "Z"), y_of(level, "u0", "Z")) << name;
+    EXPECT_EQ(y_of(level, "u1", "C"), y_of(level, "u0", "Z"));
+    EXPECT_EQ(y_of(level, "u2", "C"), y_of(level, "u0", "Z"));
+
+    // What is gone, or not shown, is left out of it.
+    design.root.delete_instance(u1);
+    EXPECT_EQ(checked_scene(design.root, contents).levels[0].graph.spine.size(), 2u);
+    contents.remove(OccurrenceOf<InstanceId>{u0, {}});
+    EXPECT_EQ(checked_scene(design.root, contents).levels[0].graph.spine.size(), 1u);
+    contents.set_path({});
+    EXPECT_TRUE(checked_scene(design.root, contents).levels[0].graph.spine.empty());
+}

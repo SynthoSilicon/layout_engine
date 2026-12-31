@@ -193,11 +193,14 @@ namespace le::schematic
                 return false;
             }
 
-            // Puts the input of a cell with one wired input and one wired
-            // output across from the output. A path runs straight through its
-            // cells then, where it would climb by the rows between the two.
-            void straighten_through(SceneSymbol &symbol, const std::vector<NetId> &nets, Signals &signals, const Occurrence &occurrence) const
+            // Puts the input that a path takes through a cell across from its
+            // output, so that it runs straight, where it would climb by the
+            // rows between the two. Off a path, does so for a cell with one
+            // wired input and one wired output.
+            void straighten_through(SceneSymbol &symbol, const std::vector<NetId> &nets, const std::unordered_set<PinId> &path, Signals &signals,
+                                    const Occurrence &occurrence) const
             {
+                const bool on_path = std::ranges::any_of(symbol.pins, [&](const ScenePin &pin) { return path.contains(pin.pin); });
                 std::optional<std::size_t> through[2];
                 std::vector<std::size_t> inputs;
                 for (std::size_t i = 0; i < symbol.pins.size(); ++i)
@@ -205,7 +208,7 @@ namespace le::schematic
                     const int side = symbol.pins[i].side == Side::RIGHT;
                     if (side == 0)
                         inputs.push_back(i);
-                    if (!pin_is_wired(signals, occurrence, {symbol.instance}, nets[i], symbol.pins[i].side))
+                    if (!(on_path ? path.contains(symbol.pins[i].pin) : pin_is_wired(signals, occurrence, {symbol.instance}, nets[i], symbol.pins[i].side)))
                         continue;
                     if (through[side])
                         return;
@@ -213,10 +216,9 @@ namespace le::schematic
                 }
                 if (!through[0] || !through[1])
                     return;
-                // Its rows go to the inputs in their order, but for that one.
-                const int first = symbol.pins[inputs.front()].row;
-                const int row = std::clamp(symbol.pins[*through[1]].row, first, first + static_cast<int>(inputs.size()) - 1);
-                int next = first;
+                // The other inputs keep their order in the rows it leaves.
+                const int row = symbol.pins[*through[1]].row;
+                int next = symbol.pins[inputs.front()].row;
                 for (const std::size_t i : inputs)
                     if (i != *through[0])
                     {
@@ -224,6 +226,30 @@ namespace le::schematic
                         symbol.pins[i].row = next++;
                     }
                 symbol.pins[*through[0]].row = row;
+            }
+
+            // The cells the path goes through, with the rows it does so at.
+            static std::vector<SpineStep> spine(const SceneLevel &level, const std::vector<PinId> &path)
+            {
+                std::unordered_map<PinId, std::pair<std::uint32_t, const ScenePin *>> at;
+                for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
+                    if (level.symbols[node].kind != SymbolKind::GROUP)
+                        for (const ScenePin &pin : level.symbols[node].pins)
+                            at.emplace(pin.pin, std::pair(node, &pin));
+                std::vector<SpineStep> steps;
+                for (const PinId id : path)
+                {
+                    const auto it = at.find(id);
+                    if (it == at.end())
+                        continue;
+                    const auto &[node, pin] = it->second;
+                    // Its output, after its input.
+                    if (pin->side == Side::RIGHT && !steps.empty() && steps.back().node == node)
+                        steps.back().out_row = pin->row;
+                    else
+                        steps.push_back({node, pin->row, pin->row});
+                }
+                return steps;
             }
 
             // One symbol for several Instances. A pin name has a pin for each
@@ -385,6 +411,12 @@ namespace le::schematic
                     const InstanceData *data = root_.get_instance(instance);
                     return data && data->schematic == schematic && shown.contains(instance);
                 };
+                std::vector<PinId> path;
+                for (const OccurrenceOf<PinId> &pin : contents_.path())
+                    if (pin.occurrence == occurrence)
+                        path.push_back(pin.id);
+                const std::unordered_set<PinId> on_path(path.begin(), path.end());
+
                 // Each group's members that are there, by the first of them,
                 // and the others, which it stands for.
                 std::unordered_map<InstanceId, std::vector<InstanceId>> group_at;
@@ -440,7 +472,7 @@ namespace le::schematic
                         shape_open_block(symbol, nets, box, left_out);
                     }
                     if (symbol.kind != SymbolKind::OPEN_BLOCK && symbol.kind != SymbolKind::GROUP)
-                        straighten_through(symbol, nets, signals, occurrence);
+                        straighten_through(symbol, nets, on_path, signals, occurrence);
                     for (std::size_t i = 0; i < symbol.pins.size(); ++i)
                         connect(nets[i], node, symbol.pins[i]);
                     level.symbols.push_back(std::move(symbol));
@@ -451,6 +483,7 @@ namespace le::schematic
                     if (signal.used)
                         level.nets[signal.index].leads_on = leads_on(signal, occurrence, left_out);
 
+                level.graph.spine = spine(level, path);
                 GridOptions grid = options_.grid;
                 grid.one_group = !occurrence.empty();
                 level.layout = lay_out(level.graph, grid);

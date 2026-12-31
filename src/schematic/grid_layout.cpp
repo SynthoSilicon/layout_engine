@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <set>
 #include <tuple>
@@ -49,6 +50,10 @@ namespace le::schematic
             {
                 for (std::uint32_t i = 0; i < node_ids_.size(); ++i)
                     local_[node_ids_[i]] = i;
+                std::set<std::uint32_t> seen;
+                for (const SpineStep &step : graph.spine)
+                    if (const std::uint32_t at = local_[step.node]; at < node_ids_.size() && node_ids_[at] == step.node && node(at).column == Column::ANY && seen.insert(at).second)
+                        spine_.push_back({at, step.in_row, step.out_row});
             }
 
             // Writes this group's part of `layout`, at (0, 0); returns its size.
@@ -56,6 +61,7 @@ namespace le::schematic
             {
                 assign_columns();
                 add_passes();
+                pin_spine();
                 order_columns();
                 place_rows();
                 return route(layout);
@@ -69,6 +75,7 @@ namespace le::schematic
                 bool pass = false;
                 int order = 0; // its position in its column
                 int y = 0;     // in rows
+                std::optional<int> pinned; // the y it has to have, on the spine
             };
             struct End
             {
@@ -174,7 +181,19 @@ namespace le::schematic
                 for (std::size_t n = 0; n < net_ids_.size(); ++n)
                     for (const GridPin &pin : pins(n))
                         (pin.side == Side::RIGHT ? driven : loading)[local_[pin.node]].push_back(static_cast<int>(n));
-                const std::vector<int> order = signal_order(driven, loading);
+                std::vector<int> order = signal_order(driven, loading);
+                // The spine's nodes trade places so that they are in its order.
+                std::vector<int> on_spine(count, -1); // its place there
+                for (std::size_t i = 0; i < spine_.size(); ++i)
+                    on_spine[spine_[i].node] = static_cast<int>(i);
+                const auto next_on_spine = [&](int at)
+                { return on_spine[at] >= 0 && on_spine[at] + 1 < static_cast<int>(spine_.size()) ? static_cast<int>(spine_[on_spine[at] + 1].node) : -1; };
+                std::vector<std::size_t> places;
+                for (std::size_t i = 0; i < order.size(); ++i)
+                    if (on_spine[order[i]] >= 0)
+                        places.push_back(i);
+                for (std::size_t i = 0; i < places.size(); ++i)
+                    order[places[i]] = static_cast<int>(spine_[i].node);
                 std::vector<int> rank(count);
                 for (std::size_t i = 0; i < order.size(); ++i)
                     rank[order[i]] = static_cast<int>(i);
@@ -188,6 +207,9 @@ namespace le::schematic
 
                 // As far left as its drivers let each node be.
                 for (const int from : order)
+                {
+                    if (const int next = next_on_spine(from); next >= 0)
+                        columns_of_[next] = std::max(columns_of_[next], columns_of_[from] + 1);
                     for (const int net : driven[from])
                         for (const GridPin &pin : pins(net))
                         {
@@ -195,6 +217,7 @@ namespace le::schematic
                             if (pin.side == Side::LEFT && !held(to) && rank[to] > rank[from])
                                 columns_of_[to] = std::max(columns_of_[to], columns_of_[from] + 1);
                         }
+                }
                 int last = has_first ? 1 : 0;
                 for (std::size_t i = 0; i < count; ++i)
                     if (!held(static_cast<int>(i)))
@@ -226,6 +249,8 @@ namespace le::schematic
                         }
                     if (nearest == std::numeric_limits<int>::max())
                         continue;
+                    if (const int next = next_on_spine(at); next >= 0)
+                        nearest = std::min(nearest, columns_of_[next]);
                     const int from = columns_of_[at];
                     int best = 0;
                     for (int column = from + 1; column < nearest; ++column)
@@ -250,6 +275,47 @@ namespace le::schematic
                 for (int &column : columns_of_)
                     column = static_cast<int>(std::ranges::lower_bound(used, column) - used.begin());
                 column_count_ = static_cast<int>(used.size());
+            }
+
+            // The y of the spine's nodes, and of the passes between them.
+            void pin_spine()
+            {
+                int y = 0;
+                for (std::size_t i = 0; i < spine_.size(); ++i)
+                {
+                    const SpineStep &step = spine_[i];
+                    Item &item = items_[step.node];
+                    item.pinned = y - (i > 0 ? step.in_row : step.out_row);
+                    y = *item.pinned + step.out_row;
+                    if (i + 1 == spine_.size())
+                        break;
+                    const SpineStep &next = spine_[i + 1];
+                    // Its next wire, if one net has both pins.
+                    int from = static_cast<int>(step.node);
+                    for (int column = columns_of_[step.node]; column < columns_of_[next.node] && from >= 0; ++column)
+                    {
+                        const int row = column == columns_of_[step.node] ? step.out_row : 0;
+                        const auto leaves = std::ranges::find(links_after_[from], row, &Link::row);
+                        if (leaves == links_after_[from].end())
+                            break;
+                        const Trunk &trunk = channels_[column + 1][leaves->trunk];
+                        const auto pass = std::ranges::find_if(trunk.right, [&](const End &end) { return items_[end.item].pass; });
+                        from = pass == trunk.right.end() ? -1 : pass->item;
+                        if (from >= 0 && column + 1 < columns_of_[next.node] && pins_together(trunk.net, step, next))
+                            items_[from].pinned = y;
+                    }
+                }
+            }
+            bool pins_together(int net, const SpineStep &from, const SpineStep &to) const
+            {
+                bool drives = false;
+                bool loads = false;
+                for (const GridPin &pin : pins(net))
+                {
+                    drives |= pin.side == Side::RIGHT && local_[pin.node] == from.node && pin.row == from.out_row;
+                    loads |= pin.side == Side::LEFT && local_[pin.node] == to.node && pin.row == to.in_row;
+                }
+                return drives && loads;
             }
 
             void add_passes()
@@ -645,7 +711,9 @@ namespace le::schematic
                     int weight = 0;
                     for (const Wish &wish : wishes)
                         weight += wish.weight;
-                    const Wish own = wishes.empty() ? Wish{item.y, 1} : Wish{median(wishes), weight};
+                    // More than all that any others can want.
+                    constexpr int kPinned = 1 << 24;
+                    const Wish own = item.pinned ? Wish{*item.pinned, kPinned} : wishes.empty() ? Wish{item.y, 1} : Wish{median(wishes), weight};
                     blocks.push_back({i, {{own.y - offsets[i], own.weight}}, own.y - offsets[i]});
                     while (blocks.size() > 1 && blocks[blocks.size() - 2].y > blocks.back().y)
                     {
@@ -1052,6 +1120,7 @@ namespace le::schematic
             std::vector<std::uint32_t> node_ids_;
             std::vector<std::uint32_t> net_ids_;
             std::vector<std::uint32_t> &local_; // a node's index in node_ids_
+            std::vector<SpineStep> spine_;      // its nodes as indices in node_ids_
 
             int column_count_ = 0;
             std::vector<int> columns_of_; // by node

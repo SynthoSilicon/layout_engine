@@ -7,8 +7,9 @@
 // directly in it. --around: only that instance and the nearest N - 1 by
 // connection. --show: only the instances and ports named in FILE, one a line,
 // each route of them ending with an empty line; the nets between neighbours on
-// a route get its color. Else everything. --group: the cells shown that have
-// a pin of that name, such as CK, on one net are one symbol.
+// a route get its color, and the first route is in one row. Else everything.
+// --group: the cells shown that have a pin of that name, such as CK, on one net
+// are one symbol.
 
 #include "../scene.hpp"
 
@@ -236,6 +237,30 @@ int main(int argc, char **argv)
         for (const InstanceId instance : root.get_schematic_instances(top))
             if (contents.shows({instance, {}}))
                 contents.open(root, {instance, {}});
+
+    // The first route in one row: the pins on the nets between neighbours.
+    const auto drives = [&](PinId pin)
+    {
+        const PinData &data = *root.get_pin(pin);
+        const AbstractId abstract = root.get_design_abstract(root.get_instance(data.instance)->reference_design);
+        const TerminalData *terminal = root.get_abstract(abstract) ? root.get_terminal(root.get_terminal_by_name(abstract, data.name)) : nullptr;
+        return terminal && terminal->direction == SignalDirection::OUTPUT;
+    };
+    std::vector<OccurrenceOf<PinId>> path;
+    for (std::size_t i = 0; i + 1 < routes[0].size(); ++i)
+    {
+        const InstanceId from = root.get_instance_by_name(top, routes[0][i]), to = root.get_instance_by_name(top, routes[0][i + 1]);
+        if (!root.get_instance(from) || !root.get_instance(to))
+            continue;
+        for (const PinId out : root.get_instance_pins(from))
+            for (const PinId in : root.get_instance_pins(to))
+                if (const NetId net = root.get_pin(out)->net; root.get_net(net) && net == root.get_pin(in)->net && drives(out) && !drives(in))
+                {
+                    path.push_back({out, {}});
+                    path.push_back({in, {}});
+                }
+    }
+    contents.set_path(path);
 
     if (!group.empty())
     {

@@ -9,6 +9,7 @@
 
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace le::schematic
@@ -53,6 +54,12 @@ namespace le::schematic
         /// @brief The groups in one occurrence, each of two or more.
         const std::vector<std::set<InstanceId>> &groups(const Occurrence &occurrence) const;
 
+        /// @brief Draws the cells of a path, such as a timing path, in one row
+        /// with the rest around them: the pins it goes through, in order. Says
+        /// nothing of whether they are shown; {} for none.
+        void set_path(std::vector<OccurrenceOf<PinId>> pins) { path_ = std::move(pins); }
+        const std::vector<OccurrenceOf<PinId>> &path() const { return path_; }
+
         /// @brief The Instances shown in one occurrence of a Schematic.
         const std::set<InstanceId> &instances(const Occurrence &occurrence) const;
         const std::set<PortId> &ports() const { return ports_; }
@@ -71,5 +78,6 @@ namespace le::schematic
         std::set<Occurrence> opened_;
         std::map<Occurrence, std::vector<std::set<InstanceId>>> groups_;
         std::set<PortId> ports_;
+        std::vector<OccurrenceOf<PinId>> path_;
     };
 }

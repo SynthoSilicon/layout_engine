@@ -59,10 +59,24 @@ namespace le::schematic
         std::vector<GridPin> pins;
     };
 
+    /// @brief A node on the spine, with the rows of the pins it is entered
+    /// and left by.
+    struct SpineStep
+    {
+        std::uint32_t node = 0;
+        int in_row = 0;
+        int out_row = 0;
+    };
+
     struct GridGraph
     {
         std::vector<GridNode> nodes;
         std::vector<GridNet> nets;
+        /// @brief Nodes, such as a timing path's cells, that stand in this
+        /// order from left to right, each at the height at which the wire from
+        /// the one before is straight. All else gives way. A node's second
+        /// time in it is left out.
+        std::vector<SpineStep> spine;
     };
 
     /// @brief y grows downwards.

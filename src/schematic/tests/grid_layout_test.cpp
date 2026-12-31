@@ -258,6 +258,50 @@ TEST(GridLayout, ColumnsTooLargeToComparePairsIn)
     check_layout(graph, layout);
 }
 
+namespace
+{
+    // The y of each step's wire, in and out.
+    void check_spine(const GridGraph &graph, const GridLayout &layout, const std::vector<SpineStep> &steps)
+    {
+        for (std::size_t i = 0; i + 1 < steps.size(); ++i)
+        {
+            EXPECT_LT(layout.nodes[steps[i].node].x, layout.nodes[steps[i + 1].node].x) << i;
+            EXPECT_EQ(layout.nodes[steps[i].node].y + kRowPitch * steps[i].out_row, layout.nodes[steps[i + 1].node].y + kRowPitch * steps[i + 1].in_row) << i;
+        }
+        check_layout(graph, layout);
+    }
+}
+
+TEST(GridLayout, ASpineIsOneStraightLineWhateverElseWantsItsRow)
+{
+    // A chain 0 to 5; 1 also drives 4, 0 loads what 5 drives, and 6 drives 5.
+    GridGraph graph{.nodes = {gate(2), gate(2), gate(2), gate(2), gate(3), gate(3), gate(2)},
+                    .nets = {{{out(0), in(1)}}, {{out(1), in(2), in(4, 0)}}, {{out(2), in(3, 1)}}, {{out(3), in(4, 2)}}, {{out(4), in(5, 1)}}, {{out(5), in(0, 1)}},
+                             {{out(6), in(5, 2)}}}};
+    graph.spine = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 1, 0}, {4, 2, 0}, {5, 1, 0}};
+    const GridLayout layout = lay_out(graph);
+    check_spine(graph, layout, graph.spine);
+    // Straight past the columns between, too: from 0 to 5 by one net.
+    graph.nets[0].pins.push_back(in(5, 0));
+    graph.spine = {{0, 0, 0}, {5, 0, 0}};
+    const GridLayout past = lay_out(graph);
+    check_spine(graph, past, graph.spine);
+    EXPECT_TRUE(std::ranges::any_of(past.nets[0].lines, [&](const GridLine &line)
+                                    { return line.a.y == line.b.y && line.a.x == past.nodes[0].x + 4 && line.b.x == past.nodes[5].x; }));
+}
+
+TEST(GridLayout, ASpineAgainstTheSignalsAndTwiceThroughANode)
+{
+    // From a register round to itself, which is drawn at its start only, and
+    // nodes that no net connects.
+    GridGraph graph{.nodes = {gate(2), gate(2), gate(2), gate(2)}, .nets = {{{out(0), in(1)}}, {{out(1), in(2)}}, {{out(2), in(0)}}, {{out(3)}}}};
+    graph.spine = {{2, 0, 0}, {0, 0, 0}, {1, 0, 0}, {2, 0, 0}};
+    const GridLayout layout = lay_out(graph);
+    check_spine(graph, layout, {{2, 0, 0}, {0, 0, 0}, {1, 0, 0}});
+    graph.spine = {{1, 0, 0}, {3, 0, 0}};
+    check_layout(graph, lay_out(graph));
+}
+
 TEST(GridLayout, RandomGraphs)
 {
     for (unsigned seed = 0; seed < 100; ++seed)
@@ -267,6 +311,15 @@ TEST(GridLayout, RandomGraphs)
         const GridLayout layout = lay_out(graph);
         check_layout(graph, layout);
         EXPECT_TRUE(same(layout, lay_out(graph)));
+        // Any nodes as a spine: still no wires over each other.
+        GridGraph spined = graph;
+        std::mt19937 random(seed);
+        for (int i = 0; i < 6; ++i)
+        {
+            const std::uint32_t node = random() % graph.nodes.size();
+            spined.spine.push_back({node, static_cast<int>(random() % graph.nodes[node].rows), static_cast<int>(random() % graph.nodes[node].rows)});
+        }
+        check_layout(spined, lay_out(spined));
 
         std::size_t crossings = 0;
         for (std::size_t n = 0; n < layout.nets.size(); ++n)
