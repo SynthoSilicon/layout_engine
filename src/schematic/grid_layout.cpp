@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <random>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -23,7 +24,12 @@ namespace le::schematic
         constexpr int kRound = 10;
         constexpr int kOneSidedSweeps = 3;
         constexpr int kSweepsWithoutGain = 20;
+        constexpr int kSwapSweeps = 40;
+        constexpr int kSwapsWithoutGain = 8;
         constexpr int kStraightenSweeps = 6;
+        // The ordering starts anew until it has gone over this many items.
+        constexpr std::size_t kStartItems = 3000;
+        constexpr std::size_t kMostStarts = 8;
         // Above these sizes, the steps that compare every pair are left out.
         constexpr std::size_t kMaxSwapColumn = 400;
         constexpr std::size_t kMaxPairedTrunks = 400;
@@ -165,18 +171,9 @@ namespace le::schematic
                 const std::size_t count = node_ids_.size();
                 std::vector<std::vector<int>> driven(count);
                 std::vector<std::vector<int>> loading(count);
-                std::vector<int> fanin(count, 0);
                 for (std::size_t n = 0; n < net_ids_.size(); ++n)
-                {
-                    const bool has_driver = std::ranges::any_of(pins(n), [](const GridPin &pin) { return pin.side == Side::RIGHT; });
                     for (const GridPin &pin : pins(n))
-                    {
-                        const std::uint32_t at = local_[pin.node];
-                        (pin.side == Side::RIGHT ? driven : loading)[at].push_back(static_cast<int>(n));
-                        if (pin.side == Side::LEFT && has_driver)
-                            ++fanin[at];
-                    }
-                }
+                        (pin.side == Side::RIGHT ? driven : loading)[local_[pin.node]].push_back(static_cast<int>(n));
                 const std::vector<int> order = signal_order(driven, loading);
                 std::vector<int> rank(count);
                 for (std::size_t i = 0; i < order.size(); ++i)
@@ -206,12 +203,18 @@ namespace le::schematic
                     if (node(i).column == Column::LAST)
                         columns_of_[i] = last;
 
-                // Then right, towards its loads, where that shortens more
-                // nets than it lengthens.
+                // Then right, towards its loads, where that shortens nets by
+                // at least what it lengthens others. A net that reaches
+                // further than the node anyway, as a clock does, gets no
+                // longer: registers line up.
+                std::vector<int> reach(net_ids_.size(), 0);
+                for (std::size_t n = 0; n < net_ids_.size(); ++n)
+                    for (const GridPin &pin : pins(n))
+                        reach[n] = std::max(reach[n], columns_of_[local_[pin.node]] + (pin.side == Side::RIGHT ? 1 : 0));
                 for (auto it = order.rbegin(); it != order.rend(); ++it)
                 {
                     const int at = *it;
-                    if (held(at) || driven[at].size() < static_cast<std::size_t>(fanin[at]))
+                    if (held(at) || driven[at].empty())
                         continue;
                     int nearest = std::numeric_limits<int>::max();
                     for (const int net : driven[at])
@@ -221,8 +224,23 @@ namespace le::schematic
                             if (pin.side == Side::LEFT && rank[to] > rank[at] && node(to).column != Column::FIRST)
                                 nearest = std::min(nearest, columns_of_[to]);
                         }
-                    if (nearest != std::numeric_limits<int>::max())
-                        columns_of_[at] = std::max(columns_of_[at], nearest - 1);
+                    if (nearest == std::numeric_limits<int>::max())
+                        continue;
+                    const int from = columns_of_[at];
+                    int best = 0;
+                    for (int column = from + 1; column < nearest; ++column)
+                    {
+                        int gain = (column - from) * static_cast<int>(driven[at].size());
+                        for (const int net : loading[at])
+                            if (pins(net).size() > 1)
+                                gain -= std::max(0, column - reach[net]);
+                        if (gain < best)
+                            break; // it only falls from here
+                        best = gain;
+                        columns_of_[at] = column;
+                    }
+                    for (const int net : loading[at])
+                        reach[net] = std::max(reach[net], columns_of_[at]);
                 }
 
                 // Leaves no column empty, as the moves can.
@@ -413,7 +431,10 @@ namespace le::schematic
             }
 
             // Swaps neighbours in a column while that takes crossings away.
-            void swap_neighbours(int column)
+            // With `even`, first goes over it once swapping those that cross
+            // as much either way: a net that passes many columns on the wrong
+            // side of a node only gains once all its passes have moved.
+            void swap_neighbours(int column, bool even)
             {
                 std::vector<int> &order = columns_[column];
                 if (order.size() < 2 || order.size() > kMaxSwapColumn)
@@ -444,14 +465,14 @@ namespace le::schematic
                     return total;
                 };
                 bool changed = false;
-                for (bool again = true; again;)
+                for (bool again = true; again; even = false)
                 {
-                    again = false;
+                    again = even;
                     for (std::size_t i = 0; i + 1 < order.size(); ++i)
                     {
                         const std::size_t now = crossed(ends[i][0], ends[i + 1][0]) + crossed(ends[i][1], ends[i + 1][1]);
                         const std::size_t swapped = crossed(ends[i + 1][0], ends[i][0]) + crossed(ends[i + 1][1], ends[i][1]);
-                        if (swapped < now)
+                        if (swapped < now || (even && swapped == now))
                         {
                             std::swap(order[i], order[i + 1]);
                             std::swap(ends[i], ends[i + 1]);
@@ -463,14 +484,58 @@ namespace le::schematic
                     number_column(column);
             }
 
+            // Starts from the order given, then, for a graph small enough to
+            // do so quickly, from others: where the sweeps end depends on
+            // where they start, which is only the order of the netlist.
             void order_columns()
+            {
+                const std::size_t starts = std::clamp<std::size_t>(kStartItems / std::max<std::size_t>(1, items_.size()), 1, kMostStarts);
+                std::minstd_rand random; // always the same numbers
+                std::size_t fewest = std::numeric_limits<std::size_t>::max();
+                std::vector<std::vector<int>> best;
+                for (std::size_t start = 0; start < starts; ++start)
+                {
+                    if (start > 0)
+                        for (std::vector<int> &column : columns_)
+                            for (std::size_t i = column.size(); i > 1; --i)
+                                std::swap(column[i - 1], column[random() % i]);
+                    const std::size_t found = improve_order();
+                    if (found >= fewest)
+                        continue; // as good is not enough to leave the netlist's order
+                    fewest = found;
+                    best = columns_;
+                }
+                columns_ = std::move(best);
+                for (int column = 0; column < column_count_; ++column)
+                    number_column(column);
+            }
+
+            // Leaves the best order found from the one there is; returns its
+            // crossings.
+            std::size_t improve_order()
             {
                 for (int column = 0; column < column_count_; ++column)
                     number_column(column);
-                std::size_t fewest = crossings();
+                // Of orders that cross as little, the one with the shorter wires.
+                std::pair fewest{crossings(), bends().first};
                 std::vector<std::vector<int>> best = columns_;
+                const auto keep_if_better = [&]
+                {
+                    const std::pair now{crossings(), bends().first};
+                    if (now >= fewest)
+                        return false;
+                    fewest = now;
+                    best = columns_;
+                    return true;
+                };
+                const auto back_to_best = [&]
+                {
+                    columns_ = best;
+                    for (int column = 0; column < column_count_; ++column)
+                        number_column(column);
+                };
                 int without_gain = 0;
-                for (int sweep = 0; sweep < kOrderSweeps && fewest > 0 && without_gain < kSweepsWithoutGain; ++sweep)
+                for (int sweep = 0; sweep < kOrderSweeps && without_gain < kSweepsWithoutGain; ++sweep)
                 {
                     const bool both = sweep % kRound >= kOneSidedSweeps;
                     if (sweep % 2 == 0)
@@ -480,20 +545,27 @@ namespace le::schematic
                         for (int column = column_count_ - (both ? 1 : 2); column >= 0; --column)
                             sort_column(column, both, true);
                     for (int column = 0; column < column_count_; ++column)
-                        swap_neighbours(column);
-                    const std::size_t now = crossings();
-                    if (now < fewest)
-                    {
-                        fewest = now;
-                        best = columns_;
-                        without_gain = 0;
-                    }
-                    else
-                        ++without_gain;
+                        swap_neighbours(column, false);
+                    without_gain = keep_if_better() ? 0 : without_gain + 1;
                 }
-                columns_ = std::move(best);
-                for (int column = 0; column < column_count_; ++column)
-                    number_column(column);
+                back_to_best();
+                // Then swaps alone, which keep what the sorting would undo.
+                without_gain = 0;
+                for (int sweep = 0; sweep < kSwapSweeps && without_gain < kSwapsWithoutGain; ++sweep)
+                {
+                    // After each sweep with even swaps, one without shows
+                    // what they gained, before the next could undo them.
+                    const bool even = sweep % 2 == 0;
+                    if (sweep / 2 % 2 == 0)
+                        for (int column = 0; column < column_count_; ++column)
+                            swap_neighbours(column, even);
+                    else
+                        for (int column = column_count_ - 1; column >= 0; --column)
+                            swap_neighbours(column, even);
+                    without_gain = keep_if_better() ? 0 : without_gain + 1;
+                }
+                back_to_best();
+                return fewest.first;
             }
 
             // --- The rows ---

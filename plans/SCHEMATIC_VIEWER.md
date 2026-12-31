@@ -24,14 +24,14 @@ Issue #573. A view of a netlist as a schematic, in the core.
 
 2 and 3 don't depend on 4. 5 needs 4 to know what a buffer or a register is.
 
-## Liberty functions: recommendation, John's to decide
+## Liberty functions: decided by John, 2026-12-31
 
 Move the parser and the Boolean-function reader of the `liberty` extension into
 the core, and leave its timing model where it is. The extension then uses the
 core's.
 
 - Those files stand alone: about 1,700 lines, using only the standard library,
-  oneTBB and optionally zlib.
+  oneTBB and zlib.
 - They are fast enough to read whole files and keep only the functions: a
   47 MB CCS library takes 0.1 s, and all of its 137 functions parse.
 - A second parser would be a second set of bugs in the same awkward format.
@@ -45,9 +45,15 @@ John's grid, with the steps usual for layered drawings:
 - **Columns.** Signals run left to right. Loops are broken where the fewest
   connections run backwards, which puts most registers at the left of the logic
   they drive. Breaking them in the order a walk finds them gave 611 columns for
-  853 cells, where this gives 10.
+  853 cells, where this gives 10. A node moves right, towards what it drives,
+  unless that lengthens more than it shortens; a clock that reaches further
+  anyway costs nothing, so registers line up.
 - **Order in a column.** Sorted by where nets come from and go to, then
-  neighbours swapped, over and over, keeping the fewest crossings seen.
+  neighbours swapped, over and over, keeping the fewest crossings seen, and of
+  those the shortest wires. Then swaps alone, some of them of neighbours that
+  cross as much either way: a net passing a block on the wrong side only gains
+  once both ends of it have moved. Small graphs start again from up to seven
+  shuffled orders, as where this ends depends on where it starts.
 - **Rows.** Each item as near as it can be to where its nets are straight.
 - **Wires.** One vertical track per net and channel. Lines of two nets never
   overlap; where the rows demand it, a net changes track half way.
@@ -58,15 +64,17 @@ Release build, cells from gate-level netlists:
 
 | Symbols | Nets | Crossings | Scene and layout |
 |---|---|---|---|
-| 40 | 64 | 302 | 2 ms |
-| 200 | 319 | 3,588 | 10 ms |
-| 853 | 1,028 | 54,221 | 73 ms |
-| 2,573 | 2,592 | 655,706 | 152 ms |
+| 40 | 64 | 238 | 12 ms |
+| 200 | 319 | 2,934 | 77 ms |
+| 853 | 1,028 | 49,845 | 111 ms |
+| 2,573 | 2,592 | 395,359 | 273 ms |
 
 (`schematic_profile`, which also draws the result as SVG.)
 
 Looking at both neighbouring columns while sorting, after a few sweeps that
-look at one, took the 853-symbol case from 89,297 crossings to 54,221.
+look at one, took the 853-symbol case from 89,297 crossings to 54,221. Lining registers up,
+even swaps and new starts then took it to 49,845, and nearly all others tried
+down too; one, 850 cells of another netlist, went from 57,576 to 62,221.
 
 ## Open questions
 

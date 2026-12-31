@@ -115,6 +115,77 @@ TEST(GridLayout, UntanglesWhatCanBe)
     EXPECT_LE(count_crossings(layout), 8u);
 }
 
+TEST(GridLayout, RegistersLineUpAndLongNetsStayClear)
+{
+    // A two-bit adder of two boxes, the first's carry into the second, each
+    // sum and the last carry into a register.
+    enum : std::uint32_t { F0, F1, R0, R1, R2, A0, B0, A1, B1, CK, Q0, Q1, QC };
+    const GridNode input{.width = 4, .column = Column::FIRST};
+    const GridNode output{.width = 4, .column = Column::LAST};
+    GridGraph graph{.nodes = {gate(3), gate(3), gate(2), gate(2), gate(2), input, input, input, input, input, output, output, output},
+                    .nets = {{{out(A0), in(F0, 0)}},
+                             {{out(B0), in(F0, 1)}},
+                             {{out(A1), in(F1, 0)}},
+                             {{out(B1), in(F1, 1)}},
+                             {{out(F0, 0), in(F1, 2)}},
+                             {{out(F0, 1), in(R0)}},
+                             {{out(F1, 1), in(R1)}},
+                             {{out(F1, 0), in(R2)}},
+                             {{out(CK), in(R0, 1), in(R1, 1), in(R2, 1)}},
+                             {{out(R0), in(Q0)}},
+                             {{out(R1), in(Q1)}},
+                             {{out(R2), in(QC)}}}};
+    const GridLayout layout = lay_out(graph);
+    check_layout(graph, layout);
+    // The clock reaches the last register anyway, so the first one, which
+    // could stand further left, stands under the others.
+    EXPECT_EQ(layout.nodes[R0].x, layout.nodes[R1].x);
+    EXPECT_EQ(layout.nodes[R0].x, layout.nodes[R2].x);
+    // Only the clock crosses anything, two registers' data: the second
+    // adder's inputs pass the first one on the side they go to.
+    EXPECT_EQ(count_crossings(layout), 2u);
+}
+
+TEST(GridLayout, ReachesTheFewestCrossingsFromAnyOrder)
+{
+    // Eight gates in a chain, each also loading an input port: no crossings
+    // are needed, in whatever order the ports come.
+    std::mt19937 random(1);
+    for (int trial = 0; trial < 20; ++trial)
+    {
+        SCOPED_TRACE(testing::Message() << "trial " << trial);
+        std::vector<std::uint32_t> ports(8);
+        for (std::uint32_t i = 0; i < 8; ++i)
+            ports[i] = 8 + i;
+        for (std::size_t i = 8; i > 1; --i)
+            std::swap(ports[i - 1], ports[random() % i]);
+        GridGraph graph;
+        graph.nodes.assign(8, gate(2));
+        graph.nodes.resize(16, {.width = 4, .column = Column::FIRST});
+        for (std::uint32_t i = 0; i < 8; ++i)
+        {
+            graph.nets.push_back({{out(ports[i]), in(i, 1)}});
+            if (i > 0)
+                graph.nets.push_back({{out(i - 1), in(i)}});
+        }
+        const GridLayout layout = lay_out(graph);
+        check_layout(graph, layout);
+        EXPECT_EQ(count_crossings(layout), 0u);
+    }
+}
+
+TEST(GridLayout, AGateStaysWhereMovingItWouldLengthenMoreNets)
+{
+    // Node 3 loads two ports' nets that go nowhere else, and drives the end
+    // of the chain 0, 1, 2: next to it, two nets would be longer for one
+    // shorter.
+    GridGraph graph{.nodes = {gate(), gate(), gate(2), gate(2), {.width = 3, .column = Column::FIRST}, {.width = 3, .column = Column::FIRST}},
+                    .nets = {{{out(0), in(1)}}, {{out(1), in(2)}}, {{out(3), in(2, 1)}}, {{out(4), in(3, 0)}}, {{out(5), in(3, 1)}}}};
+    const GridLayout layout = lay_out(graph);
+    check_layout(graph, layout);
+    EXPECT_EQ(layout.nodes[3].x, layout.nodes[0].x);
+}
+
 TEST(GridLayout, FeedbackGoesRoundTheGates)
 {
     // A ring of three, and a gate that drives itself.
