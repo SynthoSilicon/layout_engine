@@ -52,6 +52,7 @@ set(le_sdk_include "${LE_SDK_PREFIX}/include")
 set(le_sdk_bundle "${LE_SDK_PREFIX}/bundle")
 find_package(Threads REQUIRED)
 find_package(OpenGL REQUIRED)
+find_package(ZLIB REQUIRED)
 # libtbb.so.<major> is a symlink to libtbb.so.<major>.<minor>: link the
 # shortest name, the soname, but copy and install them all, or the bundle's
 # link dangles and the loader falls through to the host's TBB (or none).
@@ -68,7 +69,7 @@ if(NOT TARGET le_sdk_engine)
     set_target_properties(le_sdk_engine PROPERTIES IMPORTED_LOCATION "${LE_SDK_PREFIX}/lib/liblayout_engine.a")
     # rt: Blend2D's JIT calls shm_open, which glibc before 2.34 keeps in librt
     # (later versions leave an empty librt, so naming it is always safe).
-    target_link_libraries(le_sdk_engine INTERFACE le_sdk_tbb Threads::Threads ${CMAKE_DL_LIBS} rt)
+    target_link_libraries(le_sdk_engine INTERFACE le_sdk_tbb Threads::Threads ZLIB::ZLIB ${CMAKE_DL_LIBS} rt)
 
     # What an extension's C++ may include and link (le/extension.hpp).
     add_library(le_extension_sdk INTERFACE)

@@ -151,6 +151,10 @@ project yet: `le init --layout-engine-path <a Layout Engine checkout>`
   `docs/GLOBAL_ROUTES.md`), which global routers write and RC estimators
   read: build one with `<le/global_route.hpp>`'s `le::ext::GlobalRouteBuilder`
   (`add_wire`, `add_via`, then `create(view, ...)` or `data(...)`).
+- **Liberty files**: read them with `<le/liberty.hpp>`, not a parser of your
+  own: `le::liberty::parse_file(path, visitor)` calls your `Visitor` for each
+  group and attribute, and `le::liberty::Function::parse(text)` reads a
+  `function` or `when`. Errors are returned, not thrown.
 - **Compile options.** Every target compiles with `-Werror=return-type`.
   The core library (`CORE_SOURCES`) must not depend on Tcl or the GUI.
 - **Tests** are written with the code they cover, not after, and

@@ -95,6 +95,10 @@ WORKDIR /workspace
 # and runs their tests, so a change that breaks the extension SDK fails CI.
 # (`le`'s end-to-end test runs in its own CI job - .github/workflows/ci.yml.)
 #
+# -g1: with full debug information, linking several test programs at once
+# takes nearly all of a GitHub runner's 16 GB. -g1 keeps the functions and
+# line numbers that stack traces show.
+#
 # pip install ./codegen: CMake runs the in-tree codegen itself (into each
 # build tree), but needs its Python dependencies (jinja2, click) installed.
 # Reinstalled on every run because codegen/ is bind-mounted source whose
@@ -110,7 +114,7 @@ CMD ["bash", "-c", "\
     rm -rf /build/debug/lef_lib-prefix /build/release/lef_lib-prefix && \
     rm -rf /build/debug/def_lib-prefix /build/release/def_lib-prefix && \
     python3 -m pip install --no-cache-dir --break-system-packages ./codegen && \
-    cmake -S . -B /build/debug -DCMAKE_BUILD_TYPE=Debug -DLE_EXTENSION_DIRS=\"$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/parallel_ext;$PWD/examples/extensions/parallel_client_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl\" && \
+    cmake -S . -B /build/debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG=-g1 -DLE_EXTENSION_DIRS=\"$PWD/examples/extensions/hello_ext;$PWD/examples/extensions/parallel_ext;$PWD/examples/extensions/parallel_client_ext;$PWD/examples/templates/empty;$PWD/examples/templates/full;$PWD/examples/templates/command;$PWD/examples/templates/tcl\" && \
     cmake --build /build/debug -j ${BUILD_JOBS} && \
     ctest --test-dir /build/debug --output-on-failure && \
     if [ \"${LE_CI_RELEASE_BUILD:-1}\" = 1 ]; then \
