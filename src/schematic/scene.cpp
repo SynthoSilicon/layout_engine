@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <tuple>
 #include <unordered_map>
@@ -158,7 +160,7 @@ namespace le::schematic
                 {
                     const int side = pin.side == Side::RIGHT;
                     ++count[side];
-                    longest[side] = std::max(longest[side], pin.name.size());
+                    longest[side] = std::max(longest[side], pin_label(pin).size());
                 }
                 const int rows = std::max({1, count[0], count[1]});
                 int next[2] = {kTitleRows + (rows - count[0]) / 2, kTitleRows + (rows - count[1]) / 2};
@@ -166,6 +168,174 @@ namespace le::schematic
                     pin.row = next[pin.side == Side::RIGHT]++;
                 node.rows = kTitleRows + rows;
                 node.width = std::max({6, text_width(symbol.reference.size()) + 2, text_width(longest[0]) + text_width(longest[1]) + 3});
+            }
+
+            // Whether what a pin on `side` of a symbol connects to is shown: a
+            // driver of its net for an input, a load for an output. A pin that
+            // is not known to be an input, such as a pad's or one of a cell
+            // that no library describes, may be the driver. The symbol's own
+            // members don't count.
+            bool pin_is_wired(Signals &signals, const Occurrence &occurrence, const std::vector<InstanceId> &members, NetId net, Side side) const
+            {
+                const Signal *signal = signal_of(signals, net);
+                if (!signal || !signal->tied_to.empty())
+                    return false;
+                const std::set<InstanceId> &shown = contents_.instances(occurrence);
+                for (const NetId each : signal->nets)
+                {
+                    for (const PortId port : net_ports(root_, each))
+                        if ((!occurrence.empty() || contents_.ports().contains(port)) && is_output(root_.get_port(port)->direction) == (side == Side::RIGHT))
+                            return true;
+                    for (const PinId pin : root_.get_net_pins(each))
+                        if (const PinData *data = root_.get_pin(pin); data && shown.contains(data->instance) && !std::ranges::binary_search(members, data->instance))
+                            if (const InstanceData *instance = root_.get_instance(data->instance))
+                            {
+                                const SignalDirection direction = pin_role(root_, instance->reference_design, *data).direction;
+                                if (side == Side::LEFT ? direction != SignalDirection::INPUT : !is_output(direction))
+                                    return true;
+                            }
+                }
+                return false;
+            }
+
+            // Puts the input that a path takes through a cell across from its
+            // output, so that it runs straight, where it would climb by the
+            // rows between the two. Off a path, does so for a cell with one
+            // wired input and one wired output.
+            void straighten_through(SceneSymbol &symbol, const std::vector<NetId> &nets, const std::unordered_set<PinId> &path, Signals &signals,
+                                    const Occurrence &occurrence) const
+            {
+                const bool on_path = std::ranges::any_of(symbol.pins, [&](const ScenePin &pin) { return path.contains(pin.pin); });
+                std::optional<std::size_t> through[2];
+                std::vector<std::size_t> inputs;
+                for (std::size_t i = 0; i < symbol.pins.size(); ++i)
+                {
+                    const int side = symbol.pins[i].side == Side::RIGHT;
+                    if (side == 0)
+                        inputs.push_back(i);
+                    if (!(on_path ? path.contains(symbol.pins[i].pin) : pin_is_wired(signals, occurrence, {symbol.instance}, nets[i], symbol.pins[i].side)))
+                        continue;
+                    if (through[side])
+                        return;
+                    through[side] = i;
+                }
+                if (!through[0] || !through[1])
+                    return;
+                // The other inputs keep their order in the rows it leaves.
+                const int row = symbol.pins[*through[1]].row;
+                int next = symbol.pins[inputs.front()].row;
+                for (const std::size_t i : inputs)
+                    if (i != *through[0])
+                    {
+                        next += next == row;
+                        symbol.pins[i].row = next++;
+                    }
+                symbol.pins[*through[0]].row = row;
+            }
+
+            // The cells the path goes through, with the rows it does so at.
+            static std::vector<SpineStep> spine(const SceneLevel &level, const std::vector<PinId> &path)
+            {
+                std::unordered_map<PinId, std::pair<std::uint32_t, const ScenePin *>> at;
+                for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
+                    if (level.symbols[node].kind != SymbolKind::GROUP)
+                        for (const ScenePin &pin : level.symbols[node].pins)
+                            at.emplace(pin.pin, std::pair(node, &pin));
+                std::vector<SpineStep> steps;
+                for (const PinId id : path)
+                {
+                    const auto it = at.find(id);
+                    if (it == at.end())
+                        continue;
+                    const auto &[node, pin] = it->second;
+                    // Its output, after its input.
+                    if (pin->side == Side::RIGHT && !steps.empty() && steps.back().node == node)
+                        steps.back().out_row = pin->row;
+                    else
+                        steps.push_back({node, pin->row, pin->row});
+                }
+                return steps;
+            }
+
+            // One symbol for several Instances. A pin name has a pin for each
+            // net wired to something else shown, and one for the others
+            // together, on no net: a reset that nothing shown drives would
+            // only tie the groups to each other.
+            void merge_group(SceneSymbol &symbol, std::vector<NetId> &nets, const std::vector<InstanceId> &members, Signals &signals, const Occurrence &occurrence) const
+            {
+                struct Name
+                {
+                    ScenePin first;
+                    std::uint32_t count = 0;
+                    std::map<std::pair<NetId, std::string>, ScenePin> on; // by net, or what it is tied to
+                    std::map<std::pair<NetId, std::string>, NetId> net;
+                };
+                std::vector<std::pair<std::string, Name>> names;
+                std::unordered_map<std::string, std::size_t> found;
+                for (const InstanceId member : members)
+                {
+                    SceneSymbol each{.instance = member};
+                    std::vector<NetId> each_nets;
+                    add_pins(each, each_nets);
+                    for (std::size_t i = 0; i < each.pins.size(); ++i)
+                    {
+                        const ScenePin &pin = each.pins[i];
+                        const auto [it, added] = found.emplace((pin.side == Side::RIGHT ? ">" : "<") + pin.name, names.size());
+                        if (added)
+                            names.push_back({pin.name, {.first = pin}});
+                        Name &name = names[it->second].second;
+                        ++name.count;
+                        const Signal *signal = signal_of(signals, each_nets[i]);
+                        const std::string tied_to = signal && !signal->tied_to.empty() ? signal->tied_to : pin.tied_to;
+                        const std::pair<NetId, std::string> key{signal && tied_to.empty() ? signal->name : NetId{}, tied_to};
+                        const auto [on, first] = name.on.try_emplace(key, pin);
+                        if (first)
+                            name.net.emplace(key, each_nets[i]);
+                        else
+                            ++on->second.count;
+                    }
+                }
+                for (auto &[text, name] : names)
+                {
+                    std::uint32_t others = 0;
+                    for (const auto &[key, pin] : name.on)
+                    {
+                        const bool all_tied = name.on.size() == 1 && !key.second.empty();
+                        if (!all_tied && !(key.first.valid() && pin_is_wired(signals, occurrence, members, key.first, pin.side)))
+                        {
+                            others += pin.count;
+                            continue;
+                        }
+                        symbol.pins.push_back(pin);
+                        nets.push_back(name.net.at(key));
+                    }
+                    if (others > 0)
+                    {
+                        name.first.tied_to.clear();
+                        name.first.count = others;
+                        symbol.pins.push_back(name.first);
+                        nets.push_back({});
+                    }
+                }
+            }
+
+            // An Instance's pins, but its supplies', and the Net of each.
+            void add_pins(SceneSymbol &symbol, std::vector<NetId> &nets) const
+            {
+                const InstanceData &data = *root_.get_instance(symbol.instance);
+                for (const PinId pin : root_.get_instance_pins(symbol.instance))
+                {
+                    const PinData &pin_data = *root_.get_pin(pin);
+                    const PinRole role = pin_role(root_, data.reference_design, pin_data);
+                    if (role.supply)
+                        continue;
+                    const bool on_net = root_.get_net(pin_data.net) != nullptr;
+                    symbol.pins.push_back({.side = is_output(role.direction) ? Side::RIGHT : Side::LEFT,
+                                           .pin = pin,
+                                           .name = pin_data.name,
+                                           .tied_to = on_net ? "" : constant_text(pin_data.raw_expression.value_or(""))});
+                    nets.push_back(pin_data.net);
+                }
             }
 
             // Whether an open block's port leads to anything shown inside.
@@ -240,32 +410,58 @@ namespace le::schematic
                     level.graph.nodes.push_back({.width = text_width(longest) + 2, .rows = 1, .column = output ? Column::LAST : Column::FIRST});
                 }
 
-                for (const InstanceId instance : contents_.instances(occurrence))
+                const std::set<InstanceId> &shown = contents_.instances(occurrence);
+                const auto is_here = [&](InstanceId instance)
                 {
                     const InstanceData *data = root_.get_instance(instance);
-                    if (!data || data->schematic != schematic)
+                    return data && data->schematic == schematic && shown.contains(instance);
+                };
+                std::vector<PinId> path;
+                for (const OccurrenceOf<PinId> &pin : contents_.path())
+                    if (pin.occurrence == occurrence)
+                        path.push_back(pin.id);
+                const std::unordered_set<PinId> on_path(path.begin(), path.end());
+
+                // Each group's members that are there, by the first of them,
+                // and the others, which it stands for.
+                std::unordered_map<InstanceId, std::vector<InstanceId>> group_at;
+                std::unordered_set<InstanceId> stood_for;
+                for (const std::set<InstanceId> &group : contents_.groups(occurrence))
+                {
+                    std::vector<InstanceId> members;
+                    std::ranges::copy_if(group, std::back_inserter(members), is_here);
+                    if (members.size() < 2)
                         continue;
+                    stood_for.insert(members.begin() + 1, members.end());
+                    group_at.emplace(members.front(), std::move(members));
+                }
+
+                for (const InstanceId instance : shown)
+                {
+                    if (!is_here(instance) || stood_for.contains(instance))
+                        continue;
+                    const InstanceData *data = root_.get_instance(instance);
                     const std::uint32_t node = static_cast<std::uint32_t>(level.symbols.size());
                     const DesignData *design = root_.get_design(data->reference_design);
                     SceneSymbol symbol{.instance = instance, .name = data->name, .reference = design ? design->name : data->reference_name.value_or("")};
                     std::vector<NetId> nets;
-                    for (const PinId pin : root_.get_instance_pins(instance))
-                    {
-                        const PinData &pin_data = *root_.get_pin(pin);
-                        const PinRole role = pin_role(root_, data->reference_design, pin_data);
-                        if (role.supply)
-                            continue;
-                        const bool on_net = root_.get_net(pin_data.net) != nullptr;
-                        symbol.pins.push_back({.side = is_output(role.direction) ? Side::RIGHT : Side::LEFT,
-                                               .pin = pin,
-                                               .name = pin_data.name,
-                                               .tied_to = on_net ? "" : constant_text(pin_data.raw_expression.value_or(""))});
-                        nets.push_back(pin_data.net);
-                    }
+                    const auto group = group_at.find(instance);
+                    if (group == group_at.end())
+                        add_pins(symbol, nets);
 
                     GridNode box;
                     const OccurrenceOf<InstanceId> placed{instance, occurrence};
-                    if (const SchematicId below = inside(root_, instance); !below.valid())
+                    if (group != group_at.end())
+                    {
+                        symbol.kind = SymbolKind::GROUP;
+                        symbol.members = group->second;
+                        merge_group(symbol, nets, symbol.members, signals, occurrence);
+                        const bool alike = std::ranges::all_of(symbol.members, [&](InstanceId member) { return root_.get_instance(member)->reference_design == data->reference_design; });
+                        symbol.reference = std::to_string(symbol.members.size()) + " " + (alike && !symbol.reference.empty() ? symbol.reference : "cells");
+                        symbol.name += " ..";
+                        shape_box(symbol, box);
+                    }
+                    else if (const SchematicId below = inside(root_, instance); !below.valid())
                         shape_box(symbol, box);
                     else if (!contents_.is_open(placed))
                     {
@@ -280,6 +476,8 @@ namespace le::schematic
                         symbol.level = add_level(path, below);
                         shape_open_block(symbol, nets, box, left_out);
                     }
+                    if (symbol.kind != SymbolKind::OPEN_BLOCK && symbol.kind != SymbolKind::GROUP)
+                        straighten_through(symbol, nets, on_path, signals, occurrence);
                     for (std::size_t i = 0; i < symbol.pins.size(); ++i)
                         connect(nets[i], node, symbol.pins[i]);
                     level.symbols.push_back(std::move(symbol));
@@ -290,6 +488,7 @@ namespace le::schematic
                     if (signal.used)
                         level.nets[signal.index].leads_on = leads_on(signal, occurrence, left_out);
 
+                level.graph.spine = spine(level, path);
                 GridOptions grid = options_.grid;
                 grid.one_group = !occurrence.empty();
                 level.layout = lay_out(level.graph, grid);
@@ -373,6 +572,8 @@ namespace le::schematic
             Scene scene_;
         };
     }
+
+    std::string pin_label(const ScenePin &pin) { return pin.count > 1 ? pin.name + " x" + std::to_string(pin.count) : pin.name; }
 
     Scene build_scene(const Root &root, const Contents &contents, const SceneOptions &options)
     {

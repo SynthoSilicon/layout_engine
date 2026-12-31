@@ -9,6 +9,8 @@
 
 #include <map>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace le::schematic
 {
@@ -43,6 +45,22 @@ namespace le::schematic
         bool shows(const OccurrenceOf<InstanceId> &instance) const;
         bool is_open(const OccurrenceOf<InstanceId> &block) const { return opened_.contains(within(block)); }
 
+        /// @brief Shows Instances of one occurrence, such as a clock buffer's
+        /// registers, as one symbol. Takes them out of the groups they are in.
+        /// Says nothing of whether they are shown.
+        void group(const Occurrence &occurrence, std::set<InstanceId> members);
+        /// @brief Shows the members of an Instance's group each on its own.
+        void ungroup(const OccurrenceOf<InstanceId> &member);
+        /// @brief The groups in one occurrence, each of two or more.
+        const std::vector<std::set<InstanceId>> &groups(const Occurrence &occurrence) const;
+
+        /// @brief Draws the cells of a path, such as a timing path, in one row
+        /// with the rest around them: the pins it goes through, in order, with
+        /// a block's own where it goes into and out of one. Says nothing of
+        /// whether they are shown; {} for none.
+        void set_path(std::vector<OccurrenceOf<PinId>> pins) { path_ = std::move(pins); }
+        const std::vector<OccurrenceOf<PinId>> &path() const { return path_; }
+
         /// @brief The Instances shown in one occurrence of a Schematic.
         const std::set<InstanceId> &instances(const Occurrence &occurrence) const;
         const std::set<PortId> &ports() const { return ports_; }
@@ -50,12 +68,17 @@ namespace le::schematic
         friend bool operator==(const Contents &, const Contents &) = default;
 
     private:
+        /// @brief Takes Instances out of their groups, and drops those left
+        /// with fewer than two.
+        void leave_groups(const Occurrence &occurrence, const std::set<InstanceId> &instances);
         /// @brief The occurrence of what is inside `block`.
         static Occurrence within(const OccurrenceOf<InstanceId> &block);
 
         SchematicId top_;
         std::map<Occurrence, std::set<InstanceId>> instances_;
         std::set<Occurrence> opened_;
+        std::map<Occurrence, std::vector<std::set<InstanceId>>> groups_;
         std::set<PortId> ports_;
+        std::vector<OccurrenceOf<PinId>> path_;
     };
 }

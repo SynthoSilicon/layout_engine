@@ -24,6 +24,27 @@ Issue #573. A view of a netlist as a schematic, in the core.
 
 2 and 3 don't depend on 4. 5 needs 4 to know what a buffer or a register is.
 
+## What it is mainly for
+
+John, 2026-12-31: showing timing paths and clock networks. Drawn from real
+netlists with `schematic_profile --show`, they need:
+
+- Routes in a color each: the data path, and the clock's to its start and end.
+  They come from outside (the `sta` extension's paths), as lists of instances.
+- How many pins of a net aren't shown, at its driver: a clock buffer's `+26`
+  says as much as its registers drawn out.
+- A buffer's registers as one symbol (`Contents::group`). A clock of 6 buffers
+  and 153 registers drawn in full is 39 times as high as wide; in groups, twice.
+  A group is wired only to what drives or loads it: a reset whose driver isn't
+  shown tied every group to the others.
+- The path in one row (`Contents::set_path`): its cells left to right from start
+  to end, and each wire between them a straight line. Everything else goes
+  around it.
+- Straight long paths. A cell with one wired input and one wired output has
+  the two across from each other, whatever its pin order: the drawing of a
+  path of 34 cells is a third as high as it was. With more inputs wired, pins
+  are in the cell's own order.
+
 ## Liberty functions: decided by John, 2026-12-31
 
 Move the parser and the Boolean-function reader of the `liberty` extension into
@@ -55,6 +76,9 @@ John's grid, with the steps usual for layered drawings:
   once both ends of it have moved. Small graphs start again from up to seven
   shuffled orders, as where this ends depends on where it starts.
 - **Rows.** Each item as near as it can be to where its nets are straight.
+- **Spine.** The nodes of a chosen path take columns in its order, even against
+  the signals, and rows that make its wires straight, before anything else is
+  given a row. A node it passes twice counts the first time.
 - **Wires.** One vertical track per net and channel. Lines of two nets never
   overlap; where the rows demand it, a net changes track half way.
 - **Open blocks** are laid out on their own first, then placed as one large
@@ -84,3 +108,5 @@ under 1 % at 200 and 2,251.
   a named stub at each pin above some fanout.
 - Adding to a view lays all of it out again, so symbols move. Keeping the order
   of what was there would help tracing.
+- A path through a block is straight in each level on its own. From an open
+  block's port to the first cell inside, the wire can still step.

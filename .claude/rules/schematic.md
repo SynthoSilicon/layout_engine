@@ -11,6 +11,12 @@ only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
 - `Contents`: the Instances shown per occurrence, the top Ports, and the
   opened blocks. Ids only, never validated; what was shown in a closed block is
   remembered. `build_scene` skips ids that are gone.
+- `Contents::group`: Instances drawn as one symbol, such as a clock buffer's
+  registers. Its pins are merged by name, one for each net wired to something
+  else shown and one with a `count` for the rest.
+- `Contents::set_path`: the pins of a route, such as a timing path's, from
+  start to end. Its Instances are drawn in one row (`GridGraph::spine`), each
+  wire of it a straight line; what is gone or not shown is left out.
 - `build_scene`: one `SceneLevel` per occurrence shown, `levels[0]` the top.
   Nets are a Schematic's own, joined by `Net.joined_to`; nothing is merged
   across hierarchy, as an open block's pins meet its level's port symbols.

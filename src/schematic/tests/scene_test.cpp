@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <set>
+#include <string>
 
 using namespace le;
 using namespace le::schematic;
@@ -230,4 +232,242 @@ TEST(SchematicScene, AnOpenBlockWithNothingLeftInsideHasRoomForItsTitle)
     EXPECT_EQ(scene.levels[0].symbols[0].kind, SymbolKind::OPEN_BLOCK);
     EXPECT_GE(scene.levels[0].graph.nodes[0].width, 4);
     EXPECT_GE(scene.levels[0].graph.nodes[0].rows, 2);
+}
+
+TEST(SchematicScene, APathRunsStraightThroughItsCells)
+{
+    // Eight gates, each driving the last input of the next.
+    Netlist design;
+    const DesignId nand = design.cell("NAND4", {"A", "B", "C", "D"});
+    const SchematicId top = design.module("TOP").second;
+    const auto net_name = [](const char *kind, int i) { return kind + std::to_string(i); };
+    Contents contents(top);
+    contents.add(design.port(top, "n0", SignalDirection::INPUT));
+    InstanceId last;
+    for (int i = 0; i < 8; ++i)
+    {
+        const std::string a = net_name("a", i), b = net_name("b", i), c = net_name("c", i), from = net_name("n", i), to = net_name("n", i + 1);
+        last = design.place(top, nand, net_name("u", i), {{"A", a.c_str()}, {"B", b.c_str()}, {"C", c.c_str()}, {"D", from.c_str()}, {"Z", to.c_str()}});
+        contents.add({last, {}});
+    }
+    contents.add(design.port(top, "n8", SignalDirection::OUTPUT));
+    Scene scene = checked_scene(design.root, contents);
+    for (int i = 0; i <= 8; ++i)
+        EXPECT_EQ(scene.levels[0].layout.nets[net(scene.levels[0], net_name("n", i))].lines.size(), 1u) << i;
+    // The others keep their order.
+    const SceneSymbol &gate = *symbol(scene.levels[0], "u7");
+    EXPECT_LT(pin(gate, "A")->row, pin(gate, "B")->row);
+    EXPECT_LT(pin(gate, "B")->row, pin(gate, "C")->row);
+    std::set<int> rows;
+    for (const ScenePin &each : gate.pins)
+        if (each.side == Side::LEFT)
+            rows.insert(each.row);
+    EXPECT_EQ(rows.size(), 4u);
+
+    // With a second input wired, all are in the cell's own order.
+    contents.add(design.port(top, "b7", SignalDirection::INPUT));
+    scene = checked_scene(design.root, contents);
+    const SceneSymbol &both = *symbol(scene.levels[0], "u7");
+    EXPECT_LT(pin(both, "C")->row, pin(both, "D")->row);
+}
+
+namespace
+{
+    // clock -> buf -> r0, r1 and r2, whose data comes from d, from r0 and from
+    // nowhere shown.
+    struct Clocked : Netlist
+    {
+        DesignId buf = cell("BUF", {"A"});
+        DesignId reg = cell("DFF", {"D", "CK", "T"});
+        SchematicId top = module("TOP").second;
+        PortId clock = port(top, "clock", SignalDirection::INPUT);
+        PortId d = port(top, "d", SignalDirection::INPUT);
+        NetId low = root.create_net(NetData{.schematic = top, .name = "low", .constant = LogicValue::ZERO});
+        InstanceId buffer = place(top, buf, "buffer", {{"A", "clock"}, {"Z", "ck"}});
+        InstanceId r0 = place(top, reg, "r0", {{"D", "d"}, {"CK", "ck"}, {"T", "low"}, {"Z", "q0"}});
+        InstanceId r1 = place(top, reg, "r1", {{"D", "q0"}, {"CK", "ck"}, {"T", "low"}, {"Z", "q1"}});
+        InstanceId r2 = place(top, reg, "r2", {{"D", "x"}, {"CK", "ck"}, {"T", "low"}, {"Z", "q2"}});
+        Contents contents{top};
+
+        Clocked()
+        {
+            contents.add_all(root);
+            contents.group({}, {r0, r1, r2});
+        }
+    };
+    const ScenePin *pin(const SceneSymbol &symbol, const std::string &name, std::uint32_t count)
+    {
+        const auto it = std::ranges::find_if(symbol.pins, [&](const ScenePin &each) { return each.name == name && each.count == count; });
+        return it == symbol.pins.end() ? nullptr : &*it;
+    }
+}
+
+TEST(SchematicScene, AGroupIsOneSymbolWithItsMembersPins)
+{
+    Clocked design;
+    const Scene scene = checked_scene(design.root, design.contents);
+    const SceneLevel &level = scene.levels[0];
+    ASSERT_EQ(level.symbols.size(), 4u); // two ports, the buffer and the group
+    const SceneSymbol &group = level.symbols.back();
+    EXPECT_EQ(group.kind, SymbolKind::GROUP);
+    EXPECT_EQ(group.reference, "3 DFF");
+    EXPECT_EQ(group.members, (std::vector<InstanceId>{design.r0, design.r1, design.r2}));
+    // All on one net, or tied to one value: one pin.
+    ASSERT_NE(pin(group, "CK", 3), nullptr);
+    EXPECT_EQ(pin_label(*pin(group, "CK", 3)), "CK x3");
+    ASSERT_NE(pin(group, "T", 3), nullptr);
+    EXPECT_EQ(pin(group, "T", 3)->tied_to, "0");
+    // d leads to its port; the others' data to nothing shown but the group.
+    ASSERT_NE(pin(group, "D", 1), nullptr);
+    ASSERT_NE(pin(group, "D", 2), nullptr);
+    ASSERT_NE(pin(group, "Z", 3), nullptr);
+    EXPECT_EQ(group.pins.size(), 5u);
+    EXPECT_EQ(level.graph.nets[net(level, "ck")].pins.size(), 2u);
+    EXPECT_EQ(level.graph.nets[net(level, "d")].pins.size(), 2u);
+    EXPECT_EQ(net(level, "q0"), -1);
+    EXPECT_FALSE(level.nets[net(level, "ck")].leads_on);
+}
+
+TEST(SchematicScene, GroupsAreNotTiedByWhatNothingShownDrives)
+{
+    Clocked design;
+    const InstanceId r3 = design.place(design.top, design.reg, "r3", {{"D", "x"}, {"CK", "ck2"}, {"Z", "q3"}});
+    const InstanceId r4 = design.place(design.top, design.reg, "r4", {{"D", "x"}, {"CK", "ck2"}, {"Z", "q2"}});
+    design.contents.add({r3, {}});
+    design.contents.add({r4, {}});
+    design.contents.group({}, {r3, r4});
+    const Scene scene = checked_scene(design.root, design.contents);
+    EXPECT_EQ(net(scene.levels[0], "x"), -1);
+    EXPECT_EQ(net(scene.levels[0], "ck2"), -1);
+    const auto group = std::ranges::find(scene.levels[0].symbols, r3, &SceneSymbol::instance);
+    ASSERT_NE(group, scene.levels[0].symbols.end());
+    EXPECT_NE(pin(*group, "D", 2), nullptr);
+    EXPECT_NE(pin(*group, "CK", 2), nullptr);
+}
+
+TEST(SchematicScene, AGroupHasOnlyMembersThatAreThere)
+{
+    Clocked design;
+    design.root.delete_instance(design.r0);
+    Scene scene = checked_scene(design.root, design.contents);
+    EXPECT_EQ(scene.levels[0].symbols.back().reference, "2 DFF");
+    EXPECT_EQ(net(scene.levels[0], "d"), 1); // to nothing, from its port
+    // One left is itself.
+    design.root.delete_instance(design.r1);
+    scene = checked_scene(design.root, design.contents);
+    EXPECT_EQ(scene.levels[0].symbols.back().kind, SymbolKind::CELL);
+    EXPECT_EQ(scene.levels[0].symbols.back().name, "r2");
+}
+
+TEST(SchematicScene, AGroupOfDifferentCellsAndAClosedOneOfBlocks)
+{
+    TwoLevels design;
+    Contents contents(design.top);
+    contents.add_all(design.root);
+    contents.open(design.root, {design.block, {}});
+    contents.group({}, {design.block, design.last});
+    const Scene scene = checked_scene(design.root, contents);
+    ASSERT_EQ(scene.levels.size(), 1u); // the open block isn't seen
+    const SceneSymbol &group = *std::ranges::find(scene.levels[0].symbols, SymbolKind::GROUP, &SceneSymbol::kind);
+    EXPECT_EQ(group.reference, "2 cells");
+    EXPECT_EQ(group.pins.size(), 4u); // a, z, A and Z: names stay apart
+}
+
+TEST(SchematicScene, AChosenPathIsInOneRow)
+{
+    // Three gates in a row; the first also drives the last, whose path input
+    // is the lower one.
+    Netlist design;
+    const DesignId nand = design.cell("NAND3", {"A", "B", "C"});
+    const SchematicId top = design.module("TOP").second;
+    const InstanceId u0 = design.place(top, nand, "u0", {{"A", "in"}, {"B", "x0"}, {"C", "x1"}, {"Z", "n0"}});
+    const InstanceId u1 = design.place(top, nand, "u1", {{"A", "x2"}, {"B", "x3"}, {"C", "n0"}, {"Z", "n1"}});
+    const InstanceId u2 = design.place(top, nand, "u2", {{"A", "n0"}, {"B", "x4"}, {"C", "n1"}, {"Z", "out"}});
+    const auto pin_of = [&](InstanceId instance, const std::string &name) -> OccurrenceOf<PinId>
+    {
+        for (const PinId pin : design.root.get_instance_pins(instance))
+            if (design.root.get_pin(pin)->name == name)
+                return {pin, {}};
+        return {};
+    };
+    Contents contents(top);
+    contents.add_all(design.root);
+    contents.set_path({pin_of(u0, "A"), pin_of(u0, "Z"), pin_of(u1, "C"), pin_of(u1, "Z"), pin_of(u2, "C"), pin_of(u2, "Z")});
+    const auto y_of = [](const SceneLevel &level, const std::string &name, const std::string &pin_name)
+    {
+        const SceneSymbol &at = *symbol(level, name);
+        return level.layout.nodes[static_cast<std::size_t>(&at - level.symbols.data())].y + kRowPitch * pin(at, pin_name)->row;
+    };
+    const Scene scene = checked_scene(design.root, contents);
+    const SceneLevel &level = scene.levels[0];
+    ASSERT_EQ(level.graph.spine.size(), 3u);
+    for (const char *name : {"u0", "u1", "u2"})
+        EXPECT_EQ(y_of(level, name, "Z"), y_of(level, "u0", "Z")) << name;
+    EXPECT_EQ(y_of(level, "u1", "C"), y_of(level, "u0", "Z"));
+    EXPECT_EQ(y_of(level, "u2", "C"), y_of(level, "u0", "Z"));
+
+    // What is gone, or not shown, is left out of it.
+    design.root.delete_instance(u1);
+    EXPECT_EQ(checked_scene(design.root, contents).levels[0].graph.spine.size(), 2u);
+    contents.remove(OccurrenceOf<InstanceId>{u0, {}});
+    EXPECT_EQ(checked_scene(design.root, contents).levels[0].graph.spine.size(), 1u);
+    contents.set_path({});
+    EXPECT_TRUE(checked_scene(design.root, contents).levels[0].graph.spine.empty());
+}
+
+TEST(SchematicScene, AGroupIsWiredToPinsOfNoKnownDirection)
+{
+    // A pad's pin goes both ways, and nothing says what the black box's do.
+    Netlist design;
+    const DesignId inv = design.cell("INV", {"A"});
+    const DesignId pad = design.root.create_design(DesignData{.library = design.library, .name = "PAD"});
+    const AbstractId abstract = design.root.create_abstract(AbstractData{.design = pad});
+    design.root.create_terminal(TerminalData{.abstract = abstract, .name = "P", .direction = SignalDirection::INOUT});
+    const DesignId box = design.root.create_design(DesignData{.library = design.library, .name = "BOX"});
+    const SchematicId top = design.module("TOP").second;
+    const InstanceId u0 = design.place(top, inv, "u0", {{"A", "x"}, {"Z", "x0"}});
+    const InstanceId u1 = design.place(top, inv, "u1", {{"A", "y"}, {"Z", "y0"}});
+    design.place(top, pad, "pad", {{"P", "x"}});
+    design.place(top, box, "box", {{"Q", "y"}});
+    Contents contents(top);
+    contents.add_all(design.root);
+    contents.group({}, {u0, u1});
+    const Scene scene = checked_scene(design.root, contents);
+    for (const char *name : {"x", "y"})
+    {
+        const int at = net(scene.levels[0], name);
+        ASSERT_GE(at, 0) << name;
+        EXPECT_EQ(scene.levels[0].graph.nets[at].pins.size(), 2u) << name;
+    }
+}
+
+TEST(SchematicScene, APathGoesThroughABlockByItsPins)
+{
+    TwoLevels design;
+    const auto pin_of = [&](InstanceId instance, const std::string &name)
+    {
+        PinId found;
+        for (const PinId pin : design.root.get_instance_pins(instance))
+            if (design.root.get_pin(pin)->name == name)
+                found = pin;
+        return found;
+    };
+    const Occurrence inside{{design.block}};
+    Contents contents(design.top);
+    contents.add_all(design.root);
+    contents.set_path({{pin_of(design.block, "a"), {}}, {pin_of(design.first, "A"), inside}, {pin_of(design.first, "Z"), inside}, {pin_of(design.second, "A"), inside},
+                       {pin_of(design.second, "Z"), inside}, {pin_of(design.block, "z"), {}}, {pin_of(design.last, "A"), {}}, {pin_of(design.last, "Z"), {}}});
+    for (const bool open : {false, true})
+    {
+        if (open)
+            contents.open(design.root, {design.block, {}});
+        const Scene scene = checked_scene(design.root, contents);
+        ASSERT_EQ(scene.levels.size(), open ? 2u : 1u);
+        for (const SceneLevel &level : scene.levels)
+        {
+            const std::vector<SpineStep> &steps = level.graph.spine;
+            ASSERT_EQ(steps.size(), 2u);
+            EXPECT_EQ(level.layout.nodes[steps[0].node].y + kRowPitch * steps[0].out_row, level.layout.nodes[steps[1].node].y + kRowPitch * steps[1].in_row);
+        }
+    }
 }

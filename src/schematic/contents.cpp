@@ -1,6 +1,7 @@
 #include "contents.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace le::schematic
 {
@@ -59,12 +60,49 @@ namespace le::schematic
             if (it->second.empty())
                 instances_.erase(it);
         }
+        leave_groups(instance.occurrence, {instance.id});
         // Occurrences that start alike are next to each other.
         const Occurrence block = within(instance);
         for (auto it = instances_.lower_bound(block); it != instances_.end() && starts_with(it->first, block);)
             it = instances_.erase(it);
         for (auto it = opened_.lower_bound(block); it != opened_.end() && starts_with(*it, block);)
             it = opened_.erase(it);
+        for (auto it = groups_.lower_bound(block); it != groups_.end() && starts_with(it->first, block);)
+            it = groups_.erase(it);
+    }
+
+    void Contents::leave_groups(const Occurrence &occurrence, const std::set<InstanceId> &instances)
+    {
+        const auto it = groups_.find(occurrence);
+        if (it == groups_.end())
+            return;
+        for (std::set<InstanceId> &group : it->second)
+            for (const InstanceId instance : instances)
+                group.erase(instance);
+        std::erase_if(it->second, [](const std::set<InstanceId> &group) { return group.size() < 2; });
+        if (it->second.empty())
+            groups_.erase(it);
+    }
+
+    void Contents::group(const Occurrence &occurrence, std::set<InstanceId> members)
+    {
+        leave_groups(occurrence, members);
+        if (members.size() >= 2)
+            groups_[occurrence].push_back(std::move(members));
+    }
+
+    void Contents::ungroup(const OccurrenceOf<InstanceId> &member)
+    {
+        for (const std::set<InstanceId> &group : groups(member.occurrence))
+            if (group.contains(member.id))
+                return leave_groups(member.occurrence, std::set<InstanceId>(group));
+    }
+
+    const std::vector<std::set<InstanceId>> &Contents::groups(const Occurrence &occurrence) const
+    {
+        static const std::vector<std::set<InstanceId>> none;
+        const auto it = groups_.find(occurrence);
+        return it == groups_.end() ? none : it->second;
     }
 
     bool Contents::open(const Root &root, const OccurrenceOf<InstanceId> &block)
