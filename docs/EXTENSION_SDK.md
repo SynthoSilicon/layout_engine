@@ -463,6 +463,7 @@ database change, except reading a file. Every read is on `ReadView` and
 | `selection_version()` | Bumped on every selection change. |
 | `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement, Region or rendered object (`*le::rendered_object(marker_id)`). An error if it doesn't exist or has no geometry. |
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
+| `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network. Not undoable. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
 | `fit_view(padding_px)`, `fit_rect(rect, padding_px)` | Fits the open view's boundary, or a dbu rect, into the viewport: when it first gets a size, if it has none yet. |
@@ -1500,6 +1501,8 @@ release without notice.
 - `<le/liberty.hpp>`: `le::liberty::parse_file`, which reads a Liberty file
   (`.gz` too) through a `Visitor` of yours, and `le::liberty::Function`, a
   pin's Boolean expression
+- `<le/schematic.hpp>`: `le::schematic::Contents`, what the schematic view
+  shows, and `show_path` and `show_clock`, which fill it
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1827,6 +1830,10 @@ The first version.
 - Liberty files (added after 0.3.1, without a version bump: it can't break
   an extension): `<le/liberty.hpp>`'s streaming parser and its reader of
   Boolean functions. The prebuilt SDK now needs zlib's development files.
+- The schematic view (added after 0.3.1, without a version bump: it can't
+  break an extension): `ReadView::schematic_contents()`,
+  `WriteView::set_schematic_contents()`, and `<le/schematic.hpp>`'s
+  `le::schematic::show_path` and `show_clock`, which fill it.
 - `OverlayContext::current_layout()` (added after 0.3.1, without a version
   bump): the Layout on show, so an overlay draws only over its own.
 - Bools as `true` and `false` (changed after 0.3.1, without a version bump):

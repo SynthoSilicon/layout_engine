@@ -1050,6 +1050,7 @@ namespace le::edit
         // Id from before may survive.
         h->root.bump_mutation_version();
         h->command_history.clear_undo_redo();
+        h->schematic_contents = schematic::Contents();
         h->clear_selection();
         h->current_technology_id = {};
         h->current_abstract_id = {};

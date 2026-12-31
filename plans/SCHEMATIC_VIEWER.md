@@ -7,9 +7,10 @@ Issue #573. A view of a netlist as a schematic, in the core.
 1. **Contents, placement and wiring** (`src/schematic/`, no window). What a
    view shows (`Contents`), the symbols and nets that makes (`build_scene`),
    and where they go (`lay_out`). Blocks open in place. Cells are boxes.
-2. **Tcl commands and tracing.** A schematic made from chosen objects, adding
-   and removing, opening and closing blocks, tracing fanin and fanout from a
-   net or pin by a number of levels or up to registers and ports.
+2. **Tcl commands.** A schematic made from chosen objects, adding and hiding,
+   a path, a clock network, and an SVG picture. Later: opening and closing
+   blocks, grouping, and tracing fanin and fanout from a net or pin by a number
+   of levels or up to registers and ports.
 3. **Drawing and the window.** Opened from the library browser beside the
    Abstract and Layout; pan, zoom, fit, selection shared with Tcl and the
    Property Viewer, double-click to open a block or follow a net. Image export

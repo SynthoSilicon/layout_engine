@@ -12,6 +12,7 @@
 #include "../editing/editing.hpp"
 #include "../pipelines/pipeline_options.hpp"
 #include "../pipelines/view_style.hpp"
+#include "../schematic/contents.hpp"
 
 #include <oneapi/tbb/global_control.h>
 
@@ -1858,6 +1859,9 @@ struct LeHandle
         // a build without an extension doesn't lose its settings.
         std::string unknown_extension_settings_json;
 
+        /// @brief What the schematic view shows. Session state: neither
+        /// undoable nor saved.
+        le::schematic::Contents schematic_contents;
 #include "generated/api/handle_fields.inc"
 };
 

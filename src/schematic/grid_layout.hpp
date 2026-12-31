@@ -51,6 +51,8 @@ namespace le::schematic
         Side side = Side::LEFT;
         /// @brief From 0, the top one, to its node's `rows` - 1.
         int row = 0;
+
+        friend bool operator==(const GridPin &, const GridPin &) = default;
     };
 
     struct GridNet

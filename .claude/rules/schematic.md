@@ -5,8 +5,8 @@ paths:
 
 # Schematic
 
-What a schematic view shows and where it goes; no drawing. Links `database`
-only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
+What a schematic view shows, where it goes, and a picture of it. Links
+`database` only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
 
 - `Contents`: the Instances shown per occurrence, the top Ports, and the
   opened blocks. Ids only, never validated; what was shown in a closed block is
@@ -27,5 +27,13 @@ only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
   that changes track.
 - `tests/layout_checks.hpp` checks any layout line by line (no overlaps, every
   pin reached, junctions); use it for each new kind of graph.
+- `routes.*` fills a `Contents` with a path (finding the pins of the blocks it
+  crosses) or a clock network (from a `FlatConnectivity`: on through cells with
+  one input and those named, each net's end cells grouped by Design).
+  `SceneNet::on_path` is the path's part of a net's wires. `svg.*` draws a
+  `Scene`.
+- The session's `Contents` is `LeHandle::schematic_contents`
+  (`WriteView::set_schematic_contents`), changed by the `schematic_*` Tcl
+  commands: not undone, not saved, forgotten by `read_db`.
 - `schematic_profile` times a netlist and draws it as SVG: look at the picture
   after changing the layout, as fewer crossings can still read worse.

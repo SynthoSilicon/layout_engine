@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (43 commands)
+- [Schematic](#schematic) (49 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2546,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_path`](#schematic_show_path), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2943,6 +2943,68 @@ Reads one or more SystemVerilog/Verilog files, compiled together, as schematics.
 | `-rtl` | `flag` | no | Syntax-only flavor, tolerant of invalid/unsupported content |
 | `-library` | `str` | yes | Library to read new designs into - created if it doesn't exist |
 | `<path>` | `file...` | yes | One or more SystemVerilog/Verilog files to read together |
+
+### schematic_hide
+
+`schematic_hide <objects> [-help]`
+
+Hides the given instances, with all that is shown inside them, and ports. The design doesn't change.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<objects>` | `token...` | yes | A list of instance: or port: tokens |
+
+### schematic_objects
+
+`schematic_objects [-help]`
+
+Returns the tokens of the instances, also those inside opened blocks and those that are part of one symbol, and ports that the schematic view shows. Empty when it shows another schematic than the current one.
+
+### schematic_show
+
+`schematic_show <objects> [-all] [-add] [-help]`
+
+Shows the given instances and ports, the cells of the given pins, and all cells and ports on the given nets, with the wires between them. An instance inside a block opens the block. Replaces what the view shows, unless -add is given. An empty list with -add changes nothing. The view isn't part of the database: it is not undone, and not saved.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<objects>` | `token...` | no | A list of instance:, port:, pin: or net: tokens, e.g. [get_instances u1*] |
+| `-all` | `flag` | no | Show all instances and ports of the current schematic, its blocks closed |
+| `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_show_clock
+
+`schematic_show_clock <sources> [-through <designs>] [-each] [-add] [-help]`
+
+Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<sources>` | `token...` | yes | The port:, pin: or net: tokens the clock starts at, e.g. port:clk |
+| `-through` | `token...` | no | design: tokens of cells with several inputs to go on through, such as clock gates |
+| `-each` | `flag` | no | Show each register as a symbol of its own |
+| `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_show_path
+
+`schematic_show_path <pins> [-add] [-help]`
+
+Shows the cells and ports of a path of the current schematic. Its cells are in one row from start to end, and its wires red. The pins are in order: the pin a cell is entered by, the one it is left by, and so on. Cells inside blocks are shown in their opened blocks, one row in each. Replaces what the view shows, unless -add is given; the view has one path at a time.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<pins>` | `token...` | yes | The path's pin: and port: tokens in order, e.g. {pin:r0/CK pin:r0/Q pin:u1/A pin:u1/Z pin:r1/D} |
+| `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_write_svg
+
+`schematic_write_svg <filename> [-help]`
+
+Places and wires what the schematic view shows, and writes it as an SVG file, which a web browser opens. A net with pins that aren't shown is orange, with their number at its driver.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<filename>` | `file` | yes | The file to write |
 
 ### update_instance
 

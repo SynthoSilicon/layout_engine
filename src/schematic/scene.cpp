@@ -7,6 +7,9 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
+#include <span>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -257,6 +260,97 @@ namespace le::schematic
                 return steps;
             }
 
+            // The part of `lines`, of one net, between two points on it.
+            static std::vector<GridLine> route(const std::vector<GridLine> &lines, const GridPoint &from, const GridPoint &to)
+            {
+                std::set<GridPoint> ends{from, to};
+                for (const GridLine &line : lines)
+                {
+                    ends.insert(line.a);
+                    ends.insert(line.b);
+                }
+                // Each line in pieces, from one end that lies on it to the next.
+                std::map<GridPoint, std::vector<GridPoint>> next;
+                for (const GridLine &line : lines)
+                {
+                    const GridPoint *last = nullptr;
+                    for (auto it = ends.lower_bound(line.a); it != ends.end() && *it <= line.b; ++it)
+                    {
+                        if (it->y < line.a.y || it->y > line.b.y)
+                            continue;
+                        if (last)
+                        {
+                            next[*last].push_back(*it);
+                            next[*it].push_back(*last);
+                        }
+                        last = &*it;
+                    }
+                }
+                std::map<GridPoint, GridPoint> came_from{{to, to}};
+                std::vector<GridPoint> queue{to};
+                for (std::size_t i = 0; i < queue.size() && !came_from.contains(from); ++i)
+                    for (const GridPoint &point : next[queue[i]])
+                        if (came_from.emplace(point, queue[i]).second)
+                            queue.push_back(point);
+                std::vector<GridLine> pieces;
+                if (came_from.contains(from))
+                    for (GridPoint at = from; at != to; at = came_from.at(at))
+                        pieces.push_back({std::min(at, came_from.at(at)), std::max(at, came_from.at(at))});
+                return pieces;
+            }
+
+            // Marks what the path takes of each net in a laid out level. It
+            // goes into a block, and out of it, by a port's symbol.
+            void trace_path(SceneLevel &level) const
+            {
+                std::unordered_map<PinId, GridPin> pins;
+                std::unordered_map<std::string, GridPin> ports;
+                for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
+                    for (const ScenePin &pin : level.symbols[node].pins)
+                    {
+                        const GridPin at{node, pin.side, pin.row};
+                        if (level.symbols[node].port.valid())
+                            ports.emplace(pin.name, at);
+                        else if (level.symbols[node].kind != SymbolKind::GROUP)
+                            pins.emplace(pin.pin, at);
+                    }
+                const auto find = [&](const OccurrenceOf<PinId> &pin) -> std::optional<GridPin>
+                {
+                    if (pin.occurrence == level.occurrence)
+                    {
+                        const auto it = pins.find(pin.id);
+                        return it == pins.end() ? std::nullopt : std::optional(it->second);
+                    }
+                    const PinData *data = root_.get_pin(pin.id);
+                    if (!data || level.occurrence.empty() || level.occurrence.path.back() != data->instance ||
+                        !std::ranges::equal(pin.occurrence.path, std::span(level.occurrence.path).first(level.occurrence.path.size() - 1)))
+                        return std::nullopt;
+                    const auto it = ports.find(data->name);
+                    return it == ports.end() ? std::nullopt : std::optional(it->second);
+                };
+                const auto point = [&](const GridPin &pin)
+                {
+                    const GridPoint at = level.layout.nodes[pin.node];
+                    return GridPoint{at.x + (pin.side == Side::RIGHT ? level.graph.nodes[pin.node].width : 0), at.y + kRowPitch * pin.row};
+                };
+                const std::vector<OccurrenceOf<PinId>> &path = contents_.path();
+                for (std::size_t i = 0; i + 1 < path.size(); ++i)
+                {
+                    const std::optional<GridPin> from = find(path[i]);
+                    const std::optional<GridPin> to = from && from->side == Side::RIGHT ? find(path[i + 1]) : std::nullopt;
+                    if (!to || to->side != Side::LEFT)
+                        continue;
+                    for (std::size_t n = 0; n < level.nets.size(); ++n)
+                    {
+                        const std::vector<GridPin> &on = level.graph.nets[n].pins;
+                        if (std::ranges::find(on, *from) == on.end() || std::ranges::find(on, *to) == on.end())
+                            continue;
+                        const std::vector<GridLine> pieces = route(level.layout.nets[n].lines, point(*from), point(*to));
+                        level.nets[n].on_path.insert(level.nets[n].on_path.end(), pieces.begin(), pieces.end());
+                    }
+                }
+            }
+
             // One symbol for several Instances. A pin name has a pin for each
             // net wired to something else shown, and one for the others
             // together, on no net: a reset that nothing shown drives would
@@ -492,6 +586,7 @@ namespace le::schematic
                 GridOptions grid = options_.grid;
                 grid.one_group = !occurrence.empty();
                 level.layout = lay_out(level.graph, grid);
+                trace_path(level);
                 scene_.levels[index] = std::move(level);
                 return index;
             }

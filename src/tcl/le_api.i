@@ -174,7 +174,7 @@ static int sort_tokens_cmd(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
     }
     $1 = &temp;
 }
-%apply const std::vector<std::string> &STRING_LIST { const std::vector<std::string> &tables };
+%apply const std::vector<std::string> &STRING_LIST { const std::vector<std::string> &tables, const std::vector<std::string> &objects, const std::vector<std::string> &points, const std::vector<std::string> &sources, const std::vector<std::string> &through };
 %apply const std::vector<std::vector<std::string>> &STRING_TABLE { const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows };
 
 int read_lef(const char *path, const char *library_name);
@@ -214,6 +214,13 @@ void zoom_cmd(double factor);
 void zoom_area_cmd(double ll_x_um, double ll_y_um, double ur_x_um, double ur_y_um, int padding_px);
 void set_layer_visible_cmd(const char *layer_name, bool visible);
 int dump_png_cmd(const char *path);
+int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add);
+int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
+int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
+int schematic_hide_cmd(const std::vector<std::string> &objects);
+int schematic_objects_cmd();
+const char *schematic_objects_at_cmd(int index);
+int schematic_write_svg_cmd(const char *path);
 int write_lef_cmd(const char *path, const char *abstract_tokens, const char *library_token, int32_t layer_write_mode);
 int write_def_cmd(const char *path, const char *layout_token);
 int write_db_cmd(const char *path, int with_session);

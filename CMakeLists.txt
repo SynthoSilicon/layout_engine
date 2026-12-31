@@ -809,7 +809,9 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 
 # --- schematic: what a schematic view shows of a netlist, and its placement
 # and wiring on a grid. ---
-add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp)
+add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp
+    src/schematic/routes.cpp src/schematic/svg.cpp)
+# Its headers are included as "schematic/...".
 target_include_directories(schematic PUBLIC src)
 target_link_libraries(schematic PUBLIC database)
 
@@ -855,7 +857,7 @@ add_library(api STATIC src/api/renderer.cpp
 # too; views.hpp's types are the database's and geometry's.
 target_include_directories(api PUBLIC src/api ${PROJECT_BINARY_DIR})
 add_dependencies(api le_codegen)
-target_link_libraries(api PUBLIC database geometry PRIVATE editing pipelines io)
+target_link_libraries(api PUBLIC database geometry schematic PRIVATE editing pipelines io)
 # extension.cpp implements the extension SDK (src/extension/le/extension.hpp).
 target_include_directories(api PRIVATE src/extension)
 target_compile_definitions(api PRIVATE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION})
@@ -1072,6 +1074,17 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/gate_netlist_clean.v
             ${CMAKE_CURRENT_SOURCE_DIR}/src/io/tests/fixtures/supply_nets.v
+    )
+
+    # The schematic view's commands.
+    add_test(
+        NAME le_tcl_schematic
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/schematic_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures/clock_tree.lef
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures/clock_tree.v
     )
 
     # write_verilog's arguments, errors and round trip.
@@ -1680,6 +1693,8 @@ add_executable(schematic_tests
     src/schematic/tests/grid_layout_test.cpp
     src/schematic/tests/contents_test.cpp
     src/schematic/tests/scene_test.cpp
+    src/schematic/tests/routes_test.cpp
+    src/schematic/tests/svg_test.cpp
 )
 target_link_libraries(schematic_tests PRIVATE schematic GTest::gtest_main)
 gtest_discover_tests(schematic_tests)

@@ -169,6 +169,18 @@ int read_db_cmd(const char *path, int with_session);
 const char *db_info_cmd(const char *path);
 const char *migrate_db_cmd(const char *in_path, const char *out_path);
 
+/// @brief The schematic view (le::schematic). `add` keeps what is shown.
+/// Tokens name objects from the current Schematic. 0, or 1 with the reason
+/// kept and nothing changed.
+int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add);
+int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
+int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
+int schematic_hide_cmd(const std::vector<std::string> &objects);
+/// @brief How many Instances and Ports the schematic view shows, read back
+/// with schematic_objects_at_cmd.
+int schematic_objects_cmd();
+const char *schematic_objects_at_cmd(int index);
+int schematic_write_svg_cmd(const char *path);
 /// @brief `get_selection`: how many objects are selected.
 int selection_count_cmd();
 

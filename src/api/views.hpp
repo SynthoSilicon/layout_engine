@@ -12,6 +12,7 @@
 #include "../database/wire_helpers.hpp"
 #include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
+#include "../schematic/contents.hpp"
 #include "generated/api/edit_types.hpp"
 #include "user_units.hpp"
 #include "interaction_types.hpp"
@@ -128,6 +129,9 @@ namespace le
         std::span<const SelectedObject> selection() const;
         /// @brief Only when valid(): bumped on every selection change.
         uint64_t selection_version() const;
+        /// @brief Only when valid(): what the schematic view shows. Its ids
+        /// aren't validated: some may be gone.
+        const schematic::Contents &schematic_contents() const;
         /// @brief Only when valid(): every ruler, the one being drawn (if any) last.
         std::span<const Ruler> rulers() const;
         /// @brief Only when valid(): what the design view shows and where.
@@ -450,6 +454,12 @@ namespace le
         std::span<const SelectedObject> selection() const;
         /// @brief Bumped on every selection change.
         uint64_t selection_version() const;
+        /// @brief What the schematic view shows. Its ids aren't validated:
+        /// some may be gone.
+        const schematic::Contents &schematic_contents() const;
+        /// @brief Changes what the schematic view shows; not undoable.
+        /// schematic/routes.hpp fills a Contents with a path or a clock.
+        void set_schematic_contents(schematic::Contents contents);
         /// @brief Selects every piece of a Shape, Wire, Route or
         /// PhysicalPort, or a whole Row, Placement or Region, adding to the
         /// selection; an error if it doesn't exist or has no geometry.
