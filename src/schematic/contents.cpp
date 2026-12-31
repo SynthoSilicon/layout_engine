@@ -1,6 +1,7 @@
 #include "contents.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace le::schematic
 {
@@ -83,11 +84,11 @@ namespace le::schematic
             groups_.erase(it);
     }
 
-    void Contents::group(const Occurrence &occurrence, const std::set<InstanceId> &members)
+    void Contents::group(const Occurrence &occurrence, std::set<InstanceId> members)
     {
         leave_groups(occurrence, members);
         if (members.size() >= 2)
-            groups_[occurrence].push_back(members);
+            groups_[occurrence].push_back(std::move(members));
     }
 
     void Contents::ungroup(const OccurrenceOf<InstanceId> &member)

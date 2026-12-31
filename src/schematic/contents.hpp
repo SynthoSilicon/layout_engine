@@ -48,15 +48,16 @@ namespace le::schematic
         /// @brief Shows Instances of one occurrence, such as a clock buffer's
         /// registers, as one symbol. Takes them out of the groups they are in.
         /// Says nothing of whether they are shown.
-        void group(const Occurrence &occurrence, const std::set<InstanceId> &members);
+        void group(const Occurrence &occurrence, std::set<InstanceId> members);
         /// @brief Shows the members of an Instance's group each on its own.
         void ungroup(const OccurrenceOf<InstanceId> &member);
         /// @brief The groups in one occurrence, each of two or more.
         const std::vector<std::set<InstanceId>> &groups(const Occurrence &occurrence) const;
 
         /// @brief Draws the cells of a path, such as a timing path, in one row
-        /// with the rest around them: the pins it goes through, in order. Says
-        /// nothing of whether they are shown; {} for none.
+        /// with the rest around them: the pins it goes through, in order, with
+        /// a block's own where it goes into and out of one. Says nothing of
+        /// whether they are shown; {} for none.
         void set_path(std::vector<OccurrenceOf<PinId>> pins) { path_ = std::move(pins); }
         const std::vector<OccurrenceOf<PinId>> &path() const { return path_; }
 

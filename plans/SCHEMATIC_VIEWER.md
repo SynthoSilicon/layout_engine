@@ -108,5 +108,5 @@ under 1 % at 200 and 2,251.
   a named stub at each pin above some fanout.
 - Adding to a view lays all of it out again, so symbols move. Keeping the order
   of what was there would help tracing.
-- A path through a block is straight within each level only: the block's own
-  symbol, open or closed, isn't on the spine of the level around it.
+- A path through a block is straight in each level on its own. From an open
+  block's port to the first cell inside, the wire can still step.

@@ -84,6 +84,9 @@ TEST(SchematicContents, AnInstanceIsInOneGroupAtMost)
     contents.group({}, {design.last, third});
     ASSERT_EQ(contents.groups({}).size(), 1u); // the block alone is none
     EXPECT_EQ(contents.groups({})[0], (std::set<InstanceId>{design.last, third}));
+    contents.group({}, contents.groups({})[0]); // again, by its own members
+    ASSERT_EQ(contents.groups({}).size(), 1u);
+    EXPECT_EQ(contents.groups({})[0], (std::set<InstanceId>{design.last, third}));
     contents.ungroup({design.block, {}}); // in none
     EXPECT_EQ(contents.groups({}).size(), 1u);
     contents.ungroup({third, {}});

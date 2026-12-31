@@ -414,3 +414,60 @@ TEST(SchematicScene, AChosenPathIsInOneRow)
     contents.set_path({});
     EXPECT_TRUE(checked_scene(design.root, contents).levels[0].graph.spine.empty());
 }
+
+TEST(SchematicScene, AGroupIsWiredToPinsOfNoKnownDirection)
+{
+    // A pad's pin goes both ways, and nothing says what the black box's do.
+    Netlist design;
+    const DesignId inv = design.cell("INV", {"A"});
+    const DesignId pad = design.root.create_design(DesignData{.library = design.library, .name = "PAD"});
+    const AbstractId abstract = design.root.create_abstract(AbstractData{.design = pad});
+    design.root.create_terminal(TerminalData{.abstract = abstract, .name = "P", .direction = SignalDirection::INOUT});
+    const DesignId box = design.root.create_design(DesignData{.library = design.library, .name = "BOX"});
+    const SchematicId top = design.module("TOP").second;
+    const InstanceId u0 = design.place(top, inv, "u0", {{"A", "x"}, {"Z", "x0"}});
+    const InstanceId u1 = design.place(top, inv, "u1", {{"A", "y"}, {"Z", "y0"}});
+    design.place(top, pad, "pad", {{"P", "x"}});
+    design.place(top, box, "box", {{"Q", "y"}});
+    Contents contents(top);
+    contents.add_all(design.root);
+    contents.group({}, {u0, u1});
+    const Scene scene = checked_scene(design.root, contents);
+    for (const char *name : {"x", "y"})
+    {
+        const int at = net(scene.levels[0], name);
+        ASSERT_GE(at, 0) << name;
+        EXPECT_EQ(scene.levels[0].graph.nets[at].pins.size(), 2u) << name;
+    }
+}
+
+TEST(SchematicScene, APathGoesThroughABlockByItsPins)
+{
+    TwoLevels design;
+    const auto pin_of = [&](InstanceId instance, const std::string &name)
+    {
+        PinId found;
+        for (const PinId pin : design.root.get_instance_pins(instance))
+            if (design.root.get_pin(pin)->name == name)
+                found = pin;
+        return found;
+    };
+    const Occurrence inside{{design.block}};
+    Contents contents(design.top);
+    contents.add_all(design.root);
+    contents.set_path({{pin_of(design.block, "a"), {}}, {pin_of(design.first, "A"), inside}, {pin_of(design.first, "Z"), inside}, {pin_of(design.second, "A"), inside},
+                       {pin_of(design.second, "Z"), inside}, {pin_of(design.block, "z"), {}}, {pin_of(design.last, "A"), {}}, {pin_of(design.last, "Z"), {}}});
+    for (const bool open : {false, true})
+    {
+        if (open)
+            contents.open(design.root, {design.block, {}});
+        const Scene scene = checked_scene(design.root, contents);
+        ASSERT_EQ(scene.levels.size(), open ? 2u : 1u);
+        for (const SceneLevel &level : scene.levels)
+        {
+            const std::vector<SpineStep> &steps = level.graph.spine;
+            ASSERT_EQ(steps.size(), 2u);
+            EXPECT_EQ(level.layout.nodes[steps[0].node].y + kRowPitch * steps[0].out_row, level.layout.nodes[steps[1].node].y + kRowPitch * steps[1].in_row);
+        }
+    }
+}

@@ -171,8 +171,10 @@ namespace le::schematic
             }
 
             // Whether what a pin on `side` of a symbol connects to is shown: a
-            // driver of its net for an input, a load for an output. The
-            // symbol's own members don't count.
+            // driver of its net for an input, a load for an output. A pin that
+            // is not known to be an input, such as a pad's or one of a cell
+            // that no library describes, may be the driver. The symbol's own
+            // members don't count.
             bool pin_is_wired(Signals &signals, const Occurrence &occurrence, const std::vector<InstanceId> &members, NetId net, Side side) const
             {
                 const Signal *signal = signal_of(signals, net);
@@ -186,9 +188,12 @@ namespace le::schematic
                             return true;
                     for (const PinId pin : root_.get_net_pins(each))
                         if (const PinData *data = root_.get_pin(pin); data && shown.contains(data->instance) && !std::ranges::binary_search(members, data->instance))
-                            if (const InstanceData *instance = root_.get_instance(data->instance);
-                                instance && is_output(pin_role(root_, instance->reference_design, *data).direction) == (side == Side::LEFT))
-                                return true;
+                            if (const InstanceData *instance = root_.get_instance(data->instance))
+                            {
+                                const SignalDirection direction = pin_role(root_, instance->reference_design, *data).direction;
+                                if (side == Side::LEFT ? direction != SignalDirection::INPUT : !is_output(direction))
+                                    return true;
+                            }
                 }
                 return false;
             }
