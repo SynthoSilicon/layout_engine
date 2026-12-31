@@ -33,9 +33,14 @@ netlists with `schematic_profile --show`, they need:
   They come from outside (the `sta` extension's paths), as lists of instances.
 - How many pins of a net aren't shown, at its driver: a clock buffer's `+26`
   says as much as its registers drawn out.
-- A buffer's registers as one symbol. A clock of 6 buffers and 153 registers
-  drawn in full is 39 times as high as wide, and most clocks have thousands.
-- Straight long paths: pins at different heights make a path of 34 cells climb.
+- A buffer's registers as one symbol (`Contents::group`). A clock of 6 buffers
+  and 153 registers drawn in full is 39 times as high as wide; in groups, twice.
+  A group is wired only to what drives or loads it: a reset whose driver isn't
+  shown tied every group to the others.
+- Straight long paths. A cell with one wired input and one wired output has
+  the two across from each other, whatever its pin order: a path of 34 cells
+  climbed over half its symbols' heights before. With more inputs wired, pins
+  are in the cell's own order.
 
 ## Liberty functions: decided by John, 2026-12-31
 

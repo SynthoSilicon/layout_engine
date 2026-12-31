@@ -69,3 +69,36 @@ TEST(SchematicContents, RemovingABlockForgetsItsInsideAndNoOther)
     contents.remove(OccurrenceOf<InstanceId>{other, {}});
     EXPECT_EQ(contents, Contents(design.top));
 }
+
+TEST(SchematicContents, AnInstanceIsInOneGroupAtMost)
+{
+    TwoLevels design;
+    const InstanceId third = design.place(design.top, design.inv, "third", {});
+    Contents contents(design.top);
+    contents.add_all(design.root);
+    const Contents before = contents;
+    contents.group({}, {design.last}); // one alone is no group
+    EXPECT_EQ(contents, before);
+    contents.group({}, {design.block, design.last, third});
+    ASSERT_EQ(contents.groups({}).size(), 1u);
+    contents.group({}, {design.last, third});
+    ASSERT_EQ(contents.groups({}).size(), 1u); // the block alone is none
+    EXPECT_EQ(contents.groups({})[0], (std::set<InstanceId>{design.last, third}));
+    contents.ungroup({design.block, {}}); // in none
+    EXPECT_EQ(contents.groups({}).size(), 1u);
+    contents.ungroup({third, {}});
+    EXPECT_EQ(contents, before);
+}
+
+TEST(SchematicContents, RemovingTakesOutOfGroups)
+{
+    TwoLevels design;
+    Contents contents(design.top);
+    contents.open(design.root, {design.block, {}});
+    contents.group({{design.block}}, {design.first, design.second});
+    contents.remove(OccurrenceOf<InstanceId>{design.first, {{design.block}}});
+    EXPECT_TRUE(contents.groups({{design.block}}).empty());
+    contents.group({{design.block}}, {design.first, design.second});
+    contents.remove(OccurrenceOf<InstanceId>{design.block, {}});
+    EXPECT_EQ(contents, Contents(design.top));
+}

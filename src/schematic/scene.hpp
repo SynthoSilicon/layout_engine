@@ -17,6 +17,7 @@ namespace le::schematic
         CELL,       // an Instance with nothing inside
         BLOCK,      // one that can be opened
         OPEN_BLOCK, // one shown with what is inside it, a level of its own
+        GROUP,      // several Instances shown as one
         INPUT_PORT, // an INOUT Port too
         OUTPUT_PORT,
     };
@@ -25,8 +26,13 @@ namespace le::schematic
     {
         Side side = Side::LEFT;
         int row = 0;
-        /// @brief An Instance's Pin; invalid on a port's symbol.
+        /// @brief An Instance's Pin; invalid on a port's symbol. On a GROUP's,
+        /// the first of those it stands for.
         PinId pin;
+        /// @brief How many it stands for, on a GROUP: its members' pins of
+        /// one name have one for each net wired to something else shown, and
+        /// one without a net for the others.
+        std::uint32_t count = 1;
         std::string name;
         /// @brief The constant it is tied to, such as 0 or 1; else empty.
         /// Supplies and constants are shown at the pin, never wired.
@@ -36,17 +42,23 @@ namespace le::schematic
     struct SceneSymbol
     {
         SymbolKind kind = SymbolKind::CELL;
-        /// @brief Invalid for a port's symbol.
+        /// @brief Invalid for a port's symbol; a GROUP's first.
         InstanceId instance;
+        /// @brief A GROUP's, in the order of their ids.
+        std::vector<InstanceId> members;
         /// @brief Of a port's symbol.
         PortId port;
         std::string name;
-        /// @brief The Design an Instance is of.
+        /// @brief The Design an Instance is of, with the number of them
+        /// before it for a GROUP.
         std::string reference;
         std::vector<ScenePin> pins;
         /// @brief An OPEN_BLOCK's inside, as an index into Scene::levels.
         std::uint32_t level = 0;
     };
+
+    /// @brief A pin's name as it is drawn, with how many it stands for.
+    std::string pin_label(const ScenePin &pin);
 
     /// @brief The Nets of one Schematic that are one signal.
     struct SceneNet

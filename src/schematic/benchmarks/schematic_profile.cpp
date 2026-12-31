@@ -1,13 +1,14 @@
 // Times building and laying out a schematic, and draws it.
 //
 //   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N |
-//                     --show FILE] [--svg FILE] FILE.v|FILE.lef ...
+//                     --show FILE] [--group PIN] [--svg FILE] FILE.v|FILE.lef ...
 //
 // --top: the module, else one nothing instantiates. --open: opens the blocks
 // directly in it. --around: only that instance and the nearest N - 1 by
 // connection. --show: only the instances and ports named in FILE, one a line,
 // each route of them ending with an empty line; the nets between neighbours on
-// a route get its color. Else everything.
+// a route get its color. Else everything. --group: the cells shown that have
+// a pin of that name, such as CK, on one net are one symbol.
 
 #include "../scene.hpp"
 
@@ -64,6 +65,16 @@ namespace
         return colors;
     }
 
+    std::size_t pins_shown(const SceneLevel &level, std::size_t net)
+    {
+        std::size_t total = 0;
+        for (const GridPin &at : level.graph.nets[net].pins)
+            for (const ScenePin &pin : level.symbols[at.node].pins)
+                if (pin.pin.valid() && pin.side == at.side && pin.row == at.row)
+                    total += pin.count;
+        return total;
+    }
+
     void draw(const Root &root, const Scene &scene, const std::map<NetId, const char *> &colors, const std::string &path)
     {
         constexpr int kScale = 10;
@@ -104,7 +115,7 @@ namespace
                     const double py = at.y + 2 * pin.row;
                     const double px = at.x + (right ? node.width : 0);
                     if (symbol.instance.valid() && symbol.kind != SymbolKind::OPEN_BLOCK)
-                        text(px + (right ? -0.4 : 0.4), py, right ? "end" : "start", "#222222", pin.name);
+                        text(px + (right ? -0.4 : 0.4), py, right ? "end" : "start", "#222222", pin_label(pin));
                     if (!pin.tied_to.empty())
                         text(px + (right ? 0.3 : -0.3), py, right ? "start" : "end", "#b00020", pin.tied_to);
                 }
@@ -114,9 +125,7 @@ namespace
                 const auto colored = colors.find(level.nets[n].net);
                 const char *color = colored != colors.end() ? colored->second : level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
                 // How many pins it has that aren't shown, at its driver.
-                if (const std::size_t all = root.get_net_pins(level.nets[n].net).size(), shown = std::ranges::count_if(
-                        level.graph.nets[n].pins, [&](const GridPin &pin) { return level.symbols[pin.node].instance.valid(); });
-                    all > shown)
+                if (const std::size_t all = root.get_net_pins(level.nets[n].net).size(), shown = pins_shown(level, n); all > shown)
                     for (const GridPin &pin : level.graph.nets[n].pins)
                         if (pin.side == Side::RIGHT)
                             text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + 0.2, level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
@@ -134,7 +143,7 @@ namespace
 int main(int argc, char **argv)
 {
     spdlog::set_level(spdlog::level::off); // its own errors are below
-    std::string top_name, around, show, svg;
+    std::string top_name, around, show, group, svg;
     std::size_t count = 40;
     bool open = false;
     std::vector<std::string> verilog;
@@ -149,6 +158,8 @@ int main(int argc, char **argv)
             around = value();
         else if (arg == "--show")
             show = value();
+        else if (arg == "--group")
+            group = value();
         else if (arg == "--count")
             count = std::stoul(value());
         else if (arg == "--svg")
@@ -225,6 +236,17 @@ int main(int argc, char **argv)
         for (const InstanceId instance : root.get_schematic_instances(top))
             if (contents.shows({instance, {}}))
                 contents.open(root, {instance, {}});
+
+    if (!group.empty())
+    {
+        std::map<NetId, std::set<InstanceId>> on;
+        for (const InstanceId instance : contents.instances({}))
+            for (const PinId pin : root.get_instance_pins(instance))
+                if (root.get_pin(pin)->name == group)
+                    on[root.get_pin(pin)->net].insert(instance);
+        for (const auto &[net, members] : on)
+            contents.group({}, members);
+    }
 
     const auto start = std::chrono::steady_clock::now();
     const Scene scene = build_scene(root, contents);
