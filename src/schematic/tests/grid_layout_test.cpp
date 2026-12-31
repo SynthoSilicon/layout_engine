@@ -173,6 +173,20 @@ TEST(GridLayout, KeepsTheGapsAskedFor)
     EXPECT_GE(std::abs(layout.nodes[1].y - layout.nodes[2].y), kRowPitch * 5);
 }
 
+TEST(GridLayout, ColumnsTooLargeToComparePairsIn)
+{
+    // 500 gates across, each driving two others anywhere in the next column.
+    std::mt19937 random(1);
+    GridGraph graph;
+    graph.nodes.assign(1000, gate(2));
+    for (std::uint32_t i = 0; i < 500; ++i)
+        graph.nets.push_back({{out(i)}});
+    for (std::uint32_t i = 0; i < 1000; ++i)
+        graph.nets[random() % 500].pins.push_back(in(500 + i / 2, static_cast<int>(i % 2)));
+    const GridLayout layout = lay_out(graph);
+    check_layout(graph, layout);
+}
+
 TEST(GridLayout, RandomGraphs)
 {
     for (unsigned seed = 0; seed < 300; ++seed)

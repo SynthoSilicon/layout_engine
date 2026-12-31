@@ -191,6 +191,19 @@ TEST(SchematicScene, WhatIsDeletedIsLeftOut)
     EXPECT_TRUE(build_scene(design.root, Contents{}).levels.empty());
 }
 
+TEST(SchematicScene, WhatIsDeletedIsBackWhenThatIsUndone)
+{
+    TwoLevels design;
+    const InstanceId bare = design.place(design.top, design.inv, "bare", {});
+    Contents contents(design.top);
+    contents.add_all(design.root);
+    auto retired = design.root.retire(bare);
+    ASSERT_TRUE(retired);
+    EXPECT_EQ(symbol(checked_scene(design.root, contents).levels[0], "bare"), nullptr);
+    ASSERT_TRUE(design.root.restore(bare, *retired));
+    EXPECT_NE(symbol(checked_scene(design.root, contents).levels[0], "bare"), nullptr);
+}
+
 TEST(SchematicScene, ABlockPlacedTwiceOpensInEachPlaceOnItsOwn)
 {
     TwoLevels design;

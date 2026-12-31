@@ -413,11 +413,11 @@ namespace le::schematic
             }
 
             // Swaps neighbours in a column while that takes crossings away.
-            bool swap_neighbours(int column)
+            void swap_neighbours(int column)
             {
                 std::vector<int> &order = columns_[column];
                 if (order.size() < 2 || order.size() > kMaxSwapColumn)
-                    return false;
+                    return;
                 // Each item's far ends, before and after, sorted.
                 std::vector<std::array<std::vector<int>, 2>> ends(order.size());
                 for (std::size_t i = 0; i < order.size(); ++i)
@@ -461,7 +461,6 @@ namespace le::schematic
                 }
                 if (changed)
                     number_column(column);
-                return changed;
             }
 
             void order_columns()
