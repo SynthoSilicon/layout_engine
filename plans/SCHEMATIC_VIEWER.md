@@ -24,6 +24,19 @@ Issue #573. A view of a netlist as a schematic, in the core.
 
 2 and 3 don't depend on 4. 5 needs 4 to know what a buffer or a register is.
 
+## What it is mainly for
+
+John, 2026-12-31: showing timing paths and clock networks. Drawn from real
+netlists with `schematic_profile --show`, they need:
+
+- Routes in a color each: the data path, and the clock's to its start and end.
+  They come from outside (the `sta` extension's paths), as lists of instances.
+- How many pins of a net aren't shown, at its driver: a clock buffer's `+26`
+  says as much as its registers drawn out.
+- A buffer's registers as one symbol. A clock of 6 buffers and 153 registers
+  drawn in full is 39 times as high as wide, and most clocks have thousands.
+- Straight long paths: pins at different heights make a path of 36 cells climb.
+
 ## Liberty functions: decided by John, 2026-12-31
 
 Move the parser and the Boolean-function reader of the `liberty` extension into

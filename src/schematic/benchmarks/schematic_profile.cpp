@@ -1,11 +1,13 @@
 // Times building and laying out a schematic, and draws it.
 //
-//   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N]
-//                     [--svg FILE] FILE.v|FILE.lef ...
+//   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N |
+//                     --show FILE] [--svg FILE] FILE.v|FILE.lef ...
 //
 // --top: the module, else one nothing instantiates. --open: opens the blocks
 // directly in it. --around: only that instance and the nearest N - 1 by
-// connection, else everything.
+// connection. --show: only the instances and ports named in FILE, one a line,
+// each route of them ending with an empty line; the nets between neighbours on
+// a route get its color. Else everything.
 
 #include "../scene.hpp"
 
@@ -13,10 +15,12 @@
 #include "sv_reader.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <deque>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -34,7 +38,33 @@ namespace
         return out;
     }
 
-    void draw(const Scene &scene, const std::string &path)
+    // The end of a name too long for its place, which tells more than its start.
+    std::string tail(const std::string &name, std::size_t most) { return name.size() <= most ? name : ".." + name.substr(name.size() + 2 - most); }
+
+    // What each net between two neighbours on a route is drawn in.
+    std::map<NetId, const char *> route_colors(const Scene &scene, const std::vector<std::vector<std::string>> &routes)
+    {
+        constexpr std::array kColors{"#d0021b", "#1e8e3e", "#8e24aa"};
+        std::map<NetId, const char *> colors;
+        const SceneLevel &top = scene.levels.front();
+        for (std::size_t route = 0; route < routes.size(); ++route)
+            for (std::size_t i = 0; i + 1 < routes[route].size(); ++i)
+                for (std::size_t n = 0; n < top.nets.size(); ++n)
+                {
+                    bool from = false, to = false;
+                    for (const GridPin &pin : top.graph.nets[n].pins)
+                    {
+                        const std::string &name = top.symbols[pin.node].name;
+                        from |= pin.side == Side::RIGHT && name == routes[route][i];
+                        to |= pin.side == Side::LEFT && name == routes[route][i + 1];
+                    }
+                    if (from && to)
+                        colors.try_emplace(top.nets[n].net, kColors[route % kColors.size()]);
+                }
+        return colors;
+    }
+
+    void draw(const Root &root, const Scene &scene, const std::map<NetId, const char *> &colors, const std::string &path)
     {
         constexpr int kScale = 10;
         std::ofstream svg(path);
@@ -60,7 +90,7 @@ namespace
                     svg << "<rect x=\"" << x(at.x) << "\" y=\"" << y(at.y - 1) << "\" width=\"" << node.width * kScale << "\" height=\"" << 2 * node.rows * kScale << "\" fill=\"" << fill
                         << "\" stroke=\"#34506b\"/>\n";
                     text(middle, at.y, "middle", "#8a4b08", symbol.reference);
-                    text(middle, at.y + 2 * node.rows - 0.3, "middle", "#55606b", symbol.name);
+                    text(middle, at.y + 2 * node.rows - 0.3, "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
                 }
                 else
                 {
@@ -81,9 +111,18 @@ namespace
             }
             for (std::size_t n = 0; n < level.nets.size(); ++n)
             {
-                const char *color = level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
+                const auto colored = colors.find(level.nets[n].net);
+                const char *color = colored != colors.end() ? colored->second : level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
+                // How many pins it has that aren't shown, at its driver.
+                if (const std::size_t all = root.get_net_pins(level.nets[n].net).size(), shown = std::ranges::count_if(
+                        level.graph.nets[n].pins, [&](const GridPin &pin) { return level.symbols[pin.node].instance.valid(); });
+                    all > shown)
+                    for (const GridPin &pin : level.graph.nets[n].pins)
+                        if (pin.side == Side::RIGHT)
+                            text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + 0.2, level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
+                                 "#c06a00", "+" + std::to_string(all - shown));
                 for (const GridLine &line : level.layout.nets[n].lines)
-                    svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << color << "\" stroke-width=\"1.2\"/>\n";
+                    svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << color << "\" stroke-width=\"" << (colored != colors.end() ? 2.4 : 1.2) << "\"/>\n";
                 for (const GridPoint &point : level.layout.nets[n].junctions)
                     svg << "<circle cx=\"" << x(point.x) << "\" cy=\"" << y(point.y) << "\" r=\"2.6\" fill=\"" << color << "\"/>\n";
             }
@@ -95,7 +134,7 @@ namespace
 int main(int argc, char **argv)
 {
     spdlog::set_level(spdlog::level::off); // its own errors are below
-    std::string top_name, around, svg;
+    std::string top_name, around, show, svg;
     std::size_t count = 40;
     bool open = false;
     std::vector<std::string> verilog;
@@ -108,6 +147,8 @@ int main(int argc, char **argv)
             top_name = value();
         else if (arg == "--around")
             around = value();
+        else if (arg == "--show")
+            show = value();
         else if (arg == "--count")
             count = std::stoul(value());
         else if (arg == "--svg")
@@ -140,7 +181,27 @@ int main(int argc, char **argv)
         return std::fprintf(stderr, "no such module\n"), 1;
 
     Contents contents(top);
-    if (around.empty())
+    std::vector<std::vector<std::string>> routes(1);
+    if (!show.empty())
+    {
+        std::ifstream file(show);
+        for (std::string name; std::getline(file, name);)
+        {
+            if (name.empty())
+            {
+                routes.emplace_back();
+                continue;
+            }
+            routes.back().push_back(name);
+            if (const InstanceId instance = root.get_instance_by_name(top, name); root.get_instance(instance))
+                contents.add({instance, {}});
+            else if (const PortId port = root.get_port_by_name(top, name); root.get_port(port))
+                contents.add(port);
+            else
+                return std::fprintf(stderr, "no instance or port %s\n", name.c_str()), 1;
+        }
+    }
+    else if (around.empty())
         contents.add_all(root);
     else
     {
@@ -181,6 +242,6 @@ int main(int argc, char **argv)
     }
     std::printf("symbols=%zu nets=%zu crossings=%zu scene_ms=%.1f layout_ms=%.1f\n", symbols, nets, crossings, scene_ms, layout_ms);
     if (!svg.empty())
-        draw(scene, svg);
+        draw(root, scene, route_colors(scene, routes), svg);
     return 0;
 }
