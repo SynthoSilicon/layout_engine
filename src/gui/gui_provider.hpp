@@ -1,6 +1,7 @@
 #pragma once
 
 #include "views.hpp"
+#include "schematic/collapse.hpp"
 #include "schematic/scene.hpp"
 
 #include <array>
@@ -260,11 +261,17 @@ namespace le::gui
         // These return whether the view shows anything else now.
         bool toggle_schematic_block(const OccurrenceOf<InstanceId> &block);
         bool ungroup_in_schematic(const OccurrenceOf<InstanceId> &member);
-        // Shows what else is on a net, the many cells of a large one grouped.
-        bool follow_schematic_net(const OccurrenceOf<NetId> &net);
-        // Adds what drives an object, or what it drives: the next cells, or all
+        // Collapses what is shown, or takes every group and bus apart.
+        bool collapse_schematic(const schematic::CollapseOptions &options);
+        bool expand_schematic();
+        // Shows each bit of its buses.
+        bool split_schematic_buses();
+        // Shows what else is on a net, or the nets of a bus, the many cells of a
+        // large one grouped.
+        bool follow_schematic_nets(const std::vector<OccurrenceOf<NetId>> &nets);
+        // Adds what drives objects, or what they drive: the next cells, or all
         // up to registers and ports. An error, for the user, when it can't.
-        std::expected<bool, std::string> trace_in_schematic(const SchematicObject &object, bool fanin, bool all);
+        std::expected<bool, std::string> trace_in_schematic(const std::vector<SchematicObject> &objects, bool fanin, bool all);
         // Hides an instance, a group's members or a port.
         bool hide_in_schematic(const std::vector<SchematicObject> &objects);
         void set_schematic_layer_visible(const std::string &name, bool value);

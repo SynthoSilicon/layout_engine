@@ -459,14 +459,39 @@ namespace le::gui
         return change_schematic([&](const Root &, schematic::Contents &contents) { contents.ungroup(member); });
     }
 
-    bool GuiProvider::follow_schematic_net(const OccurrenceOf<NetId> &net)
+    bool GuiProvider::collapse_schematic(const schematic::CollapseOptions &options)
+    {
+        WriteView view(handle_);
+        schematic::Contents contents = view.schematic_contents();
+        schematic::collapse(view.root(), view.cell_logic(), contents, options);
+        if (contents == view.schematic_contents())
+            return false;
+        view.set_schematic_contents(std::move(contents));
+        return true;
+    }
+
+    bool GuiProvider::expand_schematic()
+    {
+        return change_schematic([](const Root &, schematic::Contents &contents) { contents.ungroup_all(); });
+    }
+
+    bool GuiProvider::split_schematic_buses()
+    {
+        return change_schematic([](const Root &, schematic::Contents &contents) { contents.set_joins_buses(false); });
+    }
+
+    bool GuiProvider::follow_schematic_nets(const std::vector<OccurrenceOf<NetId>> &nets)
     {
         // About as many as can be looked at one by one.
         constexpr size_t kGroupOver = 12;
-        return change_schematic([&](const Root &root, schematic::Contents &contents) { schematic::show_net(root, contents, net, kGroupOver); });
+        return change_schematic([&](const Root &root, schematic::Contents &contents)
+                                {
+                                    for (const OccurrenceOf<NetId> &net : nets)
+                                        schematic::show_net(root, contents, net, kGroupOver);
+                                });
     }
 
-    std::expected<bool, std::string> GuiProvider::trace_in_schematic(const SchematicObject &object, bool fanin, bool all)
+    std::expected<bool, std::string> GuiProvider::trace_in_schematic(const std::vector<SchematicObject> &objects, bool fanin, bool all)
     {
         WriteView view(handle_);
         const SchematicData *top = view.root().get_schematic(view.schematic_contents().top());
@@ -477,7 +502,7 @@ namespace le::gui
             return std::unexpected(connectivity.error());
         schematic::Contents contents = view.schematic_contents();
         const schematic::FanOptions options{.fanin = fanin, .levels = all ? 0u : 1u, .logic = &view.cell_logic()};
-        if (const auto shown = schematic::show_fan(view.root(), **connectivity, contents, std::vector{object}, options); !shown)
+        if (const auto shown = schematic::show_fan(view.root(), **connectivity, contents, objects, options); !shown)
             return std::unexpected(shown.error());
         if (contents == view.schematic_contents())
             return false;

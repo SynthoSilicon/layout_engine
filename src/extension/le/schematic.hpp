@@ -9,5 +9,6 @@
 //     view.set_schematic_contents(std::move(contents));
 
 #include "schematic/cell_logic.hpp"
+#include "schematic/collapse.hpp"
 #include "schematic/contents.hpp"
 #include "schematic/routes.hpp"

@@ -37,6 +37,12 @@ namespace le::schematic
         /// one without a net for the others.
         std::uint32_t count = 1;
         std::string name;
+        /// @brief The bit, such as `[3]`, of a pin that is one member's of a
+        /// GROUP of a bus's cells.
+        std::string member;
+        /// @brief When it stands for bits of a bus on an Instance: all of them,
+        /// `pin` first.
+        std::vector<PinId> bits;
         /// @brief The constant it is tied to, such as 0 or 1; else empty.
         /// Supplies and constants are shown at the pin, never wired.
         std::string tied_to;
@@ -53,6 +59,8 @@ namespace le::schematic
         std::vector<InstanceId> members;
         /// @brief Of a port's symbol.
         PortId port;
+        /// @brief When it stands for bits of a bus: all of them, `port` first.
+        std::vector<PortId> ports;
         std::string name;
         /// @brief The Design an Instance is of, with the number of them
         /// before it for a GROUP.
@@ -70,13 +78,16 @@ namespace le::schematic
     /// @brief A pin's name as it is drawn, with how many it stands for.
     std::string pin_label(const ScenePin &pin);
 
-    /// @brief The Nets of one Schematic that are one signal.
+    /// @brief The Nets of one Schematic that are one signal, or the bits of a
+    /// bus drawn as one wire.
     struct SceneNet
     {
         /// @brief The Net it is named after: a Port's, else the first by name.
         NetId net;
         /// @brief All of them, that one first.
         std::vector<NetId> nets;
+        /// @brief Of a bus: the Net each bit is named after, `net` first.
+        std::vector<NetId> bits;
         std::string name;
         /// @brief It has pins or ports the schematic doesn't show.
         bool leads_on = false;

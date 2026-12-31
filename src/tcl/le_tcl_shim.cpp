@@ -8,6 +8,7 @@
 #include "../core/themes.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
+#include "../schematic/collapse.hpp"
 #include "../schematic/routes.hpp"
 #include "../schematic/svg.hpp"
 
@@ -1139,6 +1140,41 @@ int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, i
     const le::schematic::FanOptions options{.fanin = fanin != 0, .levels = static_cast<std::size_t>(std::max(levels, 0)), .logic = &view.cell_logic()};
     if (const auto shown = le::schematic::show_fan(view.root(), **connectivity, *contents, from, options); !shown)
         return fail(std::format("{}: {}", command, shown.error()));
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_collapse_cmd(int buses, int registers, int buffers)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, true);
+    if (!contents)
+        return fail("schematic_collapse: " + contents.error());
+    if ((registers != 0 || buffers != 0) && view.cell_logic().empty())
+        return fail("schematic_collapse: which cells are registers and buffers isn't known: read their Liberty files with schematic_read_liberty, or collapse only buses");
+    le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0});
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_expand_cmd(const std::vector<std::string> &objects)
+{
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, true);
+    if (!contents)
+        return fail("schematic_expand: " + contents.error());
+    if (objects.empty())
+        contents->ungroup_all();
+    const auto done = for_each_object(lookup(view), objects, "an instance of the current schematic",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          const auto *instance = std::get_if<le::InstanceId>(&id);
+                                          if (instance)
+                                              contents->ungroup({*instance, occurrence});
+                                          return instance != nullptr;
+                                      });
+    if (!done)
+        return fail("schematic_expand: " + done.error());
     view.set_schematic_contents(std::move(*contents));
     return 0;
 }

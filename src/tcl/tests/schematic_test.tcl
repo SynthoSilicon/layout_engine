@@ -159,6 +159,8 @@ check "and undone" {instance:r0 instance:r1} [schematic_objects]
 check "selected again" {instance:r0 pin:r0/D instance:r1} [get_selection]
 deselect_all
 
+check_error "cells not known" {schematic_collapse} "schematic_collapse: *schematic_read_liberty*"
+schematic_collapse buses
 check_error "registers not known" {schematic_show_fanin instance:r1 -levels all} "schematic_show_fanin: which cells are registers*"
 # Cells drawn from their functions, and a clock that goes on through the gates
 # known to be some.
@@ -190,6 +192,43 @@ check_error "no levels" {schematic_show_fanout net:c -levels 0} "schematic_show_
 check_error "nothing to start from" {schematic_show_fanout {}} "*expected one list*"
 check_error "a design to start from" {schematic_show_fanout design:top} "*design:top*is not*"
 check "kept after errors" $kept [schematic_objects]
+
+# Several as one, and each again.
+set file [file tempfile path .v]
+puts $file {module bits(input ck, input [1:0] d, output [1:0] q, output z);
+  wire n;
+  DFF d_reg_0_(.D(d[0]), .CK(ck), .Q(q[0]));
+  DFF \d_reg[1] (.D(d[1]), .CK(ck), .Q(q[1]));
+  BUF b0(.A(d[0]), .Z(n));
+  BUF b1(.A(n), .Z(z));
+endmodule}
+close $file
+read_verilog -netlist -library lib $path
+file delete $path
+current_schematic [get_schematics -of [get_designs bits]]
+schematic_show -all
+proc symbols {} {
+    set text [picture]
+    return [list [string match "*>2 DFF<*" $text] [string match "*>2 BUF<*" $text] [string match "*>/2<*" $text]]
+}
+set shown [schematic_objects]
+check "each on its own" {0 0 0} [symbols]
+schematic_collapse
+check "all collapsed" {1 1 1} [symbols]
+check "the same is shown" $shown [schematic_objects]
+schematic_expand instance:b1
+check "one apart" {1 0 1} [symbols]
+schematic_expand
+check "all apart" {0 0 0} [symbols]
+schematic_collapse registers
+check "registers" {1 0 0} [symbols]
+schematic_collapse {buffers buses}
+check "and the rest" {1 1 1} [symbols]
+check_error "an unknown kind" {schematic_collapse {buses gates}} "schematic_collapse: *gates*"
+check_error "no kind" {schematic_collapse {}} "*expected one list*"
+check_error "a net" {schematic_expand net:n} "schematic_expand: *net:n*is not*"
+check_error "no instance" {schematic_expand {}} "*expected one list*"
+check "kept after errors" {1 1 1} [symbols]
 
 check_error "a file that can't be written" {schematic_write_svg /nowhere/x.svg} "*can't write*"
 puts "all schematic view checks passed"

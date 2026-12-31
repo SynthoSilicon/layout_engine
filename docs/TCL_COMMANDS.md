@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (56 commands)
+- [Schematic](#schematic) (58 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2546,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_read_liberty`](#schematic_read_liberty), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_fanin`](#schematic_show_fanin), [`schematic_show_fanout`](#schematic_show_fanout), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_collapse`](#schematic_collapse), [`schematic_expand`](#schematic_expand), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_read_liberty`](#schematic_read_liberty), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_fanin`](#schematic_show_fanin), [`schematic_show_fanout`](#schematic_show_fanout), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2953,6 +2953,26 @@ Closes blocks that schematic_open, or showing something inside them, has opened.
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<blocks>` | `token...` | yes | A list of instance: tokens |
+
+### schematic_collapse
+
+`schematic_collapse [<kinds>] [-help]`
+
+Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg[3] or data_reg_3_, and have the same clock, set and reset are one symbol. buffers: a chain of buffers and inverters, each driving only the next, is one. The cells of a path shown by schematic_show_path stay as they are. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<kinds>` | `str...` | no | A list of buses, registers and buffers; all three if omitted |
+
+### schematic_expand
+
+`schematic_expand [<instances>] [-help]`
+
+Takes apart the symbols that the given instances are drawn in, or without instances every one, those of schematic_show_clock too, and every bus.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<instances>` | `token...` | no | A list of instance: tokens, each one cell of a collapsed symbol; everything if omitted |
 
 ### schematic_hide
 

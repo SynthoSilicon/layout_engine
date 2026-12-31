@@ -1,6 +1,7 @@
 #include "contents.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace le::schematic
@@ -77,8 +78,7 @@ namespace le::schematic
         if (it == groups_.end())
             return;
         for (std::set<InstanceId> &group : it->second)
-            for (const InstanceId instance : instances)
-                group.erase(instance);
+            std::erase_if(group, [&](InstanceId member) { return instances.contains(member); });
         std::erase_if(it->second, [](const std::set<InstanceId> &group) { return group.size() < 2; });
         if (it->second.empty())
             groups_.erase(it);
@@ -86,9 +86,22 @@ namespace le::schematic
 
     void Contents::group(const Occurrence &occurrence, std::set<InstanceId> members)
     {
-        leave_groups(occurrence, members);
-        if (members.size() >= 2)
-            groups_[occurrence].push_back(std::move(members));
+        std::vector<std::set<InstanceId>> one;
+        one.push_back(std::move(members));
+        group_all(occurrence, std::move(one));
+    }
+
+    void Contents::group_all(const Occurrence &occurrence, std::vector<std::set<InstanceId>> groups)
+    {
+        std::set<InstanceId> all;
+        for (const std::set<InstanceId> &group : groups)
+            all.insert(group.begin(), group.end());
+        leave_groups(occurrence, all);
+        std::erase_if(groups, [](const std::set<InstanceId> &group) { return group.size() < 2; });
+        if (groups.empty())
+            return;
+        std::vector<std::set<InstanceId>> &to = groups_[occurrence];
+        std::ranges::move(groups, std::back_inserter(to));
     }
 
     void Contents::ungroup(const OccurrenceOf<InstanceId> &member)
@@ -133,10 +146,18 @@ namespace le::schematic
     std::size_t Contents::size() const
     {
         std::size_t count = ports_.size();
+        for (const Occurrence &occurrence : occurrences())
+            count += instances(occurrence).size();
+        return count;
+    }
+
+    std::vector<Occurrence> Contents::occurrences() const
+    {
+        std::vector<Occurrence> found;
         for (const auto &[occurrence, shown] : instances_)
             if (!shown.empty() && shows({*shown.begin(), occurrence}))
-                count += shown.size();
-        return count;
+                found.push_back(occurrence);
+        return found;
     }
 
     const std::set<InstanceId> &Contents::instances(const Occurrence &occurrence) const

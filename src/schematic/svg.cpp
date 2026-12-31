@@ -67,7 +67,7 @@ namespace le::schematic
                                 << "\" text-anchor=\"" << (each.align == 0 ? "start" : each.align == 1 ? "end" : "middle") << "\" fill=\"#222222\">" << escaped(each.words)
                                 << "</text>\n";
                     text(middle, at.y, "middle", "#8a4b08", symbol.reference);
-                    text(middle, at.y + 2 * node.rows - 0.3, "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
+                    text(middle, at.y + 2 * node.rows + (symbol.kind == SymbolKind::GROUP ? 0.05 : -0.3), "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
                 }
                 else if (symbol.instance.valid())
                 {
@@ -75,7 +75,7 @@ namespace le::schematic
                     svg << "<rect x=\"" << x(at.x) << "\" y=\"" << y(at.y - 1) << "\" width=\"" << node.width * kScale << "\" height=\"" << 2 * node.rows * kScale << "\" fill=\"" << fill
                         << "\" stroke=\"#34506b\"/>\n";
                     text(middle, at.y, "middle", "#8a4b08", symbol.reference);
-                    text(middle, at.y + 2 * node.rows - 0.3, "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
+                    text(middle, at.y + 2 * node.rows + (symbol.kind == SymbolKind::GROUP ? 0.05 : -0.3), "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
                 }
                 else
                 {
@@ -97,19 +97,22 @@ namespace le::schematic
             for (std::size_t n = 0; n < level.nets.size(); ++n)
             {
                 const char *color = level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
-                // How many pins it has that aren't shown, at its driver.
+                // At its driver: how many bits it is, and pins that aren't shown.
+                std::string words = level.nets[n].bits.empty() ? "" : "/" + std::to_string(level.nets[n].bits.size());
                 if (level.nets[n].pins_not_shown > 0)
+                    words += (words.empty() ? "+" : " +") + std::to_string(level.nets[n].pins_not_shown);
+                if (!words.empty())
                     for (const GridPin &pin : level.graph.nets[n].pins)
                         if (pin.side == Side::RIGHT)
-                            text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + 0.2, level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
-                                 "#c06a00", "+" + std::to_string(level.nets[n].pins_not_shown));
+                            text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2), level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
+                                 level.nets[n].pins_not_shown > 0 ? "#c06a00" : color, words);
                 const auto wire = [&](const GridLine &line, const char *stroke, double width)
                 {
                     svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << stroke
                         << "\" stroke-width=\"" << width << "\"/>\n";
                 };
                 for (const GridLine &line : level.layout.nets[n].lines)
-                    wire(line, color, 1.2);
+                    wire(line, color, level.nets[n].bits.empty() ? 1.2 : 3);
                 for (const GridLine &line : level.nets[n].on_path)
                     wire(line, "#d0021b", 2.4);
                 for (const GridPoint &point : level.layout.nets[n].junctions)

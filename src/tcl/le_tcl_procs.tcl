@@ -183,7 +183,7 @@ foreach {_le_category _le_names} {
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
     Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
         schematic_show schematic_show_path schematic_show_clock schematic_show_fanin schematic_show_fanout
-        schematic_hide schematic_open schematic_close schematic_objects
+        schematic_hide schematic_open schematic_close schematic_collapse schematic_expand schematic_objects
         schematic_read_liberty schematic_visible schematic_selectable schematic_write_svg}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
@@ -1650,6 +1650,48 @@ register_command_help schematic_close \
     "Closes blocks that schematic_open, or showing something inside them, has opened. What they showed is kept for when they are opened again." \
     {
         {<blocks> {type token... required 1 description {A list of instance: tokens}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_collapse {args} {
+    _return_usage_if_help schematic_collapse $args
+    if {[llength $args] > 1 || ([llength $args] == 1 && [llength [lindex $args 0]] == 0)} {
+        error "schematic_collapse: expected one list of buses, registers and buffers, got \"$args\""
+    }
+    set kinds [expr {[llength $args] ? [lindex $args 0] : {buses registers buffers}}]
+    foreach kind $kinds {
+        if {$kind ni {buses registers buffers}} {
+            error "schematic_collapse: expected buses, registers or buffers, got \"$kind\""
+        }
+    }
+    if {[schematic_collapse_cmd [expr {"buses" in $kinds}] [expr {"registers" in $kinds}] [expr {"buffers" in $kinds}]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_collapse \
+    "schematic_collapse \[<kinds>\] \[-help\] - Draws buses, registers and buffer chains of the schematic view as one each" \
+    "Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg\[3\] or data_reg_3_, and have the same clock, set and reset are one symbol. buffers: a chain of buffers and inverters, each driving only the next, is one. The cells of a path shown by schematic_show_path stay as they are. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses." \
+    {
+        {<kinds> {type str... required 0 description {A list of buses, registers and buffers; all three if omitted}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_expand {args} {
+    _return_usage_if_help schematic_expand $args
+    if {[llength $args] > 1 || ([llength $args] == 1 && [llength [lindex $args 0]] == 0)} {
+        error "schematic_expand: expected one list of instances, got \"$args\""
+    }
+    if {[schematic_expand_cmd [_token_list [lindex $args 0]]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_expand \
+    "schematic_expand \[<instances>\] \[-help\] - Draws what is collapsed in the schematic view each on its own again" \
+    "Takes apart the symbols that the given instances are drawn in, or without instances every one, those of schematic_show_clock too, and every bus." \
+    {
+        {<instances> {type token... required 0 description {A list of instance: tokens, each one cell of a collapsed symbol; everything if omitted}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

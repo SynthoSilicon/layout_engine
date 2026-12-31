@@ -360,8 +360,12 @@ namespace le::schematic
                     if (falling)
                         logic.active_low.insert(clock);
                     for (const std::string &each : cell_.async)
-                        if (const auto [pin, low] = only_pin(each); low)
-                            logic.active_low.insert(pin);
+                        if (const auto [pin, low] = only_pin(each); !pin.empty())
+                        {
+                            logic.controls.insert(pin);
+                            if (low)
+                                logic.active_low.insert(pin);
+                        }
                     return logic.clock.empty() ? std::nullopt : std::optional(logic);
                 }
                 const Pin *output = nullptr;
