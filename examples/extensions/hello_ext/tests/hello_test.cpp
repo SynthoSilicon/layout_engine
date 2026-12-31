@@ -1,5 +1,6 @@
 #include "hello_ext/hello.hpp"
 
+#include <le/liberty.hpp>
 #include <le/parasitics.hpp>
 
 #include <gtest/gtest.h>
@@ -1313,4 +1314,21 @@ TEST(HelloExt, ResolvesItsOwnTokensFromCpp)
     EXPECT_EQ(view.resolve_token(token), le::ObjectId(note));
     EXPECT_EQ(view.resolve_token<le::HelloNoteId>("hello_marker:clock_root").error(),
               "expected a hello_note token, got a hello_marker token \"hello_marker:clock_root\"");
+}
+
+TEST(HelloExt, ReadsLibertyFunctions)
+{
+    struct Functions : le::liberty::NullVisitor
+    {
+        std::vector<std::string> found;
+        void simple(std::string_view name, const le::liberty::Value &value, const le::liberty::Location &) override
+        {
+            if (name == "function")
+                if (const auto function = le::liberty::Function::parse(value.text))
+                    found.push_back(function->to_string());
+        }
+    } functions;
+    const auto read = le::liberty::parse_text("library (l) { cell (NAND) { pin (Z) { function : \"(A B)'\"; } } }", "l.lib", functions);
+    EXPECT_TRUE(read.ok());
+    EXPECT_EQ(functions.found, std::vector<std::string>{"!(A & B)"});
 }

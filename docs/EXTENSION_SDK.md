@@ -36,8 +36,8 @@ extensions in `.le/build` with `find_package(LayoutEngine)` (its
 `lib/cmake/LayoutEngine/LayoutEngineConfig.cmake`). A release without an
 SDK falls back to a source build.
 
-It needs cmake 3.25+, SWIG 4, Tcl's development files, and
-the compiler the SDK was built with: GCC 13 for the Linux release (the SDK
+It needs cmake 3.25+, SWIG 4, Tcl's, OpenGL's and zlib's development files,
+and the compiler the SDK was built with: GCC 13 for the Linux release (the SDK
 holds C++ code that passes standard-library types, so another major version
 isn't safe). If the default `c++` is another version, `le` uses `g++-13`
 when it's on PATH; otherwise set `CXX` or `cmake_args`. The SDK is built on
@@ -1497,6 +1497,9 @@ release without notice.
 - `<le/global_route.hpp>` (`le::ext::GlobalRouteBuilder`) and
   `le::edit::check_global_route`, for the core `GlobalRoute` class
   (`docs/GLOBAL_ROUTES.md`)
+- `<le/liberty.hpp>`: `le::liberty::parse_file`, which reads a Liberty file
+  (`.gz` too) through a `Visitor` of yours, and `le::liberty::Function`, a
+  pin's Boolean expression
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1821,6 +1824,9 @@ The first version.
   an extension): the core `GlobalRoute` class, which global routers write and
   RC estimators read, `<le/global_route.hpp>`'s `GlobalRouteBuilder` and
   `le::edit::check_global_route` (`docs/GLOBAL_ROUTES.md`).
+- Liberty files (added after 0.3.1, without a version bump: it can't break
+  an extension): `<le/liberty.hpp>`'s streaming parser and its reader of
+  Boolean functions. The prebuilt SDK now needs zlib's development files.
 - `OverlayContext::current_layout()` (added after 0.3.1, without a version
   bump): the Layout on show, so an overlay draws only over its own.
 - Bools as `true` and `false` (changed after 0.3.1, without a version bump):
