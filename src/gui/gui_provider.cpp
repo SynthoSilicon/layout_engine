@@ -380,6 +380,7 @@ namespace le::gui
             schematic_.selectable[static_cast<size_t>(info.layer)] = view.schematic_layer_selectable(info.layer);
         }
         schematic_.selected.clear();
+        schematic_.knows_registers = !view.cell_logic().empty();
         for (const SelectedObject &selected : view.selection())
             if (const auto *object = std::get_if<SchematicObject>(&selected); object && exists(root, *object))
                 schematic_.selected.push_back(*object);
@@ -463,6 +464,37 @@ namespace le::gui
         // About as many as can be looked at one by one.
         constexpr size_t kGroupOver = 12;
         return change_schematic([&](const Root &root, schematic::Contents &contents) { schematic::show_net(root, contents, net, kGroupOver); });
+    }
+
+    std::expected<bool, std::string> GuiProvider::trace_in_schematic(const SchematicObject &object, bool fanin, bool all)
+    {
+        WriteView view(handle_);
+        const SchematicData *top = view.root().get_schematic(view.schematic_contents().top());
+        if (!top)
+            return false;
+        const auto connectivity = view.connectivity(top->design);
+        if (!connectivity)
+            return std::unexpected(connectivity.error());
+        schematic::Contents contents = view.schematic_contents();
+        const schematic::FanOptions options{.fanin = fanin, .levels = all ? 0u : 1u, .logic = &view.cell_logic()};
+        if (const auto shown = schematic::show_fan(view.root(), **connectivity, contents, std::vector{object}, options); !shown)
+            return std::unexpected(shown.error());
+        if (contents == view.schematic_contents())
+            return false;
+        view.set_schematic_contents(std::move(contents));
+        return true;
+    }
+
+    bool GuiProvider::hide_in_schematic(const std::vector<SchematicObject> &objects)
+    {
+        return change_schematic([&](const Root &, schematic::Contents &contents)
+                                {
+                                    for (const SchematicObject &object : objects)
+                                        if (const auto *instance = std::get_if<InstanceId>(&object.id))
+                                            contents.remove({*instance, object.occurrence});
+                                        else if (const auto *port = std::get_if<PortId>(&object.id); port && object.occurrence.empty())
+                                            contents.remove(*port);
+                                });
     }
 
     void GuiProvider::set_schematic_layer_visible(const std::string &name, bool value)

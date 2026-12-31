@@ -182,7 +182,8 @@ foreach {_le_category _le_names} {
     Abstract {read_lef write_lef}
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
     Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
-        schematic_show schematic_show_path schematic_show_clock schematic_hide schematic_open schematic_close schematic_objects
+        schematic_show schematic_show_path schematic_show_clock schematic_show_fanin schematic_show_fanout
+        schematic_hide schematic_open schematic_close schematic_objects
         schematic_read_liberty schematic_visible schematic_selectable schematic_write_svg}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
@@ -1549,6 +1550,51 @@ register_command_help schematic_show_clock \
         {<sources> {type token... required 1 description {The port:, pin: or net: tokens the clock starts at, e.g. port:clk}}}
         {-through {type token... required 0 description {design: tokens of cells with several inputs to go on through, such as clock gates}}}
         {-each {type flag required 0 description {Show each register as a symbol of its own}}}
+        {-add {type flag required 0 description {Keep what the view shows already}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc _schematic_show_fan {command fanin arguments} {
+    set opts [_parse_options $command {-levels 1} $arguments {-add} positional]
+    if {[llength $positional] != 1 || [lindex $positional 0] eq {}} {
+        error "$command: expected one list of objects, got \"$positional\""
+    }
+    set levels [dict get $opts -levels]
+    if {$levels eq "all"} {
+        set levels 0
+    } elseif {![string is integer -strict $levels] || $levels < 1} {
+        error "$command: expected -levels to be 1 or more, or all, got \"$levels\""
+    }
+    if {[schematic_show_fan_cmd [_token_list [lindex $positional 0]] $fanin $levels [dict get $opts -add]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+
+proc schematic_show_fanin {args} {
+    _return_usage_if_help schematic_show_fanin $args
+    return [_schematic_show_fan schematic_show_fanin 1 $args]
+}
+register_command_help schematic_show_fanin \
+    "schematic_show_fanin <objects> \[-levels <n>|all\] \[-add\] \[-help\] - Shows what drives objects in the schematic view" \
+    "Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
+    {
+        {<objects> {type token... required 1 description {A list of instance:, pin:, net: and port: tokens}}}
+        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty}}}
+        {-add {type flag required 0 description {Keep what the view shows already}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_show_fanout {args} {
+    _return_usage_if_help schematic_show_fanout $args
+    return [_schematic_show_fan schematic_show_fanout 0 $args]
+}
+register_command_help schematic_show_fanout \
+    "schematic_show_fanout <objects> \[-levels <n>|all\] \[-add\] \[-help\] - Shows what objects drive in the schematic view" \
+    "Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
+    {
+        {<objects> {type token... required 1 description {A list of instance:, pin:, net: and port: tokens}}}
+        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty}}}
         {-add {type flag required 0 description {Keep what the view shows already}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }

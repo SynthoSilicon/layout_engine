@@ -484,6 +484,46 @@ TEST_F(PanelTest, DrawsAndSelectsGates)
     EXPECT_EQ(selected(), std::vector{object("b")});
 }
 
+TEST_F(PanelTest, TheMenuTracesAndHides)
+{
+    show({"r0"});
+    frame();
+    const ImVec2 before = middle("r0");
+    const auto choose = [&](const ImVec2 &at, int row)
+    {
+        move(at);
+        button(ImGuiMouseButton_Right, true);
+        button(ImGuiMouseButton_Right, false);
+        frame();
+        ASSERT_TRUE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+        // Below the title and its line.
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float line = ImGui::GetTextLineHeightWithSpacing();
+        click({at.x + 30, at.y + style.WindowPadding.y + line * (1.3f + static_cast<float>(row)) + 4 + (row > 3 ? 5 : 0)});
+        frame();
+    };
+    choose(before, 1);
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1"})); // n0's load
+    EXPECT_NEAR(middle("r0").x, before.x, 1);
+    EXPECT_TRUE(selected().empty()); // the click was the menu's
+    // Registers aren't known, so nothing is done.
+    choose(middle("r1"), 3);
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1"}));
+    click({790, 590}); // beside the menu, which closes it
+    choose(middle("r1"), 4);
+    EXPECT_EQ(symbol_names(scene()), Names{"r0"});
+}
+
+TEST_F(PanelTest, ARightDragZoomsWithoutAMenu)
+{
+    show({"r0", "r1"});
+    frame();
+    const float apart = middle("r1").x - middle("r0").x;
+    drag(ImGuiMouseButton_Right, {200, 200}, {500, 400});
+    EXPECT_FALSE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+    EXPECT_GT(middle("r1").x - middle("r0").x, apart);
+}
+
 // The mouse over things that go while it is there.
 TEST_F(PanelTest, DrawsAfterTheObjectsAreGone)
 {

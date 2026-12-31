@@ -10,6 +10,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace le::gui
 {
@@ -18,7 +20,8 @@ namespace le::gui
     // wheel zooms, a drag with the left button selects and with the right one
     // zooms, F fits, the arrows pan. The middle button drags the drawing. A
     // double-click opens or closes a block, takes a group apart, or shows the
-    // rest of a net. Draws into the current ImGui window.
+    // rest of a net. A right click on an object opens its menu: what drives it,
+    // what it drives, hide it. Draws into the current ImGui window.
     class SchematicPanel
     {
     public:
@@ -34,6 +37,8 @@ namespace le::gui
         void handle_input(GuiProvider &provider, const GuiProvider::SchematicView &view, bool hovered);
         void handle_keys(GuiProvider &provider, const GuiProvider::SchematicView &view);
         void double_click(GuiProvider &provider, const schematic::Scene &scene, const schematic::SceneItem &item);
+        void open_menu(const schematic::Scene &scene, const schematic::SceneItem &item);
+        void draw_menu(GuiProvider &provider, const GuiProvider::SchematicView &view);
         std::optional<schematic::SceneItem> item_under_mouse(const GuiProvider::SchematicView &view) const;
         void draw_scene(const GuiProvider::SchematicView &view, const std::optional<schematic::SceneItem> &hovered) const;
 
@@ -60,6 +65,18 @@ namespace le::gui
         };
         Drag drag_ = Drag::NONE;
         ImVec2 drag_start_;
+        // What the menu is for. It holds objects, not items: the scene may
+        // change while it is open.
+        struct Menu
+        {
+            std::string title;
+            std::vector<SchematicObject> objects;
+            bool can_hide = false;
+            std::optional<SchematicObject> keep; // stays where it is, with keep_at_
+            ImVec2 at;
+        };
+        Menu menu_;
+        std::string error_; // of the last one chosen, until the next click
         // Done once the session is free: a click isn't lost to a render.
         std::function<void()> waiting_;
     };

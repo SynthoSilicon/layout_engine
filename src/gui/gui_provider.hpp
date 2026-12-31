@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <future>
 #include <functional>
 #include <memory>
@@ -231,6 +232,7 @@ namespace le::gui
             std::array<bool, kSchematicLayers.size()> visible{};
             std::array<bool, kSchematicLayers.size()> selectable{};
             std::vector<SchematicObject> selected;
+            bool knows_registers = false; // cells' functions have been read
         };
         const SchematicView &schematic_view();
         // More Instances and Ports than this aren't drawn: placing them takes
@@ -260,6 +262,11 @@ namespace le::gui
         bool ungroup_in_schematic(const OccurrenceOf<InstanceId> &member);
         // Shows what else is on a net, the many cells of a large one grouped.
         bool follow_schematic_net(const OccurrenceOf<NetId> &net);
+        // Adds what drives an object, or what it drives: the next cells, or all
+        // up to registers and ports. An error, for the user, when it can't.
+        std::expected<bool, std::string> trace_in_schematic(const SchematicObject &object, bool fanin, bool all);
+        // Hides an instance, a group's members or a port.
+        bool hide_in_schematic(const std::vector<SchematicObject> &objects);
         void set_schematic_layer_visible(const std::string &name, bool value);
         void set_schematic_layer_selectable(const std::string &name, bool value);
 

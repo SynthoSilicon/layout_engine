@@ -1110,6 +1110,39 @@ int schematic_layer_cmd(const char *name, int selectable, int value)
     return value != 0;
 }
 
+int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add)
+{
+    const char *command = fanin != 0 ? "schematic_show_fanin" : "schematic_show_fanout";
+    le::WriteView view = write_view();
+    auto contents = schematic_to_change(view, add != 0);
+    if (!contents)
+        return fail(std::format("{}: {}", command, contents.error()));
+    const auto connectivity = view.connectivity(view.root().get_schematic(contents->top())->design);
+    if (!connectivity)
+        return fail(std::format("{}: {}", command, connectivity.error()));
+    std::vector<le::SchematicObject> from;
+    const auto done = for_each_object(lookup(view), objects, "an instance, a pin, a net or a port",
+                                      [&](const le::ObjectId &id, const le::Occurrence &occurrence)
+                                      {
+                                          return std::visit([&](const auto typed)
+                                                            {
+                                                                using T = std::decay_t<decltype(typed)>;
+                                                                constexpr bool is_shown = std::is_same_v<T, le::InstanceId> || std::is_same_v<T, le::NetId> || std::is_same_v<T, le::PinId> || std::is_same_v<T, le::PortId>;
+                                                                if constexpr (is_shown)
+                                                                    from.push_back({typed, occurrence});
+                                                                return is_shown;
+                                                            },
+                                                            id);
+                                      });
+    if (!done)
+        return fail(std::format("{}: {}", command, done.error()));
+    const le::schematic::FanOptions options{.fanin = fanin != 0, .levels = static_cast<std::size_t>(std::max(levels, 0)), .logic = &view.cell_logic()};
+    if (const auto shown = le::schematic::show_fan(view.root(), **connectivity, *contents, from, options); !shown)
+        return fail(std::format("{}: {}", command, shown.error()));
+    view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
 int schematic_hide_cmd(const std::vector<std::string> &objects)
 {
     le::WriteView view = write_view();

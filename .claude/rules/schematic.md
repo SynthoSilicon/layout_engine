@@ -29,7 +29,8 @@ What a schematic view shows, where it goes, and a picture of it. Links
   pin reached, junctions); use it for each new kind of graph.
 - `routes.*` fills a `Contents` with a path (finding the pins of the blocks it
   crosses) or a clock network (from a `FlatConnectivity`: on through cells with
-  one input and those named, each net's end cells grouped by Design).
+  one input and those named, each net's end cells grouped by Design), or the
+  fanin or fanout of objects (`show_fan`, up to cells with a state).
   `SceneNet::on_path` is the path's part of a net's wires. `svg.*` draws a
   `Scene`.
 - The session's `Contents` is `LeHandle::schematic_contents`

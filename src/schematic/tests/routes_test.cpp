@@ -227,3 +227,127 @@ TEST(SchematicRoutes, WhatIsShownIsTakenOutOfItsGroup)
     show_clock(design.root, **connectivity, contents, nets, {.group = false});
     EXPECT_TRUE(contents.groups({}).empty());
 }
+
+namespace
+{
+    // in -> i0 -> n0 -> r0 -> q0 -> nand (B: side) -> n1 -> block(first, second)
+    // -> n2 -> r1 -> out.
+    struct Trace : TwoLevels
+    {
+        DesignId nand = cell("NAND2", {"A", "B"});
+        DesignId flop = cell("DFF", {"D", "CK"});
+        DesignId design;
+        SchematicId chip;
+        PortId start, side, end;
+        InstanceId i0, r0, gate, u, r1;
+        CellLogicLibrary logic{{"DFF", {.kind = CellLogic::Kind::FLOP, .clock = "CK"}}};
+
+        Trace()
+        {
+            std::tie(design, chip) = module("CHIP");
+            start = port(chip, "start", SignalDirection::INPUT);
+            side = port(chip, "side", SignalDirection::INPUT);
+            end = port(chip, "end", SignalDirection::OUTPUT);
+            i0 = place(chip, inv, "i0", {{"A", "start"}, {"Z", "n0"}});
+            r0 = place(chip, flop, "r0", {{"D", "n0"}, {"CK", "ck"}, {"Z", "q0"}});
+            gate = place(chip, nand, "gate", {{"A", "q0"}, {"B", "side"}, {"Z", "n1"}});
+            u = place(chip, pair, "u", {{"a", "n1"}, {"z", "n2"}});
+            r1 = place(chip, flop, "r1", {{"D", "n2"}, {"CK", "ck"}, {"Z", "end"}});
+        }
+        std::expected<Contents, std::string> fan(const SchematicObject &from, FanOptions options) const
+        {
+            const auto connectivity = FlatConnectivity::build(root, design);
+            EXPECT_TRUE(connectivity.has_value());
+            Contents contents(chip);
+            const auto done = show_fan(root, **connectivity, contents, std::vector{from}, options);
+            if (!done)
+            {
+                EXPECT_EQ(contents, Contents(chip));
+                return std::unexpected(done.error());
+            }
+            return contents;
+        }
+        SchematicObject pin(InstanceId instance, const char *name, Occurrence in = {}) const { return {pin_of(root, instance, name), std::move(in)}; }
+    };
+    using Instances = std::set<InstanceId>;
+}
+
+TEST(SchematicFan, GoesAsManyCellsDeepAsAsked)
+{
+    const Trace design;
+    auto shown = design.fan(design.pin(design.r1, "D"), {.fanin = true});
+    ASSERT_TRUE(shown.has_value()) << shown.error();
+    EXPECT_EQ(shown->instances({}), (Instances{design.r1, design.u}));
+    EXPECT_EQ(shown->instances({{design.u}}), Instances{design.second});
+    shown = design.fan(design.pin(design.r1, "D"), {.fanin = true, .levels = 3});
+    EXPECT_EQ(shown->instances({}), (Instances{design.r1, design.u, design.gate}));
+    EXPECT_EQ(shown->instances({{design.u}}), (Instances{design.first, design.second}));
+    // Without knowing r0 as a register, on through it.
+    shown = design.fan(design.pin(design.r1, "D"), {.fanin = true, .levels = 9});
+    EXPECT_EQ(shown->instances({}), (Instances{design.r1, design.u, design.gate, design.r0, design.i0}));
+    EXPECT_EQ(shown->ports(), (std::set<PortId>{design.start, design.side}));
+}
+
+TEST(SchematicFan, StopsAtRegistersAndPorts)
+{
+    const Trace design;
+    const FanOptions fanin{.fanin = true, .levels = 0, .logic = &design.logic}, fanout{.levels = 0, .logic = &design.logic};
+    const Instances between{design.r0, design.gate, design.u, design.r1};
+    auto shown = design.fan(design.pin(design.r1, "D"), fanin);
+    ASSERT_TRUE(shown.has_value()) << shown.error();
+    EXPECT_EQ(shown->instances({}), between);
+    EXPECT_EQ(shown->ports(), std::set<PortId>{design.side});
+    shown = design.fan(design.pin(design.r0, "Z"), fanout);
+    EXPECT_EQ(shown->instances({}), between);
+    EXPECT_TRUE(shown->ports().empty());
+    // A register that is given is traced from its own far side.
+    EXPECT_EQ(design.fan({design.r0, {}}, fanout)->instances({}), between);
+    EXPECT_EQ(design.fan({design.r0, {}}, fanin)->instances({}), (Instances{design.r0, design.i0}));
+    // But a pin that ends at one goes no further.
+    EXPECT_EQ(design.fan(design.pin(design.r0, "D"), fanout)->instances({}), Instances{design.r0});
+    // And one that enters a cell goes through it.
+    EXPECT_EQ(design.fan(design.pin(design.gate, "B"), fanout)->instances({}), (Instances{design.gate, design.u, design.r1}));
+}
+
+TEST(SchematicFan, StartsAtPortsNetsAndPinsOfBlocks)
+{
+    const Trace design;
+    const FanOptions one;
+    EXPECT_EQ(design.fan({design.start, {}}, one)->instances({}), Instances{design.i0});
+    EXPECT_EQ(design.fan({design.start, {}}, one)->ports(), std::set<PortId>{design.start});
+    EXPECT_EQ(design.fan({design.root.get_net_by_name(design.chip, "n0"), {}}, one)->instances({}), Instances{design.r0});
+    // Inside a block, on its net out of it.
+    EXPECT_EQ(design.fan({design.root.get_net_by_name(design.below, "z"), {{design.u}}}, one)->instances({}), Instances{design.r1});
+    const auto of_block = design.fan(design.pin(design.u, "a"), one);
+    ASSERT_TRUE(of_block.has_value());
+    EXPECT_EQ(of_block->instances({{design.u}}), Instances{design.first});
+    // All of a block, which stays closed.
+    EXPECT_EQ(design.fan({design.u, {}}, one)->instances({}), (Instances{design.u, design.r1}));
+    EXPECT_EQ(design.fan({design.u, {}}, {.fanin = true})->instances({}), (Instances{design.u, design.gate}));
+    EXPECT_FALSE(design.fan({design.u, {}}, one)->is_open({design.u, {}}));
+}
+
+TEST(SchematicFan, ErrorsChangeNothing)
+{
+    const Trace design;
+    EXPECT_FALSE(design.fan({design.r1, {}}, {.fanin = true, .levels = 0}).has_value());       // registers not known
+    EXPECT_FALSE(design.fan({InstanceId{}, {}}, {}).has_value());                              // gone
+    EXPECT_FALSE(design.fan(design.pin(design.r1, "D"), {.fanin = true, .levels = 9, .most = 3}).has_value());
+}
+
+TEST(SchematicFan, ALoopOfGatesEnds)
+{
+    Netlist design;
+    const DesignId inv = design.cell("INV", {"A"});
+    const auto [module, top] = design.module("TOP");
+    const InstanceId a = design.place(top, inv, "a", {{"A", "x"}, {"Z", "y"}, {"VDD", "VDD"}});
+    const InstanceId b = design.place(top, inv, "b", {{"A", "y"}, {"Z", "x"}, {"VDD", "VDD"}});
+    design.place(top, inv, "other", {{"A", "o"}, {"Z", "p"}, {"VDD", "VDD"}}); // only by the supply
+    const auto connectivity = FlatConnectivity::build(design.root, module);
+    for (const bool fanin : {false, true})
+    {
+        Contents contents(top);
+        ASSERT_TRUE(show_fan(design.root, **connectivity, contents, std::vector<SchematicObject>{{a, {}}}, {.fanin = fanin, .levels = 50}).has_value());
+        EXPECT_EQ(contents.instances({}), (Instances{a, b}));
+    }
+}

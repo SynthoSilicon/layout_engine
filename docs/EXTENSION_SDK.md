@@ -463,7 +463,7 @@ database change, except reading a file. Every read is on `ReadView` and
 | `selection_version()` | Bumped on every selection change. |
 | `select(object)` | Adds a whole object (`le::SelectableObject`): every piece of a Shape, Wire, Route or PhysicalPort, or a Row, Placement, Region, rendered object (`*le::rendered_object(marker_id)`) or netlist object (`le::SchematicObject{net_id, occurrence}`). An error if it doesn't exist or has no geometry. |
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
-| `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network. Setting them opens the schematic window. Not undoable. |
+| `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network, and `show_fan(root, connectivity, contents, from, options)` with what drives an object or is driven by it. Setting them opens the schematic window. Not undoable. |
 | `open_schematic(design)` | Shows a Design's netlist there, and makes it the current Schematic. |
 | `cell_logic()`, `set_cell_logic(logic)` | What each cell does, by its name, which its symbol there is drawn from: a `le::schematic::CellLogicLibrary`. `le::schematic::read_cell_logic(path, logic)` (`<le/schematic.hpp>`) adds a Liberty file's cells to one. Not undoable, nor saved. |
 | `schematic_layer_visible(layer)`, `schematic_layer_selectable(layer)` and their `set_` forms | The rows of the Layers panel for the schematic window, a `le::SchematicLayer` each. |
@@ -1505,7 +1505,7 @@ release without notice.
   (`.gz` too) through a `Visitor` of yours, and `le::liberty::Function`, a
   pin's Boolean expression
 - `<le/schematic.hpp>`: `le::schematic::Contents`, what the schematic view
-  shows, `show_path` and `show_clock`, which fill it, and `CellLogicLibrary`
+  shows, `show_path`, `show_clock` and `show_fan`, which fill it, and `CellLogicLibrary`
   and `read_cell_logic`, which its symbols are drawn from
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core

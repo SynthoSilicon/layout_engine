@@ -258,6 +258,65 @@ namespace le::gui
         };
     }
 
+    void SchematicPanel::open_menu(const Scene &scene, const SceneItem &item)
+    {
+        const SceneLevel &level = scene.levels[item.level];
+        menu_ = {};
+        menu_.objects = objects_of(scene, item);
+        uint32_t held = item.index;
+        if (item.kind == SceneItem::Kind::NET)
+        {
+            menu_.title = "net " + level.nets[item.index].name;
+            held = level.graph.nets[item.index].pins.front().node;
+        }
+        else
+        {
+            const SceneSymbol &symbol = level.symbols[item.index];
+            menu_.title = item.kind == SceneItem::Kind::PIN ? symbol.name + "/" + pin_label(symbol.pins[item.pin]) : symbol.name;
+            menu_.can_hide = item.kind == SceneItem::Kind::SYMBOL && (!symbol.port.valid() || level.occurrence.empty());
+        }
+        menu_.keep = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, held}).front();
+        menu_.at = to_screen(level.origin.x + level.layout.nodes[held].x, level.origin.y + level.layout.nodes[held].y);
+        ImGui::OpenPopup("schematic_menu");
+    }
+
+    void SchematicPanel::draw_menu(GuiProvider &provider, const GuiProvider::SchematicView &view)
+    {
+        if (!ImGui::BeginPopup("schematic_menu"))
+            return;
+        ImGui::TextDisabled("%s", menu_.title.c_str());
+        ImGui::Separator();
+        const auto trace = [&](const char *label, bool fanin, bool all)
+        {
+            if (!ImGui::MenuItem(label, nullptr, false, menu_.objects.size() == 1 && (!all || view.knows_registers)))
+            {
+                if (all && !view.knows_registers)
+                    ImGui::SetItemTooltip("Needs to know which cells are registers: schematic_read_liberty");
+                return;
+            }
+            waiting_ = [this, &provider, object = menu_.objects.front(), keep = menu_.keep, at = menu_.at, fanin, all]
+            {
+                const std::expected<bool, std::string> changed = provider.trace_in_schematic(object, fanin, all);
+                error_ = changed ? "" : changed.error();
+                if (!changed || !*changed)
+                    return;
+                keep_ = keep;
+                keep_at_ = at;
+            };
+        };
+        trace("Show what drives it", true, false);
+        trace("Show what it drives", false, false);
+        trace("Show its fanin up to registers", true, true);
+        trace("Show its fanout up to registers", false, true);
+        if (menu_.can_hide)
+        {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Hide"))
+                waiting_ = [&provider, objects = menu_.objects] { provider.hide_in_schematic(objects); };
+        }
+        ImGui::EndPopup();
+    }
+
     void SchematicPanel::handle_keys(GuiProvider &provider, const GuiProvider::SchematicView &view)
     {
         const ImGuiIO &io = ImGui::GetIO();
@@ -314,6 +373,7 @@ namespace le::gui
             const bool left = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
             if (left || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             {
+                error_.clear();
                 drag_ = left ? Drag::SELECT : Drag::ZOOM;
                 drag_start_ = io.MousePos;
             }
@@ -332,6 +392,8 @@ namespace le::gui
             {
                 if (is_drag)
                     fit(x0, y0, x1, y1);
+                else if (const std::optional<SceneItem> item = item_under_mouse(view))
+                    open_menu(*view.scene, *item);
                 return;
             }
             std::vector<SceneItem> items;
@@ -570,6 +632,7 @@ namespace le::gui
         const bool hovered = ImGui::IsItemHovered();
         place_view(view);
         handle_input(provider, view, hovered);
+        draw_menu(provider, view);
 
         ImDrawList &list = *ImGui::GetWindowDrawList();
         const ImVec2 end(origin_.x + size_.x, origin_.y + size_.y);
@@ -584,6 +647,8 @@ namespace le::gui
         }
         if (view.placing)
             list.AddText(ImVec2(origin_.x + 8, origin_.y + 8), kSelected, "placing cells...");
+        else if (!error_.empty())
+            list.AddText(ImVec2(origin_.x + 8, origin_.y + 8), kNetLeadsOn, error_.c_str());
         list.PopClipRect();
         if (under)
             ImGui::SetItemTooltip("%s", describe(*view.scene, *under).c_str());
