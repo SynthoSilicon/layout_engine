@@ -1,0 +1,25 @@
+---
+paths:
+  - "src/schematic/**"
+---
+
+# Schematic
+
+What a schematic view shows and where it goes; no drawing. Links `database`
+only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
+
+- `Contents`: the Instances shown per occurrence, the top Ports, and the
+  opened blocks. Ids only, never validated; what was shown in a closed block is
+  remembered. `build_scene` skips ids that are gone.
+- `build_scene`: one `SceneLevel` per occurrence shown, `levels[0]` the top.
+  Nets are a Schematic's own, joined by `Net.joined_to`; nothing is merged
+  across hierarchy, as an open block's pins meet its level's port symbols.
+  Supplies and constants are text at the pin (`tied_to`), never wires.
+- `lay_out` (`grid_layout.*`) knows no database: boxes, pins on rows, nets. A
+  net crossing a column takes a row of it (a pass), handled like a node, so
+  feedback needs no case of its own. Pins are at even y; odd y is for a net
+  that changes track.
+- `tests/layout_checks.hpp` checks any layout line by line (no overlaps, every
+  pin reached, junctions); use it for each new kind of graph.
+- `schematic_profile` times a netlist and draws it as SVG: look at the picture
+  after changing the layout, as fewer crossings can still read worse.

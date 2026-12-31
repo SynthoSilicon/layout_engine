@@ -807,6 +807,12 @@ set(LE_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts" CACHE PATH
     "Directory of bundled fonts default_blend2d_font_face() (pipelines.cpp) loads from")
 target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 
+# --- schematic: what a schematic view shows of a netlist, and its placement
+# and wiring on a grid. ---
+add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp)
+target_include_directories(schematic PUBLIC src)
+target_link_libraries(schematic PUBLIC database)
+
 # --- io: every file format - LEF/DEF readers and writers, the
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
 # database file (.led, walking codegen's native_tables.hpp). ---
@@ -1665,6 +1671,14 @@ add_executable(pipelines_tests
 target_link_libraries(pipelines_tests PRIVATE database geometry pipelines blend2d::blend2d GTest::gtest_main)
 gtest_discover_tests(pipelines_tests)
 
+add_executable(schematic_tests
+    src/schematic/tests/grid_layout_test.cpp
+    src/schematic/tests/contents_test.cpp
+    src/schematic/tests/scene_test.cpp
+)
+target_link_libraries(schematic_tests PRIVATE schematic GTest::gtest_main)
+gtest_discover_tests(schematic_tests)
+
 # --- benchmarks ---
 # --- pipeline_benchmarks: per-stage benchmarks, standalone against
 # database/pipelines/io - see aes_scaling_fixture.hpp for the shared
@@ -1760,6 +1774,11 @@ target_include_directories(create_benchmark PRIVATE ${nlohmann_json_header_SOURC
 # by ctest or the coverage target. ---
 add_executable(flat_connectivity_benchmark src/database/benchmarks/flat_connectivity_benchmark.cpp)
 target_link_libraries(flat_connectivity_benchmark PRIVATE database benchmark::benchmark)
+
+# --- schematic_profile: dev-only tool - times a schematic's scene and layout
+# for a netlist, and draws it as an SVG file to look at. ---
+add_executable(schematic_profile src/schematic/benchmarks/schematic_profile.cpp)
+target_link_libraries(schematic_profile PRIVATE schematic io)
 
 # --- inverse_benchmark: dev-only benchmark - what inverse lists
 # (Pin.net -> Net.pins) cost creates, reconnects and memory. Not run by
