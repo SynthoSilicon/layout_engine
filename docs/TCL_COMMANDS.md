@@ -3141,13 +3141,13 @@ Writes an empty Verilog module for every design in -library (or the only library
 
 `arm_move [-help]`
 
-Arms the Move tool, as Ctrl-M does in the GUI: click to set the start point, move the mouse, and click again to move the selection. Stays armed for another move until Escape. Edit mode only, with something selected; refused when placements are selected together with other objects, and an error when a FIXED or COVER placement is selected.
+Arms the Move tool, as Ctrl-M does in the GUI: click to set the start point, move the mouse, and click again to move the selection. Stays armed for another move until Escape; between moves, dragging a rectangle selects what moves next. Edit mode only, with something selected; refused when placements are selected together with other objects, and an error when a FIXED or COVER placement is selected.
 
 ### arm_resize
 
 `arm_resize [-help]`
 
-Arms the Resize tool, as Ctrl-R does in the GUI: hovering an edge of a selected rect or polygon, or a path segment, highlights it; click it, move the mouse, and click again to resize (one undoable edit). Escape cancels a resize, or disarms the tool. Edit mode only; not available while placements are selected.
+Arms the Resize tool, as Ctrl-R does in the GUI: hovering an edge of a selected rect or polygon, or a path segment, highlights it; click it, move the mouse, and click again to resize (one undoable edit). Clicking another shape selects that one to resize. Escape cancels a resize, or disarms the tool. Edit mode only; not available while placements are selected.
 
 ### clear_rulers
 
@@ -3404,7 +3404,7 @@ Shows or hides everything on the layer <layer_name> - its pins, obstructions, ro
 
 `set_mode <mode> [-help]`
 
-Switches the interaction mode: select (the default), edit, ruler, or a mode an extension adds. The GUI's s/e/r keys and mode buttons do the same.
+Switches the interaction mode: select (the default), edit, ruler, or a mode an extension adds. Select and edit both select objects; only edit has the tools that change them. The GUI's s/e/r keys and mode buttons do the same.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |

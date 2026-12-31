@@ -48,8 +48,10 @@ tables, session-only). Shared helpers are in `api_internal.hpp`
 - **`LeHandle`** (`le_handle.hpp`, opaque outside the module) owns one `Root`,
   `ViewLayerSet`, `ViewRenderPipeline`, `CommandHistory` and all
   view/interaction state. The current Abstract *or* Layout are mutually
-  exclusive by convention. Only Select mode changes the selection; a click on
-  a `render=` class's shape selects its object whole (`RenderedObject`).
+  exclusive by convention. Select and Edit mode both change the selection;
+  in Edit, an armed Move or Resize takes its clicks first and otherwise stays
+  armed on the new selection (`edit_mouse_up_unlocked`). A click on a
+  `render=` class's shape selects its object whole (`RenderedObject`).
   Renders and `ReadView`s take `shared_mutex` shared, so the GUI stays live
   during a render; edits take it exclusive.
 - Nearly every api file compiles `le_handle.hpp`, so it includes neither

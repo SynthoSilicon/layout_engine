@@ -10,9 +10,10 @@
 
 namespace le
 {
-    /// @brief What a click or drag in the design view does. Only Select
-    /// changes the selection; Edit edits it (Move, Resize, Delete); Ruler
-    /// measures. EXTENSION is a mode an extension registered
+    /// @brief What a click or drag in the design view does. Select changes
+    /// the selection and can't change the design; Edit selects the same way
+    /// and has the tools that edit the selection (Move, Resize, Delete);
+    /// Ruler measures. EXTENSION is a mode an extension registered
     /// (le::ext::Registry::add_mode), named by the view's extension_mode():
     /// the core leaves its clicks and drags to the extension's GUI.
     enum class InteractionMode : int32_t
@@ -49,7 +50,8 @@ namespace le
         DIGIT_7 = 16,
         DIGIT_8 = 17,
         DIGIT_9 = 18,
-        /// @brief Ctrl: clear the selection (Select mode only).
+        /// @brief Ctrl: clear the selection (Select and Edit mode; not in
+        /// the middle of a move or resize).
         DESELECT_ALL = 19,
         DIGIT_0 = 20,
         SELECT_MODE = 21,

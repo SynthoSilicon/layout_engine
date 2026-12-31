@@ -300,25 +300,26 @@ namespace
 {
     void update_resize_hover_unlocked(LeHandle *handle);
 
-    // arm_resize/arm_resize's body - Edit mode, with at least one
-    // selected piece (Row/Placement/Region selections have no edges to
-    // drag).
+    // Whether Resize can work on the selection: at least one piece with
+    // edges to drag (a via, Row or Region has none), and no placement -
+    // resizing the shapes alongside one would leave it behind. The GUI's
+    // Resize button is disabled to match.
+    bool selection_resizable_unlocked(const LeHandle *handle)
+    {
+        const auto &selection = handle->selection();
+        return std::ranges::none_of(selection, [](const LeHandle::SelectedObject &s)
+                                    { return std::holds_alternative<le::PlacementId>(s); }) &&
+               std::ranges::any_of(selection, [](const LeHandle::SelectedObject &s)
+                                   {
+                                       const LeHandle::ShapePiece *piece = std::get_if<LeHandle::ShapePiece>(&s);
+                                       return piece && piece->piece_kind != le::PieceKind::VIA && piece->piece_kind != le::PieceKind::VIA_ITERATE;
+                                   });
+    }
+
+    // arm_resize's body - Edit mode, with a selection it can work on.
     void arm_resize_unlocked(LeHandle *handle)
     {
-        if (handle->mode() != LeHandle::Mode::EDIT)
-            return;
-        const auto &selection = handle->selection();
-        // A placement has no edges to resize, and resizing the shapes
-        // alongside one would leave it behind - the GUI's Resize button is
-        // disabled to match.
-        if (std::ranges::any_of(selection, [](const LeHandle::SelectedObject &s)
-                                { return std::holds_alternative<le::PlacementId>(s); }))
-            return;
-        if (std::ranges::none_of(selection, [](const LeHandle::SelectedObject &s)
-                                 {
-                                     const LeHandle::ShapePiece *piece = std::get_if<LeHandle::ShapePiece>(&s);
-                                     return piece && piece->piece_kind != le::PieceKind::VIA && piece->piece_kind != le::PieceKind::VIA_ITERATE; // a via has no edges to drag
-                                 }))
+        if (handle->mode() != LeHandle::Mode::EDIT || !selection_resizable_unlocked(handle))
             return;
         handle->arm_resize();
         update_resize_hover_unlocked(handle);
@@ -375,19 +376,18 @@ namespace
     }
 
     // mouse_up's Edit-mode click with Resize armed - Resize's two-click
-    // gesture: the first click grabs the edge/segment under it (a click
-    // on nothing grabbable does nothing), the second commits the ghost.
-    // Returns false if Resize isn't armed, so the click falls through to
-    // Move.
+    // gesture: the first click grabs the edge/segment under it, the second
+    // commits the ghost. Returns whether it used the click: false when
+    // nothing is grabbed and nothing grabbable is there.
     bool resize_click_unlocked(LeHandle *handle, int32_t x, int32_t y)
     {
-        if (!handle->resize().armed)
-            return false;
         const le::Point p = handle->pixel_to_dbu(x, y);
         if (!handle->resize().grab)
         {
-            if (std::optional<LeHandle::ResizeGrab> target = find_resize_target_unlocked(handle, p))
-                handle->begin_resize_grab(std::move(*target));
+            std::optional<LeHandle::ResizeGrab> target = find_resize_target_unlocked(handle, p);
+            if (!target)
+                return false;
+            handle->begin_resize_grab(std::move(*target));
             return true;
         }
         commit_resize_unlocked(handle, p);
@@ -454,10 +454,12 @@ namespace
     constexpr const char *kSelectModeTooltip =
         "Left click to select. Shift for multi-select. Left click and drag for rectangle multi-select.";
     constexpr const char *kEditModeTooltip =
-        "Edits the current selection (S switches to Select mode to change it).\n\n"
+        "Left click or drag to select, with Shift to add, as in Select mode. While Move is armed only a drag selects: a click sets its start point.\n\n"
+        "Ctrl-D: deselect all.\n\n"
         "Ctrl-M: arm Move. Click to set the start point, move the mouse, click again to commit. Stays armed until Esc.\n\n"
         "Shift (held while moving): free-form, non-orthogonal move.\n\n"
         "Ctrl-R: arm Resize. Click an edge or path segment of a selected shape, then click again to place it. "
+        "Click another shape to resize that one instead. "
         "Stays armed until Esc.\n\n"
         "Delete: delete the selected shapes.\n\n"
         "Esc: cancel the move or resize in progress, or disarm it.\n\n"
@@ -520,11 +522,12 @@ namespace
     // overlay (LeHandle::MoveState::moving_geometry), piece-granular -
     // Move moves exactly whichever
     // pieces are selected, not necessarily every piece of their owning
-    // Shapes.
-    void arm_move_unlocked(LeHandle *handle)
+    // Shapes. Returns false, changing nothing, for a selection Move can't
+    // move.
+    bool arm_move_unlocked(LeHandle *handle)
     {
-        if (handle->mode() != LeHandle::Mode::EDIT)
-            return;
+        if (handle->mode() != LeHandle::Mode::EDIT || handle->selection().empty())
+            return false;
         // Placements snap to sites/rows and shapes to their own grids, so a
         // Move of both at once has no one right answer - refused, and the
         // GUI's Move button is disabled to match (the same rule as
@@ -533,10 +536,10 @@ namespace
         const auto is_placement = [](const LeHandle::SelectedObject &s)
         { return std::holds_alternative<le::PlacementId>(s); };
         if (std::ranges::any_of(selection, is_placement) && !std::ranges::all_of(selection, is_placement))
-            return;
+            return false;
         // FIXED and COVER placements stay where they are until unlocked.
         if (locked_placement_count_unlocked(handle) > 0)
-            return;
+            return false;
 
         std::vector<le::ShapeData> geometry;
         geometry.reserve(handle->selection().size());
@@ -544,6 +547,30 @@ namespace
             geometry.push_back(move_ghost_piece_unlocked(handle, selected));
 
         handle->arm_move(std::move(geometry));
+        return true;
+    }
+
+    // Whether a move or resize is between its two clicks. The selection
+    // stays as it is until the second one, or Escape.
+    bool edit_gesture_under_way(const LeHandle *handle) { return handle->move().anchor || handle->resize().grab; }
+
+    // Brings an armed Move or Resize up to date with the selection, which
+    // may have changed since (the mouse, Tcl, another view opened): it
+    // stays armed on the new selection, or is disarmed when that is empty
+    // or can't be moved or resized. Does nothing mid-gesture.
+    void follow_selection_unlocked(LeHandle *handle)
+    {
+        if (edit_gesture_under_way(handle))
+            return;
+        if (handle->move().armed && handle->move().selection_version != handle->selection_version() && !arm_move_unlocked(handle))
+            handle->end_move();
+        if (handle->resize().armed)
+        {
+            if (selection_resizable_unlocked(handle))
+                update_resize_hover_unlocked(handle);
+            else
+                handle->end_resize();
+        }
     }
 }
 
@@ -598,8 +625,8 @@ namespace
     // records the whole
     // set as one undo/redo transaction. A no-op if Move isn't armed.
     //
-    // Stays armed after a successful commit (re-arms with each moved
-    // piece's now-current geometry, ready for an immediate follow-up
+    // Stays armed after a successful commit (re-arms with the
+    // selection's now-current geometry, ready for an immediate follow-up
     // move) rather than fully clearing Move state - only Escape
     // (cancel_move/Key::FINISH_RULER) or leaving Edit mode
     // (LeHandle::set_mode's own end_move() call) actually disarms it, so a
@@ -685,11 +712,63 @@ namespace
         if (placed_any)
             reveal_placement_status_unlocked(handle, le::PlacementStatus::PLACED);
 
-        std::vector<le::ShapeData> geometry;
-        geometry.reserve(moving_pieces.size());
-        for (const LeHandle::SelectedObject &selected : moving_pieces)
-            geometry.push_back(move_ghost_piece_unlocked(handle, selected));
-        handle->arm_move(std::move(geometry));
+        // From the selection, which Tcl may have changed during the move.
+        if (!arm_move_unlocked(handle))
+            handle->end_move();
+    }
+
+    // A left click or drag released at pixel (x, y), as Select mode takes
+    // it: it replaces the selection, or adds to it with Shift held.
+    void select_mouse_up_unlocked(LeHandle *handle, int32_t x, int32_t y, bool is_click)
+    {
+        const bool shift = handle->is_key_held(static_cast<int32_t>(le::Key::SHIFT));
+        const std::vector<LeHandle::SelectedObject> previous = handle->selection();
+        if (!shift)
+            handle->clear_selection();
+        if (is_click)
+            click_select_unlocked(handle, handle->pixel_to_dbu(x, y), previous, shift);
+        // A Layout view hit-tests the Layout's own content, never
+        // whatever Abstract content happens to exist.
+        else if (handle->current_layout().valid())
+            select_in_layout_view_unlocked(handle, x, y);
+        else
+            select_in_abstract_view_unlocked(handle, x, y);
+    }
+
+    // The same in Edit mode. With no tool armed it selects. An armed tool
+    // comes first: Move takes every click and Resize those on an edge it
+    // can grab, and until its second click the selection stays as it is.
+    // Any other click or drag selects, and the tool stays armed on what was
+    // selected; one that would only lose the selection the tool was armed
+    // for (it hits nothing, or misses an edge of a selected shape) changes
+    // nothing.
+    void edit_mouse_up_unlocked(LeHandle *handle, int32_t x, int32_t y, bool is_click)
+    {
+        follow_selection_unlocked(handle);
+        if (is_click && handle->move().armed)
+        {
+            move_click_unlocked(handle);
+            return;
+        }
+        if (is_click && handle->resize().armed && resize_click_unlocked(handle, x, y))
+            return;
+        if (edit_gesture_under_way(handle))
+            return;
+        if (!handle->move().armed && !handle->resize().armed)
+        {
+            select_mouse_up_unlocked(handle, x, y, is_click);
+            return;
+        }
+
+        const bool shift = handle->is_key_held(static_cast<int32_t>(le::Key::SHIFT));
+        if (is_click && !shift && selection_under_point_unlocked(handle, handle->pixel_to_dbu(x, y)))
+            return;
+        const std::vector<LeHandle::SelectedObject> previous = handle->selection();
+        select_mouse_up_unlocked(handle, x, y, is_click);
+        if (handle->selection().empty())
+            for (const LeHandle::SelectedObject &object : previous)
+                handle->select_any(object);
+        follow_selection_unlocked(handle);
     }
 
     // Removes piece `index` of kind `kind` from `shape` - and its DEF MASK
@@ -1226,8 +1305,11 @@ namespace le::edit
                 toggle_routing_layer_visibility_unlocked(h, 9); // the 10th routing layer
             break;
         case Key::DESELECT_ALL:
-            if (handle.mode() == InteractionMode::SELECT && ctrl && !shift)
+            if ((handle.mode() == InteractionMode::SELECT || handle.mode() == InteractionMode::EDIT) && ctrl && !shift && !edit_gesture_under_way(h))
+            {
                 handle.clear_selection();
+                follow_selection_unlocked(h);
+            }
             break;
         case Key::MOVE:
             if (ctrl && !shift)
@@ -1329,31 +1411,15 @@ namespace le::edit
         switch (handle.mode())
         {
         case InteractionMode::SELECT:
-        {
-            const bool shift = handle.is_key_held(static_cast<int32_t>(Key::SHIFT));
-            const std::vector<LeHandle::SelectedObject> previous = handle.selection();
-            if (!shift)
-                handle.clear_selection();
-            if (is_click)
-                click_select_unlocked(h, handle.pixel_to_dbu(x, y), previous, shift);
-            // A Layout view hit-tests the Layout's own content, never
-            // whatever Abstract content happens to exist.
-            else if (handle.current_layout().valid())
-                select_in_layout_view_unlocked(h, x, y);
-            else
-                select_in_abstract_view_unlocked(h, x, y);
+            select_mouse_up_unlocked(h, x, y, is_click);
             break;
-        }
         case InteractionMode::RULER:
             // A click adds a ruler point; a drag does nothing.
             if (is_click)
                 handle.add_ruler_point(handle.is_key_held(static_cast<int32_t>(Key::SHIFT)));
             break;
         case InteractionMode::EDIT:
-            // A click grabs or places a Resize, else anchors or commits a
-            // Move (if armed); a drag does nothing.
-            if (is_click && !resize_click_unlocked(h, x, y))
-                move_click_unlocked(h);
+            edit_mouse_up_unlocked(h, x, y, is_click);
             break;
         case InteractionMode::EXTENSION:
             // The extension's GUI handles its own clicks and drags.

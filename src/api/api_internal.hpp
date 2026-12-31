@@ -177,9 +177,11 @@ namespace le::api_detail
     /// @brief Every PlacementId in the current selection, in selection order.
     std::vector<le::PlacementId> selected_placements_unlocked(const LeHandle *handle);
 
-    /// @brief mouse_up's Select-mode click at dbu `p`.
+    /// @brief Whether a selected object is under dbu `p`.
+    bool selection_under_point_unlocked(const LeHandle *handle, le::Point p);
+    /// @brief mouse_up's selecting click at dbu `p`.
     void click_select_unlocked(LeHandle *handle, le::Point p, const std::vector<LeHandle::SelectedObject> &previous, bool shift);
-    /// @brief mouse_up's Select-mode drag-select, released at pixel (x, y).
+    /// @brief mouse_up's drag-select, released at pixel (x, y).
     void select_in_abstract_view_unlocked(LeHandle *handle, int32_t x, int32_t y);
     void select_in_layout_view_unlocked(LeHandle *handle, int32_t x, int32_t y);
 

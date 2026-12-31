@@ -417,6 +417,8 @@ struct LeHandle
             view_.current_abstract = id;
             clear_selection();
             clear_rulers();
+            end_move(); // its pieces are the view's that just closed
+            end_resize();
         }
         le::AbstractId current_abstract() const { return view_.current_abstract; }
 
@@ -439,6 +441,8 @@ struct LeHandle
             view_.current_layout = id;
             clear_selection();
             clear_rulers();
+            end_move(); // its pieces are the view's that just closed
+            end_resize();
         }
         le::LayoutId current_layout() const { return view_.current_layout; }
 
@@ -799,11 +803,11 @@ struct LeHandle
         }
 
         // --- Mode ---
-        // Select mode is the only mode where mouse interaction (mouse_up)
-        // changes the current selection; Edit mode restricts mouse
-        // interaction to editing whatever is already selected (Move,
-        // Resize, Delete), so the selection can only change back in
-        // Select mode. Ruler mode is documented in the Rulers section below.
+        // Clicks and drags change the selection in Select and Edit mode
+        // alike; only Edit mode has the tools that change the design (Move,
+        // Resize, Delete), and an armed one takes the clicks it needs first
+        // (input.cpp's edit_mouse_up_unlocked). Ruler mode is documented in
+        // the Rulers section below.
         using Mode = le::InteractionMode;
 
         // Leaving Ruler mode always finishes whatever ruler was active
@@ -887,6 +891,9 @@ struct LeHandle
             std::optional<le::Point> anchor_raw;
             std::vector<SelectedObject> moving_pieces;
             std::vector<le::ShapeData> moving_geometry;
+            // selection_version() when moving_pieces was copied: another
+            // value now means the selection has changed since.
+            uint64_t selection_version = 0;
             bool free_form = false;
         };
 
@@ -910,6 +917,7 @@ struct LeHandle
             interaction_.move.anchor_raw.reset();
             interaction_.move.moving_pieces = selection_.objects;
             interaction_.move.moving_geometry = std::move(geometry);
+            interaction_.move.selection_version = selection_.version;
             ++interaction_.mouse_version;
         }
 
