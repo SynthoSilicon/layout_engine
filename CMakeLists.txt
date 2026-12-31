@@ -810,10 +810,12 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # --- io: every file format - LEF/DEF readers and writers, the
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
 # database file (.led, walking codegen's native_tables.hpp). ---
+find_package(ZLIB REQUIRED) # .gz Liberty files
 add_library(io STATIC
     src/io/leaf_instances.cpp
     src/io/lef_reader.cpp src/io/lef_writer.cpp src/io/def_reader.cpp src/io/def_writer.cpp
     src/io/sv_reader.cpp src/io/spef_reader.cpp src/io/spef_writer.cpp src/io/verilog_writer.cpp
+    src/io/liberty_parser.cpp src/io/liberty_function.cpp src/io/sha256.cpp
     src/io/native_format.cpp src/io/migration_steps.cpp ${LE_NATIVE_CLASS_OPS_SOURCES}
 )
 add_dependencies(io lef_lib def_lib)
@@ -832,7 +834,7 @@ target_link_libraries(io
     # takes a slang::ast::ArgumentDirection) - so consumers need their
     # include paths too. fmt stays PRIVATE - only io's own .cpp files use it.
     PUBLIC database geometry spdlog::spdlog slang::slang
-    PRIVATE fmt::fmt lef_static def_static libzstd_static TBB::tbb
+    PRIVATE fmt::fmt lef_static def_static libzstd_static TBB::tbb ZLIB::ZLIB
 )
 
 # --- api: the C++ API (views.hpp: Session and its locked views) and the C
@@ -1553,6 +1555,9 @@ add_executable(backend_tests
     src/io/tests/verilog_stub_writer_test.cpp src/io/tests/verilog_writer_test.cpp
     src/io/tests/native_format_test.cpp
     src/io/tests/spef_reader_test.cpp
+    src/io/tests/liberty_parser_test.cpp
+    src/io/tests/liberty_function_test.cpp
+    src/io/tests/sha256_test.cpp
     src/io/tests/golden_files_test.cpp
     src/api/tests/api_test.cpp
     src/api/tests/le_handle_test.cpp
@@ -1593,7 +1598,7 @@ add_executable(backend_tests
     src/gui/gui_provider.cpp
     src/gui/tests/gui_provider_test.cpp
 )
-target_link_libraries(backend_tests PRIVATE database geometry editing pipelines io api le::extension_sdk fmt::fmt GTest::gtest_main)
+target_link_libraries(backend_tests PRIVATE database geometry editing pipelines io api le::extension_sdk fmt::fmt ZLIB::ZLIB GTest::gtest_main)
 target_include_directories(backend_tests PRIVATE ${nlohmann_json_header_SOURCE_DIR})
 target_compile_definitions(backend_tests PRIVATE
     LEFDEF_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/lefdef/lef/TEST"
