@@ -9,45 +9,86 @@ namespace le::schematic
 {
     namespace
     {
-        // The pins of the blocks a net leaves on its way from `net` up to the
-        // occurrence `depth` Instances down, innermost first. Ends early at a
-        // block that the net doesn't leave.
-        std::vector<OccurrenceOf<PinId>> pins_above(const Root &root, OccurrenceOf<NetId> net, std::size_t depth)
-        {
-            std::vector<OccurrenceOf<PinId>> pins;
-            while (net.occurrence.path.size() > depth)
-            {
-                const InstanceId block = net.occurrence.path.back();
-                net.occurrence.path.pop_back();
-                PinId found;
-                // The Nets that `assign`s join to it have its Ports too.
-                std::vector<NetId> joined{net.id};
-                for (std::size_t i = 0; i < joined.size() && !found.valid(); ++i)
-                {
-                    const NetData *data = root.get_net(joined[i]);
-                    if (!data)
-                        continue;
-                    for (const PortId port : net_ports(root, joined[i]))
-                        for (const PinId pin : root.get_instance_pins(block))
-                            if (!found.valid() && root.get_pin(pin)->name == root.get_port(port)->name)
-                                found = pin;
-                    std::vector<NetId> others = root.get_net_joined_nets(joined[i]);
-                    others.push_back(data->joined_to);
-                    for (const NetId other : others)
-                        if (std::ranges::find(joined, other) == joined.end())
-                            joined.push_back(other);
-                }
-                if (!found.valid())
-                    break;
-                pins.push_back({found, net.occurrence});
-                net.id = root.get_pin(found)->net;
-            }
-            return pins;
-        }
-
         std::size_t common_depth(const Occurrence &a, const Occurrence &b)
         {
             return static_cast<std::size_t>(std::ranges::mismatch(a.path, b.path).in1 - a.path.begin());
+        }
+
+        // `net` and those that `assign`s join to it, in its Schematic.
+        std::vector<NetId> joined_nets(const Root &root, NetId net)
+        {
+            std::vector<NetId> joined;
+            const auto add = [&](NetId other)
+            {
+                if (root.get_net(other) && std::ranges::find(joined, other) == joined.end())
+                    joined.push_back(other);
+            };
+            add(net);
+            for (std::size_t i = 0; i < joined.size(); ++i)
+            {
+                add(root.get_net(joined[i])->joined_to);
+                for (const NetId other : root.get_net_joined_nets(joined[i]))
+                    add(other);
+            }
+            return joined;
+        }
+
+        // One way of a net up out of the blocks it is in: their pins it leaves
+        // by, innermost first, and the Net it is then on.
+        struct Way
+        {
+            std::vector<OccurrenceOf<PinId>> pins;
+            NetId net;
+        };
+
+        // The ways from `net` up to the occurrence `depth` Instances down. A
+        // block with several Ports on it gives several.
+        std::vector<Way> ways_up(const Root &root, NetId net, const Occurrence &from, std::size_t depth)
+        {
+            std::vector<Way> ways{{{}, net}};
+            for (Occurrence at = from; at.path.size() > depth;)
+            {
+                const InstanceId block = at.path.back();
+                at.path.pop_back();
+                std::vector<Way> next;
+                for (const Way &way : ways)
+                    for (const NetId each : joined_nets(root, way.net))
+                        for (const PortId port : net_ports(root, each))
+                            for (const PinId pin : root.get_instance_pins(block))
+                                if (root.get_pin(pin)->name == root.get_port(port)->name)
+                                {
+                                    next.push_back({way.pins, root.get_pin(pin)->net});
+                                    next.back().pins.push_back({pin, at});
+                                }
+                ways = std::move(next);
+            }
+            return ways;
+        }
+
+        // The pins of the blocks between two points on one net; none when no
+        // way leads from one to the other.
+        std::vector<OccurrenceOf<PinId>> pins_between(const Root &root, NetId from, const Occurrence &from_at, NetId to, const Occurrence &to_at)
+        {
+            const std::size_t depth = common_depth(from_at, to_at);
+            const std::vector<Way> in = ways_up(root, to, to_at, depth);
+            for (Way &out : ways_up(root, from, from_at, depth))
+            {
+                const std::vector<NetId> meets = joined_nets(root, out.net);
+                for (const Way &way : in)
+                    if (std::ranges::find(meets, way.net) != meets.end())
+                    {
+                        out.pins.insert(out.pins.end(), way.pins.rbegin(), way.pins.rend());
+                        return std::move(out.pins);
+                    }
+            }
+            return {};
+        }
+
+        // Shows a cell, and takes it out of its group to be seen.
+        void show_alone(Contents &contents, const OccurrenceOf<InstanceId> &cell)
+        {
+            contents.add(cell);
+            contents.group(cell.occurrence, {cell.id});
         }
 
         bool is_output(SignalDirection direction) { return direction == SignalDirection::OUTPUT || direction == SignalDirection::OUTPUT_TRISTATE; }
@@ -69,8 +110,7 @@ namespace le::schematic
                 const PinData *data = root.get_pin(pin->id);
                 if (!data)
                     continue;
-                contents.add(OccurrenceOf<InstanceId>{data->instance, pin->occurrence});
-                contents.group(pin->occurrence, {data->instance}); // alone: out of its group
+                show_alone(contents, {data->instance, pin->occurrence});
                 here = pin->occurrence;
                 net = data->net;
             }
@@ -82,13 +122,10 @@ namespace le::schematic
                 contents.add(port);
                 net = port_net(root, port);
             }
-            if (i > 0 && here != before)
+            if (here != before)
             {
-                const std::size_t depth = common_depth(before, here);
-                const std::vector<OccurrenceOf<PinId>> out = pins_above(root, {before_net, before}, depth);
-                const std::vector<OccurrenceOf<PinId>> in = pins_above(root, {net, here}, depth);
-                path.insert(path.end(), out.begin(), out.end());
-                path.insert(path.end(), in.rbegin(), in.rend());
+                const std::vector<OccurrenceOf<PinId>> between = pins_between(root, before_net, before, net, here);
+                path.insert(path.end(), between.begin(), between.end());
             }
             if (pin)
                 path.push_back(*pin);
@@ -121,7 +158,7 @@ namespace le::schematic
                 next.push_back(net);
                 for (const Index at : connectivity.net_pins(net))
                     if (const FlatConnectivity::Pin &pin = connectivity.pins()[at]; drives(pin))
-                        contents.add(connectivity.leaf_occurrence(pin.leaf));
+                        show_alone(contents, connectivity.leaf_occurrence(pin.leaf));
             }
         // The cells at the ends of one net in one occurrence, by Design.
         std::map<std::tuple<Index, Occurrence, DesignId>, std::set<InstanceId>> ends;
@@ -136,7 +173,7 @@ namespace le::schematic
                     continue;
                 const FlatConnectivity::Leaf &leaf = connectivity.leaves()[pin.leaf];
                 const OccurrenceOf<InstanceId> cell = connectivity.leaf_occurrence(pin.leaf);
-                contents.add(cell);
+                show_alone(contents, cell);
                 bool passed = false;
                 if (passes_on(leaf))
                     for (const FlatConnectivity::Pin &out : connectivity.pins().subspan(leaf.first_pin, leaf.pin_count))

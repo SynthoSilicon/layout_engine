@@ -1793,7 +1793,7 @@ TEST(ComputedProperties, RefuseBadNamesAndMissingPrefixes)
 TEST(ExtensionSchematic, ShowsAPathInTheSchematicView)
 {
     le::test::SessionHelpers session;
-    le::ext::ExtensionContext context(session.handle);
+    le::ext::ExtensionContext context(session.handle, "test_ext");
     le::ext::WriteView view = context.write("netlist");
     const le::LibraryId library = view.create_library({.name = "lib"}).value();
     const le::DesignId design = view.create_design({.library = library, .name = "top"}).value();

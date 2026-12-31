@@ -196,3 +196,34 @@ TEST(SchematicRoutes, WhatIsGoneIsLeftOutOfAPath)
     EXPECT_EQ(contents.path().size(), 1u);
     EXPECT_EQ(contents.instances({}), std::set<InstanceId>{design.last});
 }
+
+TEST(SchematicRoutes, APathLeavesABlockByThePortThatLeadsOn)
+{
+    // The block's output is on two ports, and only the later one is used.
+    TwoLevels design;
+    const NetId z = design.net(design.below, "z");
+    design.root.create_port(PortData{.schematic = design.below, .name = "y", .direction = SignalDirection::OUTPUT, .net = z});
+    design.root.create_port(PortData{.schematic = design.below, .name = "z2", .direction = SignalDirection::OUTPUT, .net = z});
+    const PinId z_pin = pin_of(design.root, design.block, "z");
+    const NetId n = design.root.get_pin(z_pin)->net;
+    ASSERT_TRUE(design.root.update_pin(z_pin, {}, NetId{}, {}, {}, {}));
+    design.root.create_pin(PinData{.instance = design.block, .name = "y", .net = design.net(design.top, "unused")});
+    const PinId used = design.root.create_pin(PinData{.instance = design.block, .name = "z2", .net = n});
+    Contents contents(design.top);
+    show_path(design.root, contents,
+              std::vector<PathPoint>{OccurrenceOf<PinId>{pin_of(design.root, design.second, "Z"), {{design.block}}},
+                                     OccurrenceOf<PinId>{pin_of(design.root, design.last, "A"), {}}});
+    ASSERT_EQ(contents.path().size(), 3u);
+    EXPECT_EQ(contents.path()[1].id, used);
+}
+
+TEST(SchematicRoutes, WhatIsShownIsTakenOutOfItsGroup)
+{
+    Clock design;
+    const auto connectivity = FlatConnectivity::build(design.root, design.design);
+    Contents contents(design.top);
+    contents.group({}, {design.b, design.r0, design.r1, design.other});
+    const std::vector nets{(*connectivity)->net(OccurrenceOf<NetId>{design.net(design.top, "c"), {}})};
+    show_clock(design.root, **connectivity, contents, nets, {.group = false});
+    EXPECT_TRUE(contents.groups({}).empty());
+}
