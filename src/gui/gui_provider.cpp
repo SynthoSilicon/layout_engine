@@ -39,8 +39,11 @@ namespace le::gui
         const ReadView view(handle_);
         state_.mode = view.mode();
         state_.extension_mode = view.extension_mode();
-        state_.is_move_armed = view.move_armed();
-        state_.is_resize_armed = view.resize_armed();
+        // A tool left armed after Tcl cleared the selection has nothing to
+        // work on: the next click selects and disarms it.
+        const bool has_selection = !view.selection().empty();
+        state_.is_move_armed = view.move_armed() && (has_selection || view.move_anchored());
+        state_.is_resize_armed = view.resize_armed() && has_selection;
         state_.resize.hover_axis = state_.is_resize_armed ? view.resize_hover_axis() : std::nullopt;
         state_.resize.selected_piece_kinds = state_.is_resize_armed ? view.selected_piece_kinds() : 0;
         state_.resize.move_snap_piece_kinds = state_.is_move_armed ? view.selected_move_snap_piece_kinds() : 0;

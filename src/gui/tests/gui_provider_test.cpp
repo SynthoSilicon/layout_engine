@@ -203,6 +203,39 @@ TEST_F(GuiProviderFixture, LockingPlacementsIsQueuedAsATclCommand)
     EXPECT_EQ(queued(), "set_placement_status PLACED");
 }
 
+// The Deselect All button clears the selection through Tcl.
+TEST_F(GuiProviderFixture, AnArmedToolWithNothingSelectedShowsAsUnarmed)
+{
+    read_lef("two_shapes.lef", "two_shapes");
+    le::gui::GuiProvider provider(handle);
+    const le::DesignId design = session.read().root().get_design_ids()[0];
+    provider.open_design_abstract(design);
+    const le::AbstractId abstract = abstract_named("TWOSHAPES");
+    const le::ShapeId shape = [&]
+    {
+        const le::ReadView view = session.read();
+        const le::TerminalId terminal = view.root().get_abstract_terminals(abstract)[0];
+        return view.root().get_terminal_port_shapes(view.root().get_terminal_ports(terminal)[0])[0];
+    }();
+    session.write().set_mode(le::InteractionMode::EDIT);
+
+    ASSERT_TRUE(session.write().select(shape));
+    session.write().arm_move();
+    provider.refresh();
+    EXPECT_TRUE(provider.state().is_move_armed);
+    session.write().clear_selection();
+    provider.refresh();
+    EXPECT_FALSE(provider.state().is_move_armed);
+
+    ASSERT_TRUE(session.write().select(shape));
+    session.write().arm_resize();
+    provider.refresh();
+    EXPECT_TRUE(provider.state().is_resize_armed);
+    session.write().clear_selection();
+    provider.refresh();
+    EXPECT_FALSE(provider.state().is_resize_armed);
+}
+
 TEST_F(GuiProviderFixture, EveryTechnologyLayerIsListedInDeclarationOrder)
 {
     read_lef("many_routing_layers.lef", "many");

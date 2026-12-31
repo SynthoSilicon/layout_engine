@@ -689,7 +689,14 @@ namespace
 
 namespace le::api_detail
 {
-    // mouse_up's Select-mode click. A plain click cycles through
+    bool selection_under_point_unlocked(const LeHandle *handle, le::Point p)
+    {
+        const std::vector<LeHandle::SelectedObject> under = objects_under_point_unlocked(handle, p);
+        return std::ranges::any_of(handle->selection(), [&](const LeHandle::SelectedObject &selected)
+                                   { return std::ranges::find(under, selected) != under.end(); });
+    }
+
+    // mouse_up's selecting click. A plain click cycles through
     // everything under the mouse: if the one object selected before the
     // click is among them, the next one (wrapping round) is selected
     // instead, so repeated clicks at one spot step through overlapping
@@ -723,7 +730,7 @@ namespace le::api_detail
         handle->select_any(candidates[next]);
     }
 
-    // mouse_up's Select-mode, Abstract-view drag-select branch (a
+    // mouse_up's Abstract-view drag-select branch (a
     // click goes through click_select_unlocked). Called with
     // handle->mutex_ already held, `x`/`y` the release point mouse_up
     // received. Hit-tests Root's raw ShapeData directly
@@ -753,7 +760,7 @@ namespace le::api_detail
         }
     }
 
-    // mouse_up's Select-mode, Layout-view drag-select branch: selects
+    // mouse_up's Layout-view drag-select branch: selects
     // every top-level placement, Route/PhysicalPort shape piece, via and
     // Row fully inside the rectangle, never recursing into a Placement's
     // reference_design. Blockage and Region aren't hit-tested yet.

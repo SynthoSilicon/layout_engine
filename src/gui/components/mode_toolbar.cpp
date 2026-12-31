@@ -146,6 +146,9 @@ namespace le::gui
 
             // No Rotate/Align buttons until those features exist.
             ImGui::SameLine();
+            if (draw_button(Icon::SelectNone, "Deselect All", "ctrl-d"))
+                provider.deselect_all();
+            ImGui::SameLine();
             if (draw_button(Icon::Undo, "Undo", "ctrl-z"))
                 provider.undo();
             ImGui::SameLine();

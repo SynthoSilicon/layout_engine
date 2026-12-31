@@ -298,20 +298,20 @@ TEST_F(ApiFixture, TooltipMessageReflectsEditMode)
 {
     write().set_mode(le::InteractionMode::EDIT);
     const std::string tooltip(read().tooltip());
-    EXPECT_EQ(std::string(tooltip).find("Left click to select"), std::string::npos);
+    EXPECT_NE(tooltip.find("Ctrl-M"), std::string::npos);
 }
 
 TEST_F(ApiFixture, EditModeTooltipListsEveryEditModeShortcutSeparatedByBlankLines)
 {
     write().set_mode(le::InteractionMode::EDIT);
     const std::string tooltip = std::string(read().tooltip());
-    for (const char *shortcut : {"Ctrl-M", "Ctrl-R", "Shift", "Delete", "Esc", "Ctrl-Z", "Ctrl-Shift-Z", "Z / Shift-Z", "\n\nF: fit the design.\n\n", "\n\nCtrl-F: fit the selection.\n\n", "Arrows",
+    for (const char *shortcut : {"Left click or drag to select", "Ctrl-D", "Ctrl-M", "Ctrl-R", "Shift", "Delete", "Esc", "Ctrl-Z", "Ctrl-Shift-Z", "Z / Shift-Z", "\n\nF: fit the design.\n\n", "\n\nCtrl-F: fit the selection.\n\n", "Arrows",
                                  "1-9", "S / R"})
         EXPECT_NE(tooltip.find(shortcut), std::string::npos) << shortcut;
     std::size_t separators = 0;
     for (std::size_t at = tooltip.find("\n\n"); at != std::string::npos; at = tooltip.find("\n\n", at + 2))
         ++separators;
-    EXPECT_EQ(separators, 12u);
+    EXPECT_EQ(separators, 13u);
     EXPECT_EQ(tooltip.find("\n\n\n"), std::string::npos);
     EXPECT_EQ(static_cast<std::size_t>(std::ranges::count(tooltip, '\n')), 2 * separators); // no single newlines
 }
@@ -2894,50 +2894,231 @@ TEST_F(ApiFixture, DragSelectOnAnUnselectableLayerSelectsNothing)
     EXPECT_EQ(selection_count(), 0);
 }
 
-// Edit mode gates mouse_up's selection changes.
-TEST_F(ApiFixture, ClickInEditModeDoesNotChangeSelection)
+// Edit mode selects as Select mode does; an armed Move or Resize takes the
+// clicks it needs first.
+namespace
 {
-    load_two_shapes_at_known_scale(*this);
+    void left_click(le::test::SessionHelpers &s, int32_t x, int32_t y)
+    {
+        s.write().set_mouse_position(x, y);
+        s.write().mouse_down(x, y);
+        s.write().mouse_up(x, y);
+    }
 
-    write().mouse_down(25, 175); // PIN A, in Select mode
-    write().mouse_up(25, 175);
-    ASSERT_EQ(selection_count(), 1);
+    void left_drag(le::test::SessionHelpers &s, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+    {
+        s.write().set_mouse_position(x0, y0);
+        s.write().mouse_down(x0, y0);
+        s.write().set_mouse_position(x1, y1);
+        s.write().mouse_up(x1, y1);
+    }
 
-    write().set_mode(le::InteractionMode::EDIT);
-    write().mouse_down(175, 25); // PIN B, in Edit mode
-    write().mouse_up(175, 25);
-    EXPECT_EQ(selection_count(), 1); // still just PIN A - unchanged
+    void deselect_all_key(le::test::SessionHelpers &s)
+    {
+        s.write().key_down(le::Key::CTRL);
+        s.write().key_down(le::Key::DESELECT_ALL);
+        s.write().key_up(le::Key::DESELECT_ALL);
+        s.write().key_up(le::Key::CTRL);
+    }
+
+    // load_two_shapes_at_known_scale in Edit mode, on a 1 um grid (10 px).
+    // PIN A's click point is (25,175) and PIN B's (175,25).
+    struct TwoPins
+    {
+        le::ShapeId a;
+        le::ShapeId b;
+    };
+    TwoPins two_pins_in_edit_mode(le::test::SessionHelpers &s)
+    {
+        load_two_shapes_at_known_scale(s);
+        s.write().set_minor_grid_spacing(1000);
+        s.write().set_mode(le::InteractionMode::EDIT);
+        const auto pin = [&](size_t index)
+        {
+            const le::TerminalId terminal = s.child_at(&le::Root::get_abstract_terminals, s.library_design_at(0, 0).abstract_id, index);
+            return s.child_at(&le::Root::get_terminal_port_shapes, s.child_at(&le::Root::get_terminal_ports, terminal, 0), 0);
+        };
+        const TwoPins pins{.a = pin(0), .b = pin(1)};
+        EXPECT_DOUBLE_EQ(s.rect_um(pins.a, 0).ll.x, 1.0);
+        EXPECT_DOUBLE_EQ(s.rect_um(pins.b, 0).ll.x, 16.0);
+        return pins;
+    }
+
+    bool only_selected(le::test::SessionHelpers &s, le::ShapeId shape)
+    {
+        const le::ReadView view = s.read();
+        const std::span<const le::SelectedObject> selection = view.selection();
+        const auto *piece = selection.size() == 1 ? std::get_if<le::ShapePiece>(&selection[0]) : nullptr;
+        return piece && piece->shape_id == shape;
+    }
 }
 
-TEST_F(ApiFixture, DragSelectInEditModeDoesNotChangeSelection)
+TEST_F(ApiFixture, EditModeSelectsAsSelectModeDoes)
 {
-    load_two_shapes_at_known_scale(*this);
-    write().set_mode(le::InteractionMode::EDIT);
+    const TwoPins pins = two_pins_in_edit_mode(*this);
 
-    // Same full-viewport drag rectangle that enclosed both pins in Select
-    // mode (see DragSelectEnclosesEverySelectableShapeInTheRectangle).
-    write().mouse_down(0, 200);
-    write().mouse_up(200, 0);
+    left_click(*this, 25, 175);
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    left_click(*this, 175, 25);
+    EXPECT_TRUE(only_selected(*this, pins.b));
 
+    write().key_down(le::Key::SHIFT);
+    left_click(*this, 25, 175);
+    write().key_up(le::Key::SHIFT);
+    EXPECT_EQ(selection_count(), 2);
+
+    left_click(*this, 100, 100); // empty space
     EXPECT_EQ(selection_count(), 0);
+    left_drag(*this, 0, 200, 200, 0);
+    EXPECT_EQ(selection_count(), 2);
+    deselect_all_key(*this);
+    EXPECT_EQ(selection_count(), 0);
+
+    EXPECT_FALSE(read().can_undo());
+    EXPECT_EQ(read().mode(), le::InteractionMode::EDIT);
 }
 
 TEST_F(ApiFixture, MouseUpInEditModeStillEndsDragging)
 {
-    // No public is_dragging accessor exists, so this is verified
-    // indirectly: mouse_up's own guard (`if (!is_dragging()) return`,
-    // input.cpp) makes a *second* mouse-up with no preceding mouse-down a
-    // no-op only if the first mouse-up's end_drag() actually ran despite
-    // the Edit-mode gate skipping the selection block around it.
-    load_two_shapes_at_known_scale(*this);
-    write().set_mode(le::InteractionMode::EDIT);
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().mouse_up(175, 25); // no mouse_down before it, so it does nothing
+    EXPECT_TRUE(only_selected(*this, pins.a));
+}
 
-    write().mouse_down(25, 175);
-    write().mouse_up(25, 175); // end_drag() must run even though selection is skipped
+// A click on another shape is still Move's start point; a drag selects what
+// moves next, with Move still armed.
+TEST_F(ApiFixture, ADragWithMoveArmedChangesWhatMoves)
+{
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_move();
 
-    write().set_mode(le::InteractionMode::SELECT);
-    write().mouse_up(175, 25); // no preceding mouse-down - a no-op if dragging really ended
+    left_click(*this, 175, 25);
+    EXPECT_TRUE(read().move_anchored());
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    left_click(*this, 185, 25); // 1 um right
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ll.x, 2.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 16.0);
+
+    left_drag(*this, 150, 50, 199, 1);
+    EXPECT_TRUE(only_selected(*this, pins.b));
+    EXPECT_TRUE(read().move_armed());
+    EXPECT_FALSE(read().move_anchored());
+
+    left_click(*this, 100, 100);
+    left_click(*this, 80, 100); // 2 um left
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ll.x, 2.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 14.0);
+
+    ASSERT_TRUE(write().undo());
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 16.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ll.x, 2.0);
+}
+
+TEST_F(ApiFixture, ADragThatHitsNothingKeepsAnArmedToolsSelection)
+{
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_move();
+    left_drag(*this, 90, 110, 110, 90);
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    EXPECT_TRUE(read().move_armed());
+
+    write().arm_resize();
+    left_drag(*this, 90, 110, 110, 90);
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    EXPECT_TRUE(read().resize_armed());
+}
+
+TEST_F(ApiFixture, TheSelectionStaysDuringAMoveOrResize)
+{
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_move();
+    left_click(*this, 25, 175);
+    ASSERT_TRUE(read().move_anchored());
+    left_drag(*this, 150, 50, 199, 1);
+    deselect_all_key(*this);
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    EXPECT_TRUE(read().move_anchored());
+
+    write().arm_resize();
+    left_click(*this, 40, 175); // PIN A's right edge
+    left_drag(*this, 150, 50, 199, 1);
+    deselect_all_key(*this);
+    EXPECT_TRUE(only_selected(*this, pins.a));
+    left_click(*this, 60, 175); // 2 um right
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ur.x, 6.0);
+}
+
+TEST_F(ApiFixture, DeselectAllDisarmsMoveAndResize)
+{
+    two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_move();
+    deselect_all_key(*this);
     EXPECT_EQ(selection_count(), 0);
+    EXPECT_FALSE(read().move_armed());
+
+    left_click(*this, 25, 175);
+    write().arm_resize();
+    deselect_all_key(*this);
+    EXPECT_EQ(selection_count(), 0);
+    EXPECT_FALSE(read().resize_armed());
+}
+
+TEST_F(ApiFixture, AClickWithResizeArmedSelectsAnotherShapeToResize)
+{
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_resize();
+
+    left_click(*this, 25, 175);  // inside the selected shape, off its edges
+    left_click(*this, 100, 100); // empty space
+    EXPECT_TRUE(only_selected(*this, pins.a));
+
+    left_click(*this, 175, 25);
+    EXPECT_TRUE(only_selected(*this, pins.b));
+    EXPECT_TRUE(read().resize_armed());
+
+    left_click(*this, 160, 25); // PIN B's left edge
+    left_click(*this, 140, 25);
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 14.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ur.x, 4.0);
+
+    write().key_down(le::Key::SHIFT);
+    left_click(*this, 25, 175);
+    write().key_up(le::Key::SHIFT);
+    EXPECT_EQ(selection_count(), 2);
+}
+
+// Tcl and extensions change the selection without the mouse.
+TEST_F(ApiFixture, AnArmedMoveFollowsASelectionChangedElsewhere)
+{
+    const TwoPins pins = two_pins_in_edit_mode(*this);
+    left_click(*this, 25, 175);
+    write().arm_move();
+
+    write().clear_selection();
+    select(pins.b);
+    left_click(*this, 100, 100);
+    // Changed again mid-move: this move is PIN B's, the next PIN A's.
+    write().clear_selection();
+    select(pins.a);
+    left_click(*this, 80, 100);
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 14.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ll.x, 1.0);
+    left_click(*this, 100, 100);
+    left_click(*this, 120, 100);
+    EXPECT_DOUBLE_EQ(rect_um(pins.b, 0).ll.x, 14.0);
+    EXPECT_DOUBLE_EQ(rect_um(pins.a, 0).ll.x, 3.0);
+
+    // Nothing left to move: the click selects.
+    write().clear_selection();
+    left_click(*this, 45, 175);
+    EXPECT_FALSE(read().move_armed());
+    EXPECT_TRUE(only_selected(*this, pins.a));
 }
 
 // Ruler mode.
@@ -4486,20 +4667,6 @@ TEST_F(ApiFixture, DeleteShapeRemovesItAndParentCountDropsButParentSurvives)
 
 // --- Editing / undo-redo ---
 
-TEST_F(ApiFixture, DeselectAllInEditModeIsANoOpEvenWithCtrlHeld)
-{
-    load_two_shapes_at_known_scale(*this);
-    write().mouse_down(25, 175); // PIN A, in the default Select mode
-    write().mouse_up(25, 175);
-    ASSERT_EQ(selection_count(), 1);
-
-    write().set_mode(le::InteractionMode::EDIT);
-    write().key_down(le::Key::CTRL);
-    write().key_down(le::Key::DESELECT_ALL);
-
-    EXPECT_EQ(selection_count(), 1); // untouched
-}
-
 TEST_F(ApiFixture, UndoRedoRoundTripsAGeneratedUpdateCallThroughBeginEndCommand)
 {
     // Confirms the generated recording hook actually fires end-to-end
@@ -4877,6 +5044,7 @@ TEST_F(ApiFixture, FixedAndCoverPlacementsCannotBeMoved)
         click_at(*this, 15, 85);
         click_at(*this, 15, 36);
         EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}") << status;
+        ASSERT_TRUE(select(placement_id)); // the clicks changed the selection
     }
 
     set_status(*this, placement_id, "PLACED");
@@ -4937,6 +5105,34 @@ TEST_F(ApiFixture, APlacementLockedDuringAMoveIsLeftWhereItIs)
     click_at(*this, 15, 85);
     ASSERT_NE(read().move_anchored(), 0);
     set_status(*this, placement_id, "FIXED");
+    click_at(*this, 15, 36);
+    EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}");
+}
+
+// A FIXED placement selected while Move is armed disarms it; the click then
+// selects instead of moving.
+TEST_F(ApiFixture, AnArmedMoveDisarmsWhenTheNewSelectionCantMove)
+{
+    const le::PlacementId placement_id = select_placement_between_two_rows(*this, fixture_path("testcell.lef"), 0, 0, 1);
+    write().arm_move();
+    ASSERT_TRUE(read().move_armed());
+    set_status(*this, placement_id, "FIXED");
+    write().clear_selection();
+    ASSERT_TRUE(write().select(placement_id));
+    click_at(*this, 15, 85);
+    EXPECT_FALSE(read().move_armed());
+    click_at(*this, 15, 36);
+    EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}");
+}
+
+TEST_F(ApiFixture, OpeningAnotherViewEndsAMoveUnderWay)
+{
+    const le::PlacementId placement_id = select_placement_between_two_rows(*this, fixture_path("testcell.lef"), 0, 0, 1);
+    write().arm_move();
+    click_at(*this, 15, 85);
+    ASSERT_TRUE(read().move_anchored());
+    ASSERT_TRUE(open_abstract(size_t(0)));
+    EXPECT_FALSE(read().move_armed());
     click_at(*this, 15, 36);
     EXPECT_EQ(placement_property(*this, placement_id, ".location"), "{2 0}");
 }
