@@ -265,8 +265,9 @@ namespace le::gui
         // Adds what drives an object, or what it drives: the next cells, or all
         // up to registers and ports. An error, for the user, when it can't.
         std::expected<bool, std::string> trace_in_schematic(const SchematicObject &object, bool fanin, bool all);
-        // Hides an instance, a group's members or a port.
-        bool hide_in_schematic(const std::vector<SchematicObject> &objects);
+        // Hides an instance, a group's members or a port. The contents_version
+        // without them, or 0 when nothing changed.
+        uint64_t hide_in_schematic(const std::vector<SchematicObject> &objects);
         void set_schematic_layer_visible(const std::string &name, bool value);
         void set_schematic_layer_selectable(const std::string &name, bool value);
 
@@ -397,8 +398,9 @@ namespace le::gui
         static schematic::Scene build_scene(const ReadView &view);
         static PlacedScene place_scene(const ReadView &view);
         void show_scene(PlacedScene placed);
-        // Changes what the schematic view shows; whether it did.
-        bool change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change);
+        // Changes what the schematic view shows. The schematic_version it has
+        // then, or 0 when nothing changed.
+        uint64_t change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change);
 
         LeHandle *handle_;
         SchematicView schematic_;
