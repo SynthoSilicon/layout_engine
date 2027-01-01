@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <charconv>
-#include <set>
+#include <cstddef>
+#include <functional>
+#include <utility>
 
 namespace le::schematic
 {
@@ -26,9 +28,7 @@ namespace le::schematic
 
     std::string range_name(const std::vector<std::string> &names)
     {
-        if (names.empty())
-            return {};
-        std::set<unsigned> bits;
+        std::vector<std::pair<unsigned, std::string>> bits;
         std::string base;
         for (const std::string &name : names)
         {
@@ -36,11 +36,81 @@ namespace le::schematic
             if (!bit || (!bits.empty() && bit->base != base))
                 return names.size() == 1 ? name : names.front() + " ..";
             base = bit->base;
-            bits.insert(bit->index);
+            bits.emplace_back(bit->index, name);
         }
-        if (bits.size() == 1)
-            return names.front();
-        const unsigned low = *bits.begin(), high = *bits.rbegin();
-        return base + "[" + std::to_string(high) + (high - low + 1 == bits.size() ? ":" : "..") + std::to_string(low) + "]";
+        std::ranges::stable_sort(bits, std::ranges::greater{}, &std::pair<unsigned, std::string>::first);
+        std::vector<std::string> sorted;
+        for (auto &[index, name] : bits)
+            sorted.push_back(std::move(name));
+        return bits_name(sorted);
+    }
+
+    std::string bits_name(const std::vector<std::string> &names)
+    {
+        // Names of one bus after each other, their indexes in runs that go up
+        // or down by one.
+        struct Run
+        {
+            unsigned first = 0;
+            unsigned last = 0;
+        };
+        constexpr std::size_t kMostRuns = 4;
+        std::string text;
+        std::size_t runs = 0;
+        for (std::size_t i = 0; i < names.size();)
+        {
+            if (runs == kMostRuns)
+                return text + " ..";
+            if (i > 0)
+                text += ",";
+            const std::optional<BitName> first = bit_name(names[i], true);
+            if (!first)
+            {
+                text += names[i++];
+                ++runs;
+                continue;
+            }
+            std::vector<Run> of_bus;
+            bool all = true;
+            std::size_t next = i;
+            while (next < names.size())
+            {
+                const std::optional<BitName> bit = bit_name(names[next], true);
+                if (!bit || bit->base != first->base)
+                    break;
+                if (runs + of_bus.size() == kMostRuns)
+                {
+                    all = false;
+                    break;
+                }
+                Run run{bit->index, bit->index};
+                long step = 0;
+                for (++next; next < names.size(); ++next)
+                {
+                    const std::optional<BitName> after = bit_name(names[next], true);
+                    const long by = after && after->base == first->base ? static_cast<long>(after->index) - static_cast<long>(run.last) : 0;
+                    if ((by != 1 && by != -1) || (step != 0 && by != step))
+                        break;
+                    step = by;
+                    run.last = after->index;
+                }
+                of_bus.push_back(run);
+            }
+            // A name on its own stays as it is written.
+            if (next == i + 1 && all)
+                text += names[i];
+            else
+            {
+                text += first->base + "[";
+                for (std::size_t r = 0; r < of_bus.size(); ++r)
+                    text += (r > 0 ? "," : "") + std::to_string(of_bus[r].first) + (of_bus[r].last != of_bus[r].first ? ":" + std::to_string(of_bus[r].last) : "");
+                text += all ? "]" : " ..]";
+            }
+            if (!all)
+                return text;
+            runs += of_bus.size();
+            i = next;
+        }
+        return text;
     }
 }

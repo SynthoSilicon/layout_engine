@@ -45,6 +45,8 @@ namespace le::schematic
             for (std::size_t i = 0; i < level.symbols.size(); ++i)
             {
                 const SceneSymbol &symbol = level.symbols[i];
+                if (symbol.kind == SymbolKind::BUS_TAP)
+                    continue; // its nets' wires
                 const GridNode &node = level.graph.nodes[i];
                 const GridPoint at = level.layout.nodes[i];
                 const double middle = at.x + node.width / 2.0;
@@ -103,16 +105,21 @@ namespace le::schematic
                     words += (words.empty() ? "+" : " +") + std::to_string(level.nets[n].pins_not_shown);
                 if (!words.empty())
                     for (const GridPin &pin : level.graph.nets[n].pins)
-                        if (pin.side == Side::RIGHT)
+                        if (pin.side == Side::RIGHT && level.symbols[pin.node].kind != SymbolKind::BUS_TAP)
                             text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2), level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
                                  level.nets[n].pins_not_shown > 0 ? "#c06a00" : color, words);
-                const auto wire = [&](const GridLine &line, const char *stroke, double width)
+                const auto wire = [&](const auto &line, const char *stroke, double width)
                 {
                     svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << stroke
                         << "\" stroke-width=\"" << width << "\"/>\n";
                 };
                 for (const GridLine &line : level.layout.nets[n].lines)
                     wire(line, color, level.nets[n].bits.empty() ? 1.2 : 3);
+                const TapWires taps = tap_wires(level, n);
+                for (const TapWires::Line &line : taps.lines)
+                    wire(line, color, level.nets[n].bits.empty() ? 1.2 : 3);
+                for (const SymbolDrawing::Text &name : taps.names)
+                    text(name.at.x, name.at.y, name.align == 0 ? "start" : "end", color, name.words);
                 for (const GridLine &line : level.nets[n].on_path)
                     wire(line, "#d0021b", 2.4);
                 for (const GridPoint &point : level.layout.nets[n].junctions)

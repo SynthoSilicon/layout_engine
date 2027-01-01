@@ -2,6 +2,7 @@
 
 #include "../bit_names.hpp"
 #include "../pick.hpp"
+#include "../routes.hpp"
 #include "../scene.hpp"
 #include "../svg.hpp"
 #include "layout_checks.hpp"
@@ -10,6 +11,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <functional>
+#include <map>
+#include <optional>
 #include <random>
 #include <set>
 #include <string>
@@ -61,6 +66,74 @@ namespace
             return root.create_pin(PinData{.instance = instance, .name = name, .net = net(top, on)});
         }
 
+        // Every pin is on a net that has its bits in its order, and all nets
+        // with a signal are joined, by taps that have it on both sides.
+        void check_bits(const SceneLevel &level) const
+        {
+            std::map<std::pair<std::uint32_t, int>, std::uint32_t> net_at[2]; // by side, node and row
+            for (std::uint32_t n = 0; n < level.nets.size(); ++n)
+                for (const GridPin &at : level.graph.nets[n].pins)
+                    EXPECT_TRUE(net_at[at.side == Side::RIGHT].emplace(std::pair(at.node, at.row), n).second);
+            const auto bits_of = [&](std::uint32_t net) { return level.nets[net].bits.empty() ? std::vector{level.nets[net].net} : level.nets[net].bits; };
+            std::map<std::pair<std::uint32_t, NetId>, std::pair<std::uint32_t, NetId>> parent;
+            const auto find = [&](std::pair<std::uint32_t, NetId> at)
+            {
+                while (parent.contains(at) && parent.at(at) != at)
+                    at = parent.at(at);
+                return at;
+            };
+            for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
+            {
+                const SceneSymbol &symbol = level.symbols[node];
+                const auto on = [&](const ScenePin &pin) -> std::optional<std::uint32_t>
+                {
+                    const auto it = net_at[pin.side == Side::RIGHT].find({node, pin.row});
+                    return it == net_at[pin.side == Side::RIGHT].end() ? std::nullopt : std::optional(it->second);
+                };
+                if (symbol.kind == SymbolKind::BUS_TAP)
+                {
+                    ASSERT_GE(symbol.pins.size(), 2u);
+                    const std::optional<std::uint32_t> bus = on(symbol.pins.front());
+                    ASSERT_TRUE(bus.has_value());
+                    for (std::size_t i = 1; i < symbol.pins.size(); ++i)
+                    {
+                        EXPECT_FALSE(symbol.pins[i].name.empty());
+                        const std::optional<std::uint32_t> part = on(symbol.pins[i]);
+                        ASSERT_TRUE(part.has_value());
+                        for (const NetId bit : bits_of(*part))
+                        {
+                            EXPECT_TRUE(std::ranges::contains(bits_of(*bus), bit)) << symbol.pins[i].name;
+                            parent[find({*part, bit})] = find({*bus, bit});
+                        }
+                    }
+                    continue;
+                }
+                for (const ScenePin &pin : symbol.pins)
+                {
+                    const std::optional<std::uint32_t> net = on(pin);
+                    if (!net)
+                        continue;
+                    std::vector<NetId> nets;
+                    if (!symbol.ports.empty())
+                        for (const PortId port : symbol.ports)
+                            nets.push_back(root.get_port(port)->net);
+                    else if (!pin.bits.empty())
+                        for (const PinId bit : pin.bits)
+                            nets.push_back(root.get_pin(bit)->net);
+                    else
+                        continue;
+                    const std::vector<NetId> bits = bits_of(*net);
+                    ASSERT_TRUE(bits.size() == 1 || bits.size() == nets.size());
+                    for (std::size_t i = 0; i < nets.size(); ++i)
+                        EXPECT_TRUE(std::ranges::contains(joined_nets(root, nets[i]), bits[bits.size() == 1 ? 0 : i])) << symbol.name << "/" << pin_label(pin);
+                }
+            }
+            std::map<NetId, std::pair<std::uint32_t, NetId>> whole;
+            for (std::uint32_t n = 0; n < level.nets.size(); ++n)
+                for (const NetId bit : bits_of(n))
+                    EXPECT_EQ(whole.emplace(bit, find({n, bit})).first->second, find({n, bit})) << root.get_net(bit)->name << " is in pieces";
+        }
+
         Contents all() const
         {
             Contents contents(top);
@@ -71,7 +144,10 @@ namespace
         {
             Scene built = build_scene(root, contents, {.logic = &logic});
             for (const SceneLevel &level : built.levels)
+            {
                 check_layout(level.graph, level.layout);
+                check_bits(level);
+            }
             return built;
         }
     };
@@ -137,10 +213,26 @@ TEST(SchematicBitNames, ARange)
     EXPECT_EQ(range_name({"d"}), "d");
     EXPECT_EQ(range_name({"d[3]"}), "d[3]");
     EXPECT_EQ(range_name({"d[1]", "d[0]", "d[2]"}), "d[2:0]");
-    EXPECT_EQ(range_name({"d_0_", "d_3_"}), "d[3..0]");
+    EXPECT_EQ(range_name({"d_0_", "d_3_"}), "d[3,0]");
     EXPECT_EQ(range_name({"d[0]$_DFF_P_", "d[1]$_DFF_P_"}), "d[1:0]");
     EXPECT_EQ(range_name({"d[0]", "e[1]"}), "d[0] ..");
     EXPECT_EQ(range_name({"d[0]", "e"}), "d[0] ..");
+}
+
+TEST(SchematicBitNames, BitsInTheirOrder)
+{
+    EXPECT_EQ(bits_name({}), "");
+    EXPECT_EQ(bits_name({"clk"}), "clk");
+    EXPECT_EQ(bits_name({"d_reg_3_"}), "d_reg_3_");
+    EXPECT_EQ(bits_name({"d[2]", "d[1]", "d[0]"}), "d[2:0]");
+    EXPECT_EQ(bits_name({"d[0]", "d[1]", "d[2]"}), "d[0:2]");
+    EXPECT_EQ(bits_name({"d[3]", "d[1]", "d[2]", "d[0]"}), "d[3,1:2,0]");
+    EXPECT_EQ(bits_name({"d[1]", "d[1]", "d[0]"}), "d[1,1:0]");
+    EXPECT_EQ(bits_name({"a[1]", "a[0]", "b[7]", "b[6]", "en"}), "a[1:0],b[7:6],en");
+    EXPECT_EQ(bits_name({"n1", "n2", "n3", "n4"}), "n1,n2,n3,n4");
+    EXPECT_EQ(bits_name({"n1", "n2", "n3", "n4", "n5"}), "n1,n2,n3,n4 ..");
+    EXPECT_EQ(bits_name({"d[9]", "d[7]", "d[5]", "d[3]", "d[1]"}), "d[9,7,5,3 ..]");
+    EXPECT_EQ(bits_name({"x", "y", "z", "d[3]", "d[1]"}), "x,y,z,d[3 ..]");
 }
 
 TEST(SchematicCollapse, BitsOfABusAreOnePortPinAndWire)
@@ -175,6 +267,180 @@ TEST(SchematicCollapse, BitsOfABusAreOnePortPinAndWire)
     EXPECT_EQ(design.scene(contents).levels[0].nets.size(), 12u);
 }
 
+namespace
+{
+    // Each tap: its bus, and what leaves it (>) or makes it (<), from the top.
+    using Taps = std::vector<std::pair<std::string, std::vector<std::string>>>;
+    Taps taps(const SceneLevel &level)
+    {
+        Taps found;
+        for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
+            if (const SceneSymbol &tap = level.symbols[node]; tap.kind == SymbolKind::BUS_TAP)
+            {
+                const GridPin bus{node, tap.pins.front().side, tap.pins.front().row};
+                for (std::size_t n = 0; n < level.nets.size(); ++n)
+                    if (std::ranges::contains(level.graph.nets[n].pins, bus))
+                        found.push_back({level.nets[n].name, {}});
+                for (std::size_t i = 1; i < tap.pins.size(); ++i)
+                    found.back().second.push_back((tap.pins[i].side == Side::RIGHT ? ">" : "<") + tap.pins[i].name);
+            }
+        return found;
+    }
+
+    // addr[first:last] from a port to pins of blocks: those on `to` of one
+    // block, and the others on a buffer each.
+    struct Address : Design
+    {
+        Address(int msb, int lsb)
+        {
+            root.create_port_bus(PortBusData{.schematic = top, .name = "addr", .msb = msb, .lsb = lsb});
+            for (int i = std::min(msb, lsb); i <= std::max(msb, lsb); ++i)
+                port(top, bit("addr", i), SignalDirection::INPUT);
+        }
+        // A block with the input bus A, and A's bit i on addr[bit_of(i)].
+        InstanceId block(const std::string &name, int msb, int lsb, const std::function<int(int)> &bit_of)
+        {
+            const auto [design, schematic] = module(name + "_type");
+            root.create_port_bus(PortBusData{.schematic = schematic, .name = "A", .msb = msb, .lsb = lsb});
+            const InstanceId instance = place(top, design, name, {});
+            for (int i = std::min(msb, lsb); i <= std::max(msb, lsb); ++i)
+            {
+                port(schematic, bit("A", i), SignalDirection::INPUT);
+                pin(instance, bit("A", i), bit("addr", bit_of(i)));
+            }
+            return instance;
+        }
+        Taps collapsed() const
+        {
+            Contents contents = all();
+            collapse(root, logic, contents);
+            return taps(scene(contents).levels[0]);
+        }
+    };
+}
+
+// The whole bus, with a branch for the odd bit.
+TEST(SchematicCollapse, AnOddBitBranchesOff)
+{
+    Address design(0, 15);
+    design.block("ram", 0, 14, [](int i) { return i; });
+    design.place(design.top, design.buf, "u", {{"A", "addr[15]"}, {"Z", "n"}});
+    EXPECT_EQ(design.collapsed(), (Taps{{"addr[0:15]", {">addr[0:14]", ">addr[15]"}}}));
+
+    Contents contents = design.all();
+    collapse(design.root, design.logic, contents);
+    const Scene scene = design.scene(contents);
+    const SceneLevel &level = scene.levels[0];
+    EXPECT_EQ(symbol(level, "addr[0:15]").ports.size(), 16u);
+    EXPECT_EQ(symbol(level, "ram").pins.size(), 1u);
+    EXPECT_EQ(symbol(level, "ram").pins[0].name, "A[0:14]");
+    EXPECT_EQ(net_of(level, "addr[0:14]").bits.size(), 15u);
+    EXPECT_TRUE(net_of(level, "addr[15]").bits.empty());
+    const std::string drawn = svg(scene);
+    EXPECT_NE(drawn.find(">addr[0:14]<"), std::string::npos);
+    EXPECT_NE(drawn.find(">addr[15]<"), std::string::npos);
+}
+
+TEST(SchematicCollapse, ABranchSaysTheOrderOfItsBits)
+{
+    {
+        Address design(15, 0);
+        design.block("low", 7, 0, [](int i) { return i; });
+        design.block("high", 7, 0, [](int i) { return i + 8; });
+        EXPECT_EQ(design.collapsed(), (Taps{{"addr[15:0]", {">addr[15:8]", ">addr[7:0]"}}}));
+    }
+    {
+        Address design(7, 0);
+        design.block("straight", 7, 0, [](int i) { return i; });
+        EXPECT_EQ(design.collapsed(), Taps{});
+        design.block("reversed", 7, 0, [](int i) { return 7 - i; });
+        EXPECT_EQ(design.collapsed(), (Taps{{"addr[7:0]", {">addr[0:7]"}}}));
+        design.block("shuffled", 3, 0, [](int i) { return std::array{6, 3, 2, 5}[static_cast<std::size_t>(i)]; });
+        EXPECT_EQ(design.collapsed(), (Taps{{"addr[7:0]", {">addr[5,2:3,6]", ">addr[0:7]"}}}));
+    }
+    {
+        // Left is left on both, as Verilog connects them: no bit changes place,
+        // but their numbers do.
+        Address design(0, 3);
+        design.block("down", 3, 0, [](int i) { return 3 - i; });
+        EXPECT_EQ(design.collapsed(), Taps{});
+        design.block("same_numbers", 3, 0, [](int i) { return i; });
+        EXPECT_EQ(design.collapsed(), (Taps{{"addr[0:3]", {">addr[3:0]"}}}));
+    }
+}
+
+// A pin that has its bits from two buses, a single net twice, and one bit that
+// nothing shown drives.
+TEST(SchematicCollapse, ABusMadeOfSeveral)
+{
+    Address design(3, 0);
+    for (const char *name : {"x[0]", "x[1]", "en"})
+        design.port(design.top, name, SignalDirection::INPUT);
+    const InstanceId sink = design.place(design.top, design.bus_block("SINK", 8), "sink", {});
+    const char *const on[] = {"addr[2]", "addr[3]", "x[0]", "x[1]", "en", "en", "dark", "addr[0]"};
+    for (int i = 0; i < 8; ++i)
+        design.pin(sink, bit("a", i), on[i]);
+    EXPECT_EQ(design.collapsed(), (Taps{{"addr[3:0]", {">addr[0,3:2]"}}, {"addr[0],dark,en,en ..", {"<a[7,1:0]=addr[0,3:2]", "<a[5:4]", "<a[3:2]=x[1:0]"}}}));
+}
+
+// A single wire that two buses take goes to each, not through one to the other.
+TEST(SchematicCollapse, ASingleWireInTwoBusesIsDrawnOnce)
+{
+    Design design;
+    const DesignId block = design.bus_block("SINK", 3);
+    const InstanceId a = design.place(design.top, block, "a", {}), b = design.place(design.top, block, "b", {});
+    for (int i = 0; i < 3; ++i)
+    {
+        design.pin(a, bit("a", i), bit("m", i));
+        design.pin(b, bit("a", i), i == 1 ? "m[1]" : bit("k", i));
+    }
+    design.place(design.top, design.buf, "u", {{"A", "x"}, {"Z", "m[1]"}});
+    Contents contents = design.all();
+    collapse(design.root, {}, contents);
+    EXPECT_EQ(taps(design.scene(contents).levels[0]), (Taps{{"m[2:0]", {"<m[1]"}}, {"k[2],m[1],k[0]", {"<m[1]"}}}));
+}
+
+TEST(SchematicCollapse, ABusOnlyLoadsShowIsWhole)
+{
+    Design design;
+    const InstanceId a = design.place(design.top, design.bus_block("WIDE", 4), "a", {});
+    const InstanceId b = design.place(design.top, design.bus_block("NARROW", 2), "b", {});
+    for (int i = 0; i < 4; ++i)
+        design.pin(a, bit("a", i), bit("m", i));
+    for (int i = 0; i < 2; ++i)
+        design.pin(b, bit("a", i), bit("m", i));
+    Contents contents = design.all();
+    collapse(design.root, {}, contents);
+    const Scene scene = design.scene(contents);
+    EXPECT_EQ(taps(scene.levels[0]), (Taps{{"m[3:0]", {">m[1:0]"}}}));
+}
+
+TEST(SchematicCollapse, ATapIsPickedAsItsNets)
+{
+    Address design(0, 15);
+    design.block("ram", 0, 14, [](int i) { return i; });
+    design.place(design.top, design.buf, "u", {{"A", "addr[15]"}, {"Z", "n"}});
+    Contents contents = design.all();
+    collapse(design.root, design.logic, contents);
+    const Scene scene = design.scene(contents);
+    const SceneLevel &level = scene.levels[0];
+    const std::size_t node = static_cast<std::size_t>(std::ranges::find(level.symbols, SymbolKind::BUS_TAP, &SceneSymbol::kind) - level.symbols.begin());
+    const GridPoint at = level.layout.nodes[node];
+    const int bus_y = at.y + kRowPitch * level.symbols[node].pins[0].row;
+    const auto all = [](SchematicLayer) { return true; };
+    const auto net_name = [&](double x, double y) -> std::string
+    {
+        const std::optional<SceneItem> item = item_at(scene, x, y, 0.1, all);
+        return item && item->kind == SceneItem::Kind::NET ? level.nets[item->index].name : "";
+    };
+    EXPECT_EQ(net_name(at.x + 0.5, bus_y), "addr[0:15]");
+    EXPECT_EQ(net_name(at.x + 4, bus_y - 2), "addr[0:14]");
+    EXPECT_EQ(net_name(at.x + 4, bus_y + 2), "addr[15]");
+    EXPECT_EQ(net_name(at.x + 4, bus_y), "");
+    for (const SceneItem &item : items_in(scene, -5, -5, level.layout.width + 5, level.layout.height + 5, all))
+        EXPECT_FALSE(item.kind == SceneItem::Kind::SYMBOL && item.index == node);
+}
+
 TEST(SchematicCollapse, ABusPartsWhereItsBitsGoDifferentWays)
 {
     TwoBlocks design;
@@ -184,12 +450,14 @@ TEST(SchematicCollapse, ABusPartsWhereItsBitsGoDifferentWays)
     collapse(design.root, {}, contents);
     const Scene scene = design.scene(contents);
     const SceneLevel &level = scene.levels[0];
-    EXPECT_EQ(net_of(level, "m[3..0]").bits.size(), 3u);
+    // The bus is whole, and the bit parts from it.
+    EXPECT_EQ(net_of(level, "m[3:0]").bits.size(), 4u);
     EXPECT_TRUE(net_of(level, "m[2]").bits.empty());
-    ASSERT_EQ(symbol(level, "b").pins.size(), 3u);
+    EXPECT_EQ(symbol(level, "b").pins.size(), 2u);
+    EXPECT_EQ(taps(level), (Taps{{"m[3:0]", {">m[2]"}}}));
 }
 
-TEST(SchematicCollapse, ANetOnTwoBitsIsNotOneOfTheBus)
+TEST(SchematicCollapse, ANetOnTwoBitsIsInTheBusTwice)
 {
     Design design;
     const InstanceId a = design.place(design.top, design.bus_block("BLOCK", 3), "a", {});
@@ -198,7 +466,14 @@ TEST(SchematicCollapse, ANetOnTwoBitsIsNotOneOfTheBus)
     design.pin(a, "a[2]", "m");
     Contents contents = design.all();
     collapse(design.root, {}, contents);
-    EXPECT_EQ(design.scene(contents).levels[0].symbols[0].pins.size(), 3u);
+    EXPECT_EQ(symbol(design.scene(contents).levels[0], "a").pins.size(), 1u);
+    EXPECT_EQ(net_of(design.scene(contents).levels[0], "m,n,n").nets.size(), 2u);
+    // On all bits it is one wire.
+    design.pin(design.place(design.top, design.bus_block("ALL", 2), "b", {}), "a[0]", "n");
+    design.pin(design.root.get_instance_by_name(design.top, "b"), "a[1]", "n");
+    contents = design.all();
+    collapse(design.root, {}, contents);
+    EXPECT_TRUE(net_of(design.scene(contents).levels[0], "n").bits.empty());
 }
 
 TEST(SchematicCollapse, ThePathKeepsItsOwnWire)
@@ -210,7 +485,7 @@ TEST(SchematicCollapse, ThePathKeepsItsOwnWire)
     collapse(design.root, {}, contents);
     const Scene scene = design.scene(contents);
     EXPECT_FALSE(net_of(scene.levels[0], "m[1]").on_path.empty());
-    EXPECT_EQ(net_of(scene.levels[0], "m[3..0]").bits.size(), 3u);
+    EXPECT_EQ(net_of(scene.levels[0], "m[3:2,0]").bits.size(), 3u);
 }
 
 TEST(SchematicCollapse, AnOpenBlockKeepsEachPin)
@@ -225,8 +500,9 @@ TEST(SchematicCollapse, AnOpenBlockKeepsEachPin)
     const Scene scene = design.scene(contents);
     ASSERT_EQ(scene.levels.size(), 2u);
     EXPECT_EQ(symbol(scene.levels[0], "a").pins.size(), 8u);
-    // The other block is closed, but its wires lead to pins that are apart.
-    EXPECT_EQ(symbol(scene.levels[0], "b").pins.size(), 5u);
+    // The other block is closed: its bus is made of the single wires.
+    EXPECT_EQ(symbol(scene.levels[0], "b").pins.size(), 2u);
+    EXPECT_EQ(taps(scene.levels[0]), (Taps{{"d[3:0]", {">d[3]", ">d[2]", ">d[1]", ">d[0]"}}, {"m[3:0]", {"<m[3]", "<m[2]", "<m[1]", "<m[0]"}}}));
 }
 
 TEST(SchematicCollapse, TheRegistersOfABus)
@@ -252,7 +528,7 @@ TEST(SchematicCollapse, TheRegistersOfABus)
     const auto d = std::ranges::find(bits.pins, "D", &ScenePin::name);
     ASSERT_NE(d, bits.pins.end());
     EXPECT_EQ(d->count, 4u);
-    EXPECT_EQ(pin_label(*d), "D x4");
+    EXPECT_EQ(pin_label(*d), "D[3:0]");
     EXPECT_EQ(std::ranges::count(bits.pins, "D", &ScenePin::name), 1);
     EXPECT_EQ(symbol(scene.levels[0], "d[3:0]").ports.size(), 4u);
 }
@@ -322,7 +598,7 @@ TEST(SchematicCollapse, ARegisterHasAPinForEachClockNamedByItsBits)
     for (const ScenePin &pin : bits.pins)
         labels.push_back(pin_label(pin));
     std::ranges::sort(labels);
-    EXPECT_EQ(labels, (std::vector<std::string>{"CK[3:0]", "CK[7:4]", "D x8", "RN[6..0]", "RN[7..1]", "SN[5..0]", "SN[7..2]", "Z x8"}));
+    EXPECT_EQ(labels, (std::vector<std::string>{"CK[3:0]", "CK[7:4]", "D[7:0]", "RN[6,4,2,0]", "RN[7,5,3,1]", "SN[5:4,1:0]", "SN[7:6,3:2]", "Z[7:0]"}));
     ASSERT_TRUE(bits.drawing.has_value());
 }
 
@@ -495,7 +771,8 @@ TEST(SchematicCollapse, ThePathsBuffersAreOneOnThePath)
     EXPECT_EQ(design.scene(contents).levels[0].graph.spine.size(), 2u);
 }
 
-TEST(SchematicCollapse, ARegistersPinsNameTheirBits)
+// One pin, and what drives which bit of it.
+TEST(SchematicCollapse, ARegisterHasOneBusPin)
 {
     Design design;
     for (int i = 0; i < 3; ++i)
@@ -504,24 +781,34 @@ TEST(SchematicCollapse, ARegistersPinsNameTheirBits)
     design.place(design.top, design.inv, "u2", {{"A", "y"}, {"Z", "d[2]"}});
     Contents contents = design.all();
     collapse(design.root, design.logic, contents);
-    const auto labels = [&]
+    const auto shown = [&]
     {
         const Scene scene = design.scene(contents);
-        std::vector<std::string> found;
-        for (const ScenePin &pin : symbol(scene.levels[0], "r[2:0]").pins)
-            if (pin.name == "D")
-                found.push_back(pin_label(pin));
-        std::ranges::sort(found);
-        return found;
+        const SceneSymbol &bits = symbol(scene.levels[0], "r[2:0]");
+        EXPECT_EQ(std::ranges::count(bits.pins, "D", &ScenePin::name), 1);
+        EXPECT_EQ(pin_label(*std::ranges::find(bits.pins, "D", &ScenePin::name)), "D[2:0]");
+        return taps(scene.levels[0]);
     };
-    EXPECT_EQ(labels(), (std::vector<std::string>{"D[0]", "D[1]", "D[2]"}));
-    // d[2] has nothing shown at its other end either.
+    EXPECT_EQ(shown(), (Taps{{"d[2:0]", {"<d[2]", "<d[1]"}}}));
     contents.remove(OccurrenceOf<InstanceId>{design.root.get_instance_by_name(design.top, "u2"), {}});
-    EXPECT_EQ(labels(), (std::vector<std::string>{"D[1]", "D[2..0]"}));
+    EXPECT_EQ(shown(), (Taps{{"d[2:0]", {"<d[1]"}}}));
+    contents.remove(OccurrenceOf<InstanceId>{design.root.get_instance_by_name(design.top, "u1"), {}});
+    EXPECT_EQ(shown(), Taps{});
+
+    // Nets without numbers, or with others, are named by the register's bits.
+    for (int i = 0; i < 2; ++i)
+        design.flop(bit("s", i), i == 0 ? "left" : "d[0]", bit("p", i));
+    design.place(design.top, design.buf, "u3", {{"A", "z"}, {"Z", "left"}});
+    design.place(design.top, design.buf, "u4", {{"A", "w"}, {"Z", "d[0]"}});
+    contents = design.all();
+    for (const char *name : {"r[0]", "r[1]", "r[2]"})
+        contents.remove(OccurrenceOf<InstanceId>{design.root.get_instance_by_name(design.top, name), {}});
+    collapse(design.root, design.logic, contents);
+    EXPECT_EQ(taps(design.scene(contents).levels[0]), (Taps{{"d[0],left", {"<D[1]=d[0]", "<D[0]"}}}));
 }
 
-// Blocks, registers and buffers wired at random: each net is still there once,
-// and expanding gives the drawing there was.
+// Blocks, registers and buffers wired at random: each net is still there, in
+// one piece, and expanding gives the drawing there was.
 TEST(SchematicCollapse, NothingIsLostFromRandomNetlists)
 {
     for (unsigned seed = 0; seed < 12; ++seed)
@@ -556,10 +843,27 @@ TEST(SchematicCollapse, NothingIsLostFromRandomNetlists)
         std::set<NetId> seen;
         for (const SceneNet &each : scene.levels[0].nets)
             for (const NetId id : each.nets)
-                EXPECT_TRUE(seen.insert(id).second) << "seed " << seed;
+                seen.insert(id);
+        // But for those that nothing shown drives, or within one symbol.
+        std::map<InstanceId, std::size_t> symbol_of;
+        for (std::size_t i = 0; i < scene.levels[0].symbols.size(); ++i)
+            for (const InstanceId member : scene.levels[0].symbols[i].members)
+                symbol_of.emplace(member, i);
+        for (std::size_t n = 0; n < before.levels[0].nets.size(); ++n)
+        {
+            const SceneNet &each = before.levels[0].nets[n];
+            std::set<std::size_t> symbols;
+            for (const PinId pin : design.root.get_net_pins(each.net))
+            {
+                const InstanceId instance = design.root.get_pin(pin)->instance;
+                symbols.insert(symbol_of.contains(instance) ? symbol_of.at(instance) : scene.levels[0].symbols.size() + instance.index);
+            }
+            const bool driven = std::ranges::any_of(before.levels[0].graph.nets[n].pins, [](const GridPin &pin) { return pin.side == Side::RIGHT; });
+            EXPECT_TRUE(!driven || symbols.size() < 2 || seen.contains(each.net)) << "seed " << seed << " lacks " << each.name;
+        }
         std::size_t shown = 0;
         for (const SceneSymbol &each : scene.levels[0].symbols)
-            shown += std::max({each.members.size(), each.ports.size(), std::size_t{1}});
+            shown += each.kind == SymbolKind::BUS_TAP ? 0 : std::max({each.members.size(), each.ports.size(), std::size_t{1}});
         EXPECT_EQ(shown, contents.size()) << "seed " << seed;
         contents.ungroup_all();
         EXPECT_TRUE(design.scene(contents) == before) << "seed " << seed;

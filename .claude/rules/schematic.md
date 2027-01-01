@@ -22,11 +22,18 @@ What a schematic view shows, where it goes, and a picture of it. Links
   bus are kept apart by their clock, set or reset nets only as
   `CollapseOptions::split` says (the session's setting
   `schematic_register_split`, all off by default); a pin with several nets is
-  then drawn once per net, named by its bits (`CK[3:0]`). Buses are a flag instead (`Contents::set_joins_buses`):
-  `join_bits` finds the nets with the same ends for each scene, where bits of a
-  bus pin or top port count as one end. One `SceneNet`, `ScenePin` or
-  `SceneSymbol` then stands for several (`bits`, `ports`): use `objects_of`. An
-  open block's pins and ports stay one by one, and a path's nets.
+  then drawn once per net, named by its bits (`CK[3:0]`).
+- Buses are a flag (`Contents::set_joins_buses`), worked out for each scene: pins
+  or top ports that are bits of one bus are one end, as are the data pins of a
+  grouped register whether the flag is set or not. Its `Bits` are signals from
+  left to right, as names have them (`[7:0]`, or `[0:7]` where a PortBus or
+  NetBus is declared so). `SceneBuilder::connect` makes one net of the ends with
+  the same bits in the same order; others get theirs through a `BUS_TAP`, a node
+  of the graph without an object, whose names say the order (`bits_name`). So a
+  signal may be in several `SceneNet`s; `tap_wires` are the lines inside taps,
+  drawn and picked as their nets'. Never the path's nets, nor an open block's pins
+  and ports. Use `objects_of` for what a symbol, pin or net stands for (`bits`,
+  `ports`).
 - `Contents::set_path`: the pins of a route, such as a timing path's, from
   start to end. Its Instances are drawn in one row (`GridGraph::spine`), each
   wire of it a straight line; what is gone or not shown is left out.

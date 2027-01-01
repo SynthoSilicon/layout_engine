@@ -678,6 +678,38 @@ TEST_F(BusPanelTest, ABusIsAllOfItsBits)
     EXPECT_EQ(scene().levels.front().nets.size(), 2u);
 }
 
+// Where a bit leaves the bus there is no object, only its nets.
+TEST_F(BusPanelTest, ABranchOfABusIsItsNet)
+{
+    const InstanceId b1 = instance("b1").id;
+    const NetId bit = net("m[1]");
+    ASSERT_TRUE(session.write().create_pin({.instance = b1, .name = "EN", .net = bit}).has_value());
+    show({"from", "to", "b1"});
+    provider.collapse_schematic({.registers = false, .buffers = false});
+    frame();
+    ASSERT_EQ(std::ranges::count(scene().levels.front().symbols, SymbolKind::BUS_TAP, &SceneSymbol::kind), 1);
+    const auto tap = [&]
+    {
+        const SceneLevel &level = scene().levels.front();
+        const auto node = static_cast<size_t>(std::ranges::find(level.symbols, SymbolKind::BUS_TAP, &SceneSymbol::kind) - level.symbols.begin());
+        const GridPoint at = level.layout.nodes[node];
+        const auto on = [&](size_t pin, double x) { return panel.to_screen(at.x + x, at.y + kRowPitch * level.symbols[node].pins[pin].row); };
+        return std::pair(on(0, 0.5), on(1, 4));
+    };
+    click(tap().first);
+    EXPECT_EQ(selected().size(), 2u);
+    click(tap().second);
+    EXPECT_EQ(selected(), (std::vector<SchematicObject>{{net("m[1]"), {}}}));
+    // All of it dragged over, and followed, and its menu: no object but those.
+    drag(ImGuiMouseButton_Left, {12, 12}, {788, 588});
+    EXPECT_EQ(std::ranges::count_if(selected(), [](const SchematicObject &each) { return std::holds_alternative<InstanceId>(each.id); }), 3);
+    double_click(tap().second);
+    EXPECT_EQ(session.read().schematic_contents().instances({}).size(), 3u);
+    // Hiding what the branch leads to leaves the bus.
+    choose(middle("b1"), 4, 2);
+    EXPECT_EQ(symbol_names(scene()), (Names{"from", "to"}));
+}
+
 // A pin of a group is traced from its net, not from all the group's cells.
 TEST_F(BusPanelTest, TheMenuOfAGroupsPinIsOfItsNet)
 {

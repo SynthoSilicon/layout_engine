@@ -23,6 +23,7 @@ namespace le::schematic
         GROUP,      // several Instances shown as one
         INPUT_PORT, // an INOUT Port too
         OUTPUT_PORT,
+        BUS_TAP, // where wires part from a bus, or make one: no object of the netlist
     };
 
     struct ScenePin
@@ -38,11 +39,11 @@ namespace le::schematic
         std::uint32_t count = 1;
         std::string name;
         /// @brief The bit, such as `[3]`, or bits, such as `[3:0]`, of a pin of
-        /// a GROUP of a bus's cells that has others of the same name, or is one
-        /// member's.
+        /// a GROUP of a bus's cells that is a bus, has others of the same name,
+        /// or is one member's.
         std::string member;
-        /// @brief When it stands for bits of a bus on an Instance: all of them,
-        /// `pin` first.
+        /// @brief When it stands for bits of a bus: the Pin of each, in the
+        /// order its name has them, `pin` first.
         std::vector<PinId> bits;
         /// @brief The constant it is tied to, such as 0 or 1; else empty.
         /// Supplies and constants are shown at the pin, never wired.
@@ -63,12 +64,15 @@ namespace le::schematic
         bool is_chain = false;
         /// @brief Of a port's symbol.
         PortId port;
-        /// @brief When it stands for bits of a bus: all of them, `port` first.
+        /// @brief When it stands for bits of a bus: the Port of each, in the
+        /// order its name has them, `port` first.
         std::vector<PortId> ports;
         std::string name;
         /// @brief The Design an Instance is of, with the number of them
         /// before it for a GROUP.
         std::string reference;
+        /// @brief A BUS_TAP's are the bus first, then the wires that part from
+        /// it or make it, each named by its bits.
         std::vector<ScenePin> pins;
         /// @brief An OPEN_BLOCK's inside, as an index into Scene::levels.
         std::uint32_t level = 0;
@@ -83,19 +87,22 @@ namespace le::schematic
     std::string pin_label(const ScenePin &pin);
 
     /// @brief The Nets of one Schematic that are one signal, or the bits of a
-    /// bus drawn as one wire.
+    /// bus drawn as one wire. A signal is in several when it parts from a bus:
+    /// in the bus, and in what leads on from its BUS_TAP.
     struct SceneNet
     {
         /// @brief The Net it is named after: a Port's, else the first by name.
         NetId net;
         /// @brief All of them, that one first.
         std::vector<NetId> nets;
-        /// @brief Of a bus: the Net each bit is named after, `net` first.
+        /// @brief Of a bus: the Net each bit is named after, `net` first, in
+        /// the order in which all of its pins have them.
         std::vector<NetId> bits;
         std::string name;
         /// @brief It has pins or ports the schematic doesn't show.
         bool leads_on = false;
-        /// @brief How many pins of Instances those are.
+        /// @brief How many pins of Instances those are, in one of the nets a
+        /// signal is in.
         std::size_t pins_not_shown = 0;
         /// @brief The part of its wires that the Contents' path goes along, as
         /// lines between its corners and junctions.
@@ -119,6 +126,20 @@ namespace le::schematic
 
         friend bool operator==(const SceneLevel &, const SceneLevel &) = default;
     };
+
+    /// @brief The part of a net's wires that is in the level's BUS_TAPs, in the
+    /// level's coordinates, and the names of those that part from a bus.
+    struct TapWires
+    {
+        struct Line
+        {
+            DrawPoint a;
+            DrawPoint b;
+        };
+        std::vector<Line> lines;
+        std::vector<SymbolDrawing::Text> names;
+    };
+    TapWires tap_wires(const SceneLevel &level, std::size_t net);
 
     struct Scene
     {

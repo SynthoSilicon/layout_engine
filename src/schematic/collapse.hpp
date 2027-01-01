@@ -25,8 +25,9 @@ namespace le::schematic
 
     struct CollapseOptions
     {
-        /// @brief Draws ports, pins and nets that are bits of one bus as one,
-        /// where they lead to the same symbols.
+        /// @brief Draws ports and pins that are bits of one bus as one, and the
+        /// nets on them, with branches named by their bits where some go
+        /// elsewhere.
         bool buses = true;
         /// @brief Groups the registers or latches that are the bits of one bus
         /// by their names.

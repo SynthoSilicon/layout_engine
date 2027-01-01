@@ -20,7 +20,7 @@ Issue #573. A view of a netlist as a schematic, in the core.
    a drawn gate for each function that is one, a plain box
    for others; registers and latches with their clock marked. Later: symbols for
    wider multiplexers and for cells with two outputs.
-5. **Collapsing.** Buses to one thick wire, the flip-flops of a bus to one
+5. **Collapsing.** Buses to one thick wire with named branches, the flip-flops of a bus to one
    register, chains of buffers and inverters to one symbol, each opening
    again. This matters most for how a large block reads. Asked for, not done on
    opening a view. Later: the buses of an open block's ports.
