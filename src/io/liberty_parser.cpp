@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <deque>
 #include <filesystem>
 #include <format>
@@ -611,6 +612,7 @@ namespace le::liberty
             bool stopped_ = false;
         };
 
+        // "nan" and "inf", which from_chars takes, aren't numbers here.
         template <class T>
         bool numbers(std::string_view text, std::vector<T> &out)
         {
@@ -627,7 +629,7 @@ namespace le::liberty
                     ++p;
                 T value{};
                 const auto [next, ec] = std::from_chars(p, end, value);
-                if (ec != std::errc() || (next < end && !(*next == ',' || *next == ' ' || *next == '\t' || *next == '\n' || *next == '\r')))
+                if (ec != std::errc() || !std::isfinite(value) || (next < end && !(*next == ',' || *next == ' ' || *next == '\t' || *next == '\n' || *next == '\r')))
                     return false;
                 out.push_back(value);
                 p = next;
@@ -646,7 +648,7 @@ namespace le::liberty
             t.remove_prefix(1);
         double value = 0;
         const auto [next, ec] = std::from_chars(t.data(), t.data() + t.size(), value);
-        if (t.empty() || ec != std::errc() || next != t.data() + t.size())
+        if (t.empty() || ec != std::errc() || next != t.data() + t.size() || !std::isfinite(value))
             return std::nullopt;
         return value;
     }

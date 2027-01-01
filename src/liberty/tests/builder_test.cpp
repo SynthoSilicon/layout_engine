@@ -434,6 +434,9 @@ TEST(LibertyBuilder, ErrorsNameTheirLine)
     EXPECT_EQ(errors(R"(cell (X) { pin (Z) { direction : output; timing () { related_pin : "Q"; } } })"), V{"LIB-010"});
     EXPECT_EQ(errors(R"(cell (X) { pin (Z) { direction : sideways; } })"), V{"LIB-012"});
     EXPECT_EQ(errors(R"(cell (X) { area : big; })"), V{"LIB-012"});
+    EXPECT_EQ(errors(R"(cell (X) { area : nan; })"), V{"LIB-012"});
+    EXPECT_EQ(errors(R"(cell (X) { pin (Z) { direction : output; timing () { cell_rise (d2) { values ("1, nan", "3, 4"); } } } })"),
+              errors(R"(cell (X) { pin (Z) { direction : output; timing () { cell_rise (d2) { values ("1, x", "3, 4"); } } } })"));
     const BuildResult bad = build_text(library(R"(cell (X) { area : big; })"), "t.lib");
     EXPECT_TRUE(bad.errors.at(0).text.starts_with("t.lib:")) << bad.errors.at(0).text;
 }
