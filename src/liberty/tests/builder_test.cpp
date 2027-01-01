@@ -562,7 +562,11 @@ namespace
         }
         std::shared_ptr<const CompiledLibraries> compiled() { return session.read().liberty_libraries(); }
         le::LibertyCellId cell() { return session.read().root().get_liberty_library_cells(t)[0]; }
-        le::LibertyArcId arc() { return session.read().root().get_liberty_cell_arcs(cell())[0]; }
+        le::LibertyArcId arc()
+        {
+            const le::LibertyCellId b = cell(); // one view at a time
+            return session.read().root().get_liberty_cell_arcs(b)[0];
+        }
     };
 }
 
@@ -572,7 +576,8 @@ TEST(LibertyCompiled, AnObjectEditedInPlaceIsSeen)
 {
     TwoLibraries f;
     const auto before = f.compiled();
-    const le::LibertyTableId table = f.session.read().root().get_liberty_arc_tables(f.arc())[0];
+    const le::LibertyArcId arc = f.arc();
+    const le::LibertyTableId table = f.session.read().root().get_liberty_arc_tables(arc)[0];
     ASSERT_TRUE(f.session.write().update_liberty_table(table, {.values = le::SharedArray<double>{1e-9, 1e-9, 1e-9, 1e-9}}));
     const auto after = f.compiled();
     EXPECT_NE(after, before);
@@ -613,7 +618,8 @@ TEST(LibertyCompiled, AnObjectDeletedFromALibraryThatStaysIsSeen)
 {
     TwoLibraries f;
     (void)f.compiled();
-    ASSERT_TRUE(f.session.write().delete_liberty_arc(f.arc()));
+    const le::LibertyArcId arc = f.arc();
+    ASSERT_TRUE(f.session.write().delete_liberty_arc(arc));
     EXPECT_TRUE(f.compiled()->library("t")->cell("B")->arcs.empty());
 }
 
