@@ -32,6 +32,7 @@ User documentation, with every class and message: `docs/LIBERTY.md`.
   `tests/gen/gen_liberty.py` writes (a ctest checks they match); extensions'
   tests use them too. The `Bench*` tests need
   `LIBERTY_BENCH_DATA=<layout_engine>/test_data/ISPD22__final_benchmarks`.
+  `BenchNangate45Read`'s time limit is for a Release build.
 
 CCS: `LibertyTable` has three parents, exactly one set:
 an arc (timing tables, CCS output current, arc receiver capacitance), a pin
