@@ -132,8 +132,27 @@ TEST_F(SchematicWindow, OtherContentsMakeANewScene)
     EXPECT_NE(provider.schematic_view().contents_version, version);
 }
 
+TEST_F(SchematicWindow, OtherCellFunctionsMakeANewScene)
+{
+    show({"b", "r0"});
+    GuiProvider provider(handle);
+    ASSERT_TRUE(provider.schematic_view().scene->drawings.empty());
+    const uint64_t version = provider.schematic_view().contents_version;
+    CellLogicLibrary logic;
+    ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+    session.write().set_cell_logic(logic);
+    EXPECT_EQ(provider.schematic_view().scene->drawings.size(), 2u);
+    EXPECT_EQ(provider.schematic_view().contents_version, version); // it isn't fitted again
+    logic.erase("BUF");
+    session.write().set_cell_logic(logic);
+    EXPECT_EQ(provider.schematic_view().scene->drawings.size(), 1u);
+}
+
 TEST_F(SchematicWindow, AnotherDatabaseMakesANewScene)
 {
+    CellLogicLibrary logic;
+    ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+    session.write().set_cell_logic(logic);
     show({"r0"});
     GuiProvider provider(handle);
     ASSERT_EQ(symbol_names(*provider.schematic_view().scene), Names{"r0"});
@@ -158,6 +177,7 @@ TEST_F(SchematicWindow, AnotherDatabaseMakesANewScene)
     provider.open_design_schematic(read_back);
     EXPECT_EQ(provider.schematic_view().message, "");
     EXPECT_EQ(provider.schematic_view().scene->levels.front().symbols.size(), 10u);
+    EXPECT_EQ(provider.schematic_view().scene->drawings.size(), 5u); // what cells do is kept
 }
 
 // What is drawn stays until the larger scene, placed on another thread, is done.
@@ -442,6 +462,26 @@ TEST_F(PanelTest, ADoubleClickTakesAGroupApart)
     ASSERT_EQ(scene().levels.front().symbols.size(), 1u);
     double_click(middle(scene().levels.front().symbols.front().name));
     EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1", "r2"}));
+}
+
+TEST_F(PanelTest, DrawsAndSelectsGates)
+{
+    CellLogicLibrary logic;
+    ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+    session.write().set_cell_logic(logic);
+    show({"b", "g", "r0", "r1", "r2"});
+    Contents contents = session.read().schematic_contents();
+    contents.group({}, {instance("r1").id, instance("r2").id});
+    session.write().set_schematic_contents(contents);
+    frame();
+    ASSERT_EQ(scene().drawings.size(), 4u);
+    const int with_names = ImGui::GetDrawData()->TotalVtxCount;
+    session.write().set_schematic_layer_visible(SchematicLayer::PINS, false);
+    frame();
+    EXPECT_LT(ImGui::GetDrawData()->TotalVtxCount, with_names);
+    session.write().set_schematic_layer_visible(SchematicLayer::PINS, true);
+    click(middle("b"));
+    EXPECT_EQ(selected(), std::vector{object("b")});
 }
 
 // The mouse over things that go while it is there.

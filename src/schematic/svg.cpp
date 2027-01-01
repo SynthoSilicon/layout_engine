@@ -1,6 +1,7 @@
 #include "svg.hpp"
 
 #include <sstream>
+#include <utility>
 
 namespace le::schematic
 {
@@ -33,13 +34,42 @@ namespace le::schematic
             const auto y = [&](double at) { return (at + level.origin.y + margin) * kScale; };
             const auto text = [&](double tx, double ty, const char *anchor, const char *fill, const std::string &words)
             { svg << "<text x=\"" << x(tx) << "\" y=\"" << y(ty) + 3.5 << "\" text-anchor=\"" << anchor << "\" fill=\"" << fill << "\">" << escaped(words) << "</text>\n"; };
+            const auto path_of = [&](const SymbolDrawing::Outline &outline, double left, double top)
+            {
+                char command = 'M';
+                svg << "<path d=\"";
+                for (const DrawPoint &point : outline.points)
+                    svg << std::exchange(command, 'L') << left + point.x * kScale << ' ' << top + point.y * kScale;
+                svg << (outline.closed ? "Z\" fill=\"#fdf6e3\"" : "\" fill=\"none\"") << " stroke=\"#34506b\"/>\n";
+            };
             for (std::size_t i = 0; i < level.symbols.size(); ++i)
             {
                 const SceneSymbol &symbol = level.symbols[i];
                 const GridNode &node = level.graph.nodes[i];
                 const GridPoint at = level.layout.nodes[i];
                 const double middle = at.x + node.width / 2.0;
-                if (symbol.instance.valid())
+                const SymbolDrawing *drawing = symbol.drawing ? &scene.drawings[*symbol.drawing] : nullptr;
+                if (symbol.instance.valid() && drawing)
+                {
+                    // A group's others, behind it.
+                    if (symbol.kind == SymbolKind::GROUP)
+                        for (const SymbolDrawing::Outline &outline : drawing->outlines)
+                            if (outline.closed)
+                                path_of(outline, x(at.x) + 3, y(at.y) + 3);
+                    for (const SymbolDrawing::Outline &outline : drawing->outlines)
+                        path_of(outline, x(at.x), y(at.y));
+                    for (const DrawPoint &bubble : drawing->bubbles)
+                        svg << "<circle cx=\"" << x(at.x + bubble.x) << "\" cy=\"" << y(at.y + bubble.y) << "\" r=\"" << kBubbleRadius * kScale
+                            << "\" fill=\"#ffffff\" stroke=\"#34506b\"/>\n";
+                    for (const std::vector<SymbolDrawing::Text> *texts : {&drawing->texts, &drawing->pin_names})
+                        for (const SymbolDrawing::Text &each : *texts)
+                            svg << "<text x=\"" << x(at.x + each.at.x) << "\" y=\"" << y(at.y + each.at.y) + 3.5 * each.size << "\" font-size=\"" << 10 * each.size
+                                << "\" text-anchor=\"" << (each.align == 0 ? "start" : each.align == 1 ? "end" : "middle") << "\" fill=\"#222222\">" << escaped(each.words)
+                                << "</text>\n";
+                    text(middle, at.y, "middle", "#8a4b08", symbol.reference);
+                    text(middle, at.y + 2 * node.rows - 0.3, "middle", "#55606b", tail(symbol.name, static_cast<std::size_t>(node.width * 1.8 + 4)));
+                }
+                else if (symbol.instance.valid())
                 {
                     const char *fill = symbol.kind == SymbolKind::CELL ? "#fdf6e3" : symbol.kind == SymbolKind::BLOCK ? "#e3eefd" : "#f6f8fb";
                     svg << "<rect x=\"" << x(at.x) << "\" y=\"" << y(at.y - 1) << "\" width=\"" << node.width * kScale << "\" height=\"" << 2 * node.rows * kScale << "\" fill=\"" << fill
@@ -58,7 +88,7 @@ namespace le::schematic
                     const bool right = pin.side == Side::RIGHT;
                     const double py = at.y + 2 * pin.row;
                     const double px = at.x + (right ? node.width : 0);
-                    if (symbol.instance.valid() && symbol.kind != SymbolKind::OPEN_BLOCK)
+                    if (symbol.instance.valid() && symbol.kind != SymbolKind::OPEN_BLOCK && !drawing)
                         text(px + (right ? -0.4 : 0.4), py, right ? "end" : "start", "#222222", pin_label(pin));
                     if (!pin.tied_to.empty())
                         text(px + (right ? 0.3 : -0.3), py, right ? "start" : "end", "#b00020", pin.tied_to);

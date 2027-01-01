@@ -1034,6 +1034,9 @@ int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std:
             return fail(std::format("schematic_show_clock: unknown design '{}'", token));
         options.through.insert(design);
     }
+    for (const le::DesignId design : root.get_design_ids())
+        if (const auto logic = view.cell_logic().find(root.get_design(design)->name); logic != view.cell_logic().end() && logic->second.passes_clock())
+            options.through.insert(design);
     std::vector<le::FlatConnectivity::Index> nets;
     const auto done = for_each_object(lk, sources, "a net, a pin or a port on a net",
                                       [&](const le::ObjectId &id, const le::Occurrence &occurrence)
@@ -1075,6 +1078,17 @@ int schematic_open_cmd(const std::vector<std::string> &objects, int open)
     if (!done)
         return fail(std::format("{}: {}", command, done.error()));
     view.set_schematic_contents(std::move(*contents));
+    return 0;
+}
+
+int schematic_read_liberty_cmd(const std::vector<std::string> &files)
+{
+    // Read before the lock is taken: a large file takes seconds.
+    le::schematic::CellLogicLibrary logic = read_view().cell_logic();
+    for (const std::string &file : files)
+        if (const auto done = le::schematic::read_cell_logic(file, logic); !done)
+            return fail("schematic_read_liberty: " + done.error());
+    write_view().set_cell_logic(std::move(logic));
     return 0;
 }
 
@@ -1160,7 +1174,7 @@ int schematic_write_svg_cmd(const char *path)
         const le::ReadView view = read_view();
         if (!view.root().get_schematic(view.schematic_contents().top()))
             return fail("schematic_write_svg: the schematic view shows nothing");
-        text = le::schematic::svg(le::schematic::build_scene(view.root(), view.schematic_contents()));
+        text = le::schematic::svg(le::schematic::build_scene(view.root(), view.schematic_contents(), {.logic = &view.cell_logic()}));
     }
     std::ofstream file(path ? path : "", std::ios::binary);
     file << text;

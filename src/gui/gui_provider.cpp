@@ -340,12 +340,17 @@ namespace le::gui
 
     GuiProvider::SceneKey GuiProvider::scene_key(const ReadView &view)
     {
-        return {view.root().serial(), view.root().mutation_version(), view.schematic_version()};
+        return {view.root().serial(), view.root().mutation_version(), view.schematic_version(), view.cell_logic_version()};
+    }
+
+    schematic::Scene GuiProvider::build_scene(const ReadView &view)
+    {
+        return schematic::build_scene(view.root(), view.schematic_contents(), {.logic = &view.cell_logic()});
     }
 
     GuiProvider::PlacedScene GuiProvider::place_scene(const ReadView &view)
     {
-        return {scene_key(view), std::make_shared<const schematic::Scene>(schematic::build_scene(view.root(), view.schematic_contents()))};
+        return {scene_key(view), std::make_shared<const schematic::Scene>(build_scene(view))};
     }
 
     void GuiProvider::show_scene(PlacedScene placed)
@@ -397,7 +402,7 @@ namespace le::gui
         schematic_.placing = schematic_placing_.valid();
         if (schematic_key_ == scene_key(view) && schematic_.message.empty())
             saved_values::check("the schematic window's scene", [&]
-                                { return *schematic_.scene == schematic::build_scene(root, contents) ? std::string() : std::string("the netlist or the contents have changed"); });
+                                { return *schematic_.scene == build_scene(view) ? std::string() : std::string("the netlist, the contents or what cells do has changed"); });
         return schematic_;
     }
 

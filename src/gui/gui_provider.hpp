@@ -370,12 +370,14 @@ namespace le::gui
         std::pair<Point, std::optional<PointUm>> design_point(int x, int y);
 
     private:
-        // Everything a scene is made from: the database and the contents.
+        // Everything a scene is made from: the database, the contents and what
+        // cells do.
         struct SceneKey
         {
             uint64_t database = 0;
             uint64_t mutation_version = 0;
             uint64_t contents_version = 0;
+            uint64_t cell_logic_version = 0;
 
             friend bool operator==(const SceneKey &, const SceneKey &) = default;
         };
@@ -385,6 +387,7 @@ namespace le::gui
             std::shared_ptr<const schematic::Scene> scene;
         };
         static SceneKey scene_key(const ReadView &view);
+        static schematic::Scene build_scene(const ReadView &view);
         static PlacedScene place_scene(const ReadView &view);
         void show_scene(PlacedScene placed);
         // Changes what the schematic view shows; whether it did.

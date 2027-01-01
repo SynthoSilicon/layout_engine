@@ -17,8 +17,9 @@ Issue #573. A view of a netlist as a schematic, in the core.
    the rest of a net. The Layers panel shows the rows of the view in front
    (cells, ports, nets, labels, ...).
 4. **Symbols from functions.** Reads each cell's functions from Liberty files;
-   a drawn gate for each function that is one, a box labelled with its function
-   for others; registers and latches with their clock marked.
+   a drawn gate for each function that is one, a plain box
+   for others; registers and latches with their clock marked. Later: symbols for
+   wider multiplexers and for cells with two outputs.
 5. **Collapsing.** Buses to one thick wire, the flip-flops of a bus to one
    register, chains of buffers and inverter pairs to one symbol, each opening
    again. This matters most for how a large block reads.

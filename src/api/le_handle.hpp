@@ -12,6 +12,7 @@
 #include "../editing/editing.hpp"
 #include "../pipelines/pipeline_options.hpp"
 #include "../pipelines/view_style.hpp"
+#include "../schematic/cell_logic.hpp"
 #include "../schematic/contents.hpp"
 
 #include <oneapi/tbb/global_control.h>
@@ -1874,6 +1875,17 @@ struct LeHandle
         /// @brief Bumped each time the contents are set.
         uint64_t schematic_version() const { return schematic_version_; }
 
+        /// @brief What cells do, by name, which their symbols are drawn from.
+        /// Kept through read_db: it is of cells, not of what is in the database.
+        const le::schematic::CellLogicLibrary &cell_logic() const { return cell_logic_; }
+        void set_cell_logic(le::schematic::CellLogicLibrary logic)
+        {
+            cell_logic_ = std::move(logic);
+            ++cell_logic_version_;
+        }
+        /// @brief Bumped each time that is set.
+        uint64_t cell_logic_version() const { return cell_logic_version_; }
+
         bool is_schematic_layer_visible(le::SchematicLayer layer) const { return schematic_visible_.at(static_cast<size_t>(layer)); }
         void set_schematic_layer_visible(le::SchematicLayer layer, bool visible) { schematic_visible_.at(static_cast<size_t>(layer)) = visible; }
         bool is_schematic_layer_selectable(le::SchematicLayer layer) const { return schematic_selectable_.at(static_cast<size_t>(layer)); }
@@ -1894,6 +1906,8 @@ struct LeHandle
 
         le::schematic::Contents schematic_contents_;
         uint64_t schematic_version_ = 0;
+        le::schematic::CellLogicLibrary cell_logic_;
+        uint64_t cell_logic_version_ = 0;
         std::array<bool, le::kSchematicLayers.size()> schematic_visible_ = schematic_layer_defaults(&le::SchematicLayerInfo::visible_by_default);
         std::array<bool, le::kSchematicLayers.size()> schematic_selectable_ = schematic_layer_defaults(&le::SchematicLayerInfo::selectable);
 

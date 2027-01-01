@@ -810,10 +810,11 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # --- schematic: what a schematic view shows of a netlist, and its placement
 # and wiring on a grid. ---
 add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp
-    src/schematic/routes.cpp src/schematic/svg.cpp src/schematic/pick.cpp)
+    src/schematic/routes.cpp src/schematic/svg.cpp src/schematic/pick.cpp
+    src/schematic/cell_logic.cpp src/schematic/symbol_drawing.cpp)
 # Its headers are included as "schematic/...".
 target_include_directories(schematic PUBLIC src)
-target_link_libraries(schematic PUBLIC database)
+target_link_libraries(schematic PUBLIC database PRIVATE io)
 
 # --- io: every file format - LEF/DEF readers and writers, the
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
@@ -1698,8 +1699,10 @@ add_executable(schematic_tests
     src/schematic/tests/routes_test.cpp
     src/schematic/tests/svg_test.cpp
     src/schematic/tests/pick_test.cpp
+    src/schematic/tests/cell_logic_test.cpp
+    src/schematic/tests/symbol_drawing_test.cpp
 )
-target_link_libraries(schematic_tests PRIVATE schematic GTest::gtest_main)
+target_link_libraries(schematic_tests PRIVATE schematic io GTest::gtest_main)
 gtest_discover_tests(schematic_tests)
 
 # --- benchmarks ---

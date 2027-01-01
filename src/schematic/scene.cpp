@@ -201,39 +201,97 @@ namespace le::schematic
                 return false;
             }
 
-            // Puts the input that a path takes through a cell across from its
-            // output, so that it runs straight, where it would climb by the
-            // rows between the two. Off a path, does so for a cell with one
-            // wired input and one wired output.
-            void straighten_through(SceneSymbol &symbol, const std::vector<NetId> &nets, const std::unordered_set<PinId> &path, Signals &signals,
-                                    const Occurrence &occurrence) const
+            // The input and the output that a path takes through a cell, as
+            // indexes of its pins. Off a path, those of a cell with one wired
+            // input and one wired output.
+            std::optional<std::pair<std::size_t, std::size_t>> through(const SceneSymbol &symbol, const std::vector<NetId> &nets, const std::unordered_set<PinId> &path,
+                                                                       Signals &signals, const Occurrence &occurrence) const
             {
                 const bool on_path = std::ranges::any_of(symbol.pins, [&](const ScenePin &pin) { return path.contains(pin.pin); });
-                std::optional<std::size_t> through[2];
-                std::vector<std::size_t> inputs;
+                std::optional<std::size_t> found[2];
                 for (std::size_t i = 0; i < symbol.pins.size(); ++i)
                 {
-                    const int side = symbol.pins[i].side == Side::RIGHT;
-                    if (side == 0)
-                        inputs.push_back(i);
                     if (!(on_path ? path.contains(symbol.pins[i].pin) : pin_is_wired(signals, occurrence, {symbol.instance}, nets[i], symbol.pins[i].side)))
                         continue;
-                    if (through[side])
-                        return;
-                    through[side] = i;
+                    std::optional<std::size_t> &at = found[symbol.pins[i].side == Side::RIGHT];
+                    if (at)
+                        return std::nullopt;
+                    at = i;
                 }
-                if (!through[0] || !through[1])
+                if (!found[0] || !found[1])
+                    return std::nullopt;
+                return std::pair(*found[0], *found[1]);
+            }
+
+            // Puts a box's input across from the output it leads to, so that
+            // the path runs straight, where it would climb by the rows between
+            // the two. The other inputs keep their order in the rows it leaves.
+            static void straighten(SceneSymbol &symbol, std::size_t input, std::size_t output)
+            {
+                const int row = symbol.pins[output].row;
+                std::optional<int> next;
+                for (std::size_t i = 0; i < symbol.pins.size(); ++i)
+                {
+                    if (symbol.pins[i].side == Side::RIGHT)
+                        continue;
+                    if (!next)
+                        next = symbol.pins[i].row;
+                    if (i == input)
+                        continue;
+                    *next += *next == row;
+                    symbol.pins[i].row = (*next)++;
+                }
+                symbol.pins[input].row = row;
+            }
+
+            const CellLogic *logic_of(const std::string &cell) const
+            {
+                if (!options_.logic)
+                    return nullptr;
+                const auto it = options_.logic->find(cell);
+                return it == options_.logic->end() ? nullptr : &it->second;
+            }
+
+            void add_drawing(SceneSymbol &symbol, SymbolDrawing drawing)
+            {
+                symbol.drawing = static_cast<std::uint32_t>(scene_.drawings.size());
+                scene_.drawings.push_back(std::move(drawing));
+            }
+
+            // A cell drawn as the gates it is. False when it isn't any, or its
+            // pins aren't those that its function has.
+            bool shape_gates(SceneSymbol &symbol, GridNode &node, const CellLogic &logic, const std::string &through_pin)
+            {
+                if (logic.kind != CellLogic::Kind::GATES && logic.kind != CellLogic::Kind::MUX)
+                    return false;
+                GateSymbol gates = draw_gates(logic, through_pin, kTitleRows);
+                if (gates.rows.size() != symbol.pins.size() ||
+                    !std::ranges::all_of(symbol.pins, [&](const ScenePin &pin) { return gates.rows.contains(pin.name) && (pin.side == Side::RIGHT) == (pin.name == logic.output); }))
+                    return false;
+                for (ScenePin &pin : symbol.pins)
+                    pin.row = gates.rows.at(pin.name);
+                node.rows = gates.end_row;
+                node.width = std::max(gates.width, text_width(symbol.reference.size()));
+                if (node.width > gates.width)
+                {
+                    const double y = kRowPitch * gates.rows.at(logic.output);
+                    gates.drawing.outlines.push_back({{{static_cast<double>(gates.width), y}, {static_cast<double>(node.width), y}}, false});
+                }
+                add_drawing(symbol, std::move(gates.drawing));
+                return true;
+            }
+
+            // Marks a box that shape_box has made, and whose pins are where
+            // they stay, of a cell with a state.
+            void mark_state_box(SceneSymbol &symbol, GridNode &node, const CellLogic &logic)
+            {
+                if (logic.kind == CellLogic::Kind::GATES || logic.kind == CellLogic::Kind::MUX)
                     return;
-                // The other inputs keep their order in the rows it leaves.
-                const int row = symbol.pins[*through[1]].row;
-                int next = symbol.pins[inputs.front()].row;
-                for (const std::size_t i : inputs)
-                    if (i != *through[0])
-                    {
-                        next += next == row;
-                        symbol.pins[i].row = next++;
-                    }
-                symbol.pins[*through[0]].row = row;
+                node.width += 2; // the marks
+                std::vector<BoxPin> pins;
+                for (const ScenePin &pin : symbol.pins)
+                    pins.push_back({pin.name, pin_label(pin), pin.side, pin.row});
+                add_drawing(symbol, draw_state_box(logic, pins, node.width, node.rows));
             }
 
             // The cells the path goes through, with the rows it does so at.
@@ -556,13 +614,28 @@ namespace le::schematic
                         symbol.reference = std::to_string(symbol.members.size()) + " " + (alike && !symbol.reference.empty() ? symbol.reference : "cells");
                         symbol.name += " ..";
                         shape_box(symbol, box);
+                        if (const CellLogic *logic = alike && design ? logic_of(design->name) : nullptr)
+                            mark_state_box(symbol, box, *logic);
                     }
                     else if (const SchematicId below = inside(root_, instance); !below.valid())
-                        shape_box(symbol, box);
+                    {
+                        const auto line = through(symbol, nets, on_path, signals, occurrence);
+                        const CellLogic *logic = logic_of(symbol.reference);
+                        if (!logic || !shape_gates(symbol, box, *logic, line ? symbol.pins[line->first].name : std::string()))
+                        {
+                            shape_box(symbol, box);
+                            if (line)
+                                straighten(symbol, line->first, line->second);
+                            if (logic)
+                                mark_state_box(symbol, box, *logic);
+                        }
+                    }
                     else if (!contents_.is_open(placed))
                     {
                         symbol.kind = SymbolKind::BLOCK;
                         shape_box(symbol, box);
+                        if (const auto line = through(symbol, nets, on_path, signals, occurrence))
+                            straighten(symbol, line->first, line->second);
                     }
                     else
                     {
@@ -572,8 +645,6 @@ namespace le::schematic
                         symbol.level = add_level(path, below);
                         shape_open_block(symbol, nets, box, left_out);
                     }
-                    if (symbol.kind != SymbolKind::OPEN_BLOCK && symbol.kind != SymbolKind::GROUP)
-                        straighten_through(symbol, nets, on_path, signals, occurrence);
                     for (std::size_t i = 0; i < symbol.pins.size(); ++i)
                         connect(nets[i], node, symbol.pins[i]);
                     level.symbols.push_back(std::move(symbol));

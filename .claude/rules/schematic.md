@@ -6,7 +6,7 @@ paths:
 # Schematic
 
 What a schematic view shows, where it goes, and a picture of it. Links
-`database` only. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
+`database`, and `io` for its Liberty reader. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
 
 - `Contents`: the Instances shown per occurrence, the top Ports, and the
   opened blocks. Ids only, never validated; what was shown in a closed block is
@@ -36,6 +36,13 @@ What a schematic view shows, where it goes, and a picture of it. Links
   (`WriteView::set_schematic_contents`), changed by the `schematic_*` Tcl
   commands and the GUI's schematic window: not undone, not saved, forgotten by
   `read_db`. `schematic_version` counts its changes.
+- `cell_logic.*` finds the gates of a Liberty function from its truth table, so
+  that how a library writes it doesn't matter; a function that needs an input
+  twice, or has more than 12, has none and its cell is a box.
+  `symbol_drawing.*` makes the lines, in grid units from the symbol's first pin
+  row; `SceneSymbol::drawing` is one of `Scene::drawings`. The session's
+  library is `LeHandle::cell_logic` (Tcl `schematic_read_liberty`), counted by
+  `cell_logic_version`.
 - `pick.*`: what of a `Scene` is at a point or in a rectangle, and the netlist
   objects it stands for (`SchematicObject`, a selection entry), by
   `SchematicLayer`, the rows of the Layers panel. An open block is hit at its

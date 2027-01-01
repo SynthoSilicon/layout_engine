@@ -311,6 +311,8 @@ namespace le
     uint64_t ReadView::selection_version() const { return handle_->selection_version(); }
     const schematic::Contents &ReadView::schematic_contents() const { return handle_->schematic_contents(); }
     uint64_t ReadView::schematic_version() const { return handle_->schematic_version(); }
+    const schematic::CellLogicLibrary &ReadView::cell_logic() const { return handle_->cell_logic(); }
+    uint64_t ReadView::cell_logic_version() const { return handle_->cell_logic_version(); }
     bool ReadView::schematic_layer_visible(SchematicLayer layer) const { return handle_->is_schematic_layer_visible(layer); }
     bool ReadView::schematic_layer_selectable(SchematicLayer layer) const { return handle_->is_schematic_layer_selectable(layer); }
     std::span<const Ruler> ReadView::rulers() const { return handle_->rulers(); }
@@ -321,10 +323,13 @@ namespace le
     uint64_t WriteView::selection_version() const { return handle_->selection_version(); }
     const schematic::Contents &WriteView::schematic_contents() const { return handle_->schematic_contents(); }
     uint64_t WriteView::schematic_version() const { return handle_->schematic_version(); }
+    const schematic::CellLogicLibrary &WriteView::cell_logic() const { return handle_->cell_logic(); }
+    uint64_t WriteView::cell_logic_version() const { return handle_->cell_logic_version(); }
     bool WriteView::schematic_layer_visible(SchematicLayer layer) const { return handle_->is_schematic_layer_visible(layer); }
     bool WriteView::schematic_layer_selectable(SchematicLayer layer) const { return handle_->is_schematic_layer_selectable(layer); }
     void WriteView::set_schematic_contents(schematic::Contents contents) { handle_->set_schematic_contents(std::move(contents)); }
     std::expected<void, std::string> WriteView::open_schematic(DesignId design) { return edit::open_schematic(*handle_, design); }
+    void WriteView::set_cell_logic(schematic::CellLogicLibrary logic) { handle_->set_cell_logic(std::move(logic)); }
     void WriteView::set_schematic_layer_visible(SchematicLayer layer, bool visible) { handle_->set_schematic_layer_visible(layer, visible); }
     void WriteView::set_schematic_layer_selectable(SchematicLayer layer, bool selectable) { handle_->set_schematic_layer_selectable(layer, selectable); }
     std::expected<void, std::string> WriteView::select(SelectableObject object) { return edit::select(*handle_, object); }

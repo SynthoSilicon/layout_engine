@@ -364,19 +364,32 @@ namespace le::gui
         const auto on_screen = [&](const ImVec2 &a, const ImVec2 &b) { return b.x >= origin_.x && a.x <= area_end.x && b.y >= origin_.y && a.y <= area_end.y; };
         // `align` 0 starts at x, 1 ends there. A text wider than `room` is cut
         // at its start, as a name's end tells more.
-        const auto text = [&](double x, double y, float align, ImU32 color, const std::string &words, double room = 1e9)
+        const auto text = [&](double x, double y, float align, ImU32 color, const std::string &words, double room = 1e9, double relative = 1)
         {
+            const float px = text_px * static_cast<float>(relative);
             const char *begin = words.c_str();
             const char *const end = begin + words.size();
             const float most = static_cast<float>(std::min(room * scale_, 1e6));
-            ImVec2 size = font->CalcTextSizeA(text_px, FLT_MAX, 0, begin, end);
+            ImVec2 size = font->CalcTextSizeA(px, FLT_MAX, 0, begin, end);
             if (size.x > most && size.x > 0)
             {
                 begin += std::min<std::ptrdiff_t>(end - begin, static_cast<std::ptrdiff_t>(std::ceil(static_cast<float>(words.size()) * (1 - most / size.x))));
-                size = font->CalcTextSizeA(text_px, FLT_MAX, 0, begin, end);
+                size = font->CalcTextSizeA(px, FLT_MAX, 0, begin, end);
             }
             const ImVec2 at = to_screen(x, y);
-            list.AddText(font, text_px, ImVec2(at.x - size.x * align, at.y - size.y / 2), color, begin, end);
+            list.AddText(font, px, ImVec2(at.x - size.x * align, at.y - size.y / 2), color, begin, end);
+        };
+
+        // The lines of a symbol that isn't a box, its first pin row at (x, y).
+        std::vector<ImVec2> points;
+        const auto outline = [&](const schematic::SymbolDrawing::Outline &each, double x, double y, std::optional<ImU32> fill, ImU32 color, float width)
+        {
+            points.clear();
+            for (const schematic::DrawPoint &point : each.points)
+                points.push_back(to_screen(x + point.x, y + point.y));
+            if (each.closed && fill)
+                list.AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), *fill);
+            list.AddPolyline(points.data(), static_cast<int>(points.size()), color, each.closed ? ImDrawFlags_Closed : ImDrawFlags_None, width);
         };
 
         for (uint32_t l = 0; l < scene.levels.size(); ++l)
@@ -414,17 +427,50 @@ namespace le::gui
                 }
 
                 const ImU32 fill = symbol.kind == SymbolKind::OPEN_BLOCK ? kOpenBlockFill : symbol.kind == SymbolKind::BLOCK ? kBlockFill : kCellFill;
+                const schematic::SymbolDrawing *const drawing = symbol.drawing ? &scene.drawings[*symbol.drawing] : nullptr;
                 // Behind it, a group's others.
-                if (symbol.kind == SymbolKind::GROUP)
+                if (symbol.kind == SymbolKind::GROUP && drawing)
+                {
+                    for (const auto &each : drawing->outlines)
+                        if (each.closed)
+                            outline(each, x + 0.35, y + 0.35, fill, kOutline, thin);
+                }
+                else if (symbol.kind == SymbolKind::GROUP)
                 {
                     const float away = static_cast<float>(scale_ * 0.35);
                     list.AddRectFilled(ImVec2(a.x + away, a.y + away), ImVec2(b.x + away, b.y + away), fill);
                     list.AddRect(ImVec2(a.x + away, a.y + away), ImVec2(b.x + away, b.y + away), kOutline, 0, thin);
                 }
-                list.AddRectFilled(a, b, fill);
-                list.AddRect(a, b, is_selected ? kSelected : kOutline, 0, is_selected ? 2 * thin : thin);
-                if (is_hovered)
-                    list.AddRect(a, b, kHovered, 0, 2 * thin);
+                const ImU32 line_color = is_selected ? kSelected : kOutline;
+                const float line_width = is_selected ? 2 * thin : thin;
+                if (drawing)
+                {
+                    for (const auto &each : drawing->outlines)
+                        outline(each, x, y, fill, line_color, line_width);
+                    const float radius = static_cast<float>(schematic::kBubbleRadius * scale_);
+                    for (const schematic::DrawPoint &bubble : drawing->bubbles)
+                    {
+                        const ImVec2 at = to_screen(x + bubble.x, y + bubble.y);
+                        list.AddCircleFilled(at, radius, IM_COL32_BLACK);
+                        list.AddCircle(at, radius, line_color, 0, line_width);
+                    }
+                    if (is_hovered)
+                        for (const auto &each : drawing->outlines)
+                            outline(each, x, y, std::nullopt, kHovered, 2 * thin);
+                    if (texts)
+                        for (const auto &each : drawing->texts)
+                            text(x + each.at.x, y + each.at.y, static_cast<float>(each.align), kPinName, each.words, 1e9, each.size);
+                    if (texts && shown(view, SchematicLayer::PINS))
+                        for (const auto &each : drawing->pin_names)
+                            text(x + each.at.x, y + each.at.y, static_cast<float>(each.align), kPinName, each.words, 1e9, each.size);
+                }
+                else
+                {
+                    list.AddRectFilled(a, b, fill);
+                    list.AddRect(a, b, line_color, 0, line_width);
+                    if (is_hovered)
+                        list.AddRect(a, b, kHovered, 0, 2 * thin);
+                }
                 if (texts)
                 {
                     const double middle = x + node.width / 2.0;
@@ -444,7 +490,7 @@ namespace le::gui
                         list.AddCircleFilled(to_screen(px, py), std::max(3.0f, static_cast<float>(scale_ * 0.3)), pin_selected ? kSelected : kHovered);
                     if (!texts)
                         continue;
-                    if (symbol.kind != SymbolKind::OPEN_BLOCK && shown(view, SchematicLayer::PINS))
+                    if (!drawing && symbol.kind != SymbolKind::OPEN_BLOCK && shown(view, SchematicLayer::PINS))
                         text(px + (right ? -0.4 : 0.4), py, right ? 1.0f : 0.0f, kPinName, pin_label(pin));
                     if (!pin.tied_to.empty())
                         text(px + (right ? 0.3 : -0.3), py, right ? 0.0f : 1.0f, kTied, pin.tied_to);

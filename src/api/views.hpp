@@ -12,6 +12,7 @@
 #include "../database/wire_helpers.hpp"
 #include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
+#include "../schematic/cell_logic.hpp"
 #include "../schematic/contents.hpp"
 #include "generated/api/edit_types.hpp"
 #include "user_units.hpp"
@@ -134,6 +135,11 @@ namespace le
         const schematic::Contents &schematic_contents() const;
         /// @brief Bumped each time those contents are set.
         uint64_t schematic_version() const;
+        /// @brief Only when valid(): what cells do, which their symbols in the
+        /// schematic view are drawn from.
+        const schematic::CellLogicLibrary &cell_logic() const;
+        /// @brief Bumped each time that is set.
+        uint64_t cell_logic_version() const;
         /// @brief The schematic view's rows in the Layers panel.
         bool schematic_layer_visible(SchematicLayer layer) const;
         bool schematic_layer_selectable(SchematicLayer layer) const;
@@ -463,6 +469,8 @@ namespace le
         /// some may be gone.
         const schematic::Contents &schematic_contents() const;
         uint64_t schematic_version() const;
+        const schematic::CellLogicLibrary &cell_logic() const;
+        uint64_t cell_logic_version() const;
         bool schematic_layer_visible(SchematicLayer layer) const;
         bool schematic_layer_selectable(SchematicLayer layer) const;
         /// @brief Changes what the schematic view shows; not undoable.
@@ -473,6 +481,9 @@ namespace le
         /// when it has too many Instances to read. An error without one, or
         /// without Instances in it.
         std::expected<void, std::string> open_schematic(DesignId design);
+        /// @brief What cells do, by name; schematic::read_cell_logic reads it
+        /// from Liberty files. Not undoable, nor saved.
+        void set_cell_logic(schematic::CellLogicLibrary logic);
         void set_schematic_layer_visible(SchematicLayer layer, bool visible);
         /// @brief Does nothing for a layer without objects of its own.
         void set_schematic_layer_selectable(SchematicLayer layer, bool selectable);

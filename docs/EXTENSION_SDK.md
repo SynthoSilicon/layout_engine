@@ -465,6 +465,7 @@ database change, except reading a file. Every read is on `ReadView` and
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
 | `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network. Setting them opens the schematic window. Not undoable. |
 | `open_schematic(design)` | Shows a Design's netlist there, and makes it the current Schematic. |
+| `cell_logic()`, `set_cell_logic(logic)` | What each cell does, by its name, which its symbol there is drawn from: a `le::schematic::CellLogicLibrary`. `le::schematic::read_cell_logic(path, logic)` (`<le/schematic.hpp>`) adds a Liberty file's cells to one. Not undoable, nor saved. |
 | `schematic_layer_visible(layer)`, `schematic_layer_selectable(layer)` and their `set_` forms | The rows of the Layers panel for the schematic window, a `le::SchematicLayer` each. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
@@ -1504,7 +1505,8 @@ release without notice.
   (`.gz` too) through a `Visitor` of yours, and `le::liberty::Function`, a
   pin's Boolean expression
 - `<le/schematic.hpp>`: `le::schematic::Contents`, what the schematic view
-  shows, and `show_path` and `show_clock`, which fill it
+  shows, `show_path` and `show_clock`, which fill it, and `CellLogicLibrary`
+  and `read_cell_logic`, which its symbols are drawn from
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core
   library) and the `le_extension.toml` format
@@ -1836,7 +1838,8 @@ The first version.
   break an extension): `ReadView::schematic_contents()`,
   `WriteView::set_schematic_contents()`, and `<le/schematic.hpp>`'s
   `le::schematic::show_path` and `show_clock`, which fill it. Its window:
-  `WriteView::open_schematic()`, the `schematic_layer_*` members, and
+  `WriteView::open_schematic()`, the `schematic_layer_*` members,
+  `cell_logic()` and `set_cell_logic()` for its symbols, and
   `le::SchematicObject` in `SelectedObject` and `SelectableObject`, so a
   selection can hold netlist objects. A `std::visit` of an entry needs a case
   for it.

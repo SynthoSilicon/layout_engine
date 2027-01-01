@@ -183,7 +183,7 @@ foreach {_le_category _le_names} {
     Layout {read_def write_def flip_placement rotate_placement set_placement_status}
     Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
         schematic_show schematic_show_path schematic_show_clock schematic_hide schematic_open schematic_close schematic_objects
-        schematic_visible schematic_selectable schematic_write_svg}
+        schematic_read_liberty schematic_visible schematic_selectable schematic_write_svg}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -1544,7 +1544,7 @@ proc schematic_show_clock {args} {
 }
 register_command_help schematic_show_clock \
     "schematic_show_clock <sources> \[-through <designs>\] \[-each\] \[-add\] \[-help\] - Shows a clock network in the schematic view" \
-    "Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given." \
+    "Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, and through clock gates that schematic_read_liberty knows, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given." \
     {
         {<sources> {type token... required 1 description {The port:, pin: or net: tokens the clock starts at, e.g. port:clk}}}
         {-through {type token... required 0 description {design: tokens of cells with several inputs to go on through, such as clock gates}}}
@@ -1604,6 +1604,24 @@ register_command_help schematic_close \
     "Closes blocks that schematic_open, or showing something inside them, has opened. What they showed is kept for when they are opened again." \
     {
         {<blocks> {type token... required 1 description {A list of instance: tokens}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc schematic_read_liberty {args} {
+    _return_usage_if_help schematic_read_liberty $args
+    if {[llength $args] != 1 || [lindex $args 0] eq {}} {
+        error "schematic_read_liberty: expected one list of files, got \"$args\""
+    }
+    if {[schematic_read_liberty_cmd [lindex $args 0]] != 0} {
+        error [last_error_cmd]
+    }
+    return ""
+}
+register_command_help schematic_read_liberty \
+    "schematic_read_liberty <files> \[-help\] - Draws cells as the gates they are, from their Liberty functions" \
+    "Reads what each cell does from Liberty files (.gz too), for the schematic view only: a cell is then drawn as its gates, a multiplexer as one, and a register, latch or clock gate as a box with its clock and its active low pins marked. A cell with a function that needs an input twice, or with several outputs and no state, stays a box. Cells are found by name; a cell read again is replaced. Kept until the program ends, not saved with the database." \
+    {
+        {<files> {type str required 1 description {A list of Liberty files}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

@@ -3,10 +3,13 @@
 // A schematic ready to be drawn: the symbols of what a Contents shows, the
 // nets between them, and where all of it goes.
 
+#include "cell_logic.hpp"
 #include "contents.hpp"
 #include "grid_layout.hpp"
+#include "symbol_drawing.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,6 +60,9 @@ namespace le::schematic
         std::vector<ScenePin> pins;
         /// @brief An OPEN_BLOCK's inside, as an index into Scene::levels.
         std::uint32_t level = 0;
+        /// @brief A cell's of known function, as an index into Scene::drawings;
+        /// without one it is a plain box.
+        std::optional<std::uint32_t> drawing;
 
         friend bool operator==(const SceneSymbol &, const SceneSymbol &) = default;
     };
@@ -104,6 +110,7 @@ namespace le::schematic
         /// @brief The top one first, a block's after the one it is in. Empty
         /// when the Contents' Schematic is gone.
         std::vector<SceneLevel> levels;
+        std::vector<SymbolDrawing> drawings;
 
         friend bool operator==(const Scene &, const Scene &) = default;
     };
@@ -113,6 +120,8 @@ namespace le::schematic
         /// @brief A character's width in grid units, which symbols are sized for.
         double character_width = 0.6;
         GridOptions grid{.node_gap = 2};
+        /// @brief What cells do, for their symbols; nullptr for boxes only.
+        const CellLogicLibrary *logic = nullptr;
     };
 
     /// @brief Builds and lays out what `contents` shows. The caller holds the
