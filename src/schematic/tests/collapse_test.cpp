@@ -123,7 +123,11 @@ TEST(SchematicBitNames, TheLastIndexIsTheBit)
     EXPECT_EQ(bit_name("d_reg_12_", true)->index, 12u);
     for (const char *const name : {"", "d", "d3", "[3]", "d[]", "d[x]", "d[-1]", "d[3", "d_reg_12_", "d[99999999999]"})
         EXPECT_FALSE(bit_name(name)) << name;
-    for (const char *const name : {"_", "__", "d__", "d_x_", "_3_"})
+    EXPECT_EQ(bit_name("d_q[7]$_DFFE_PN0P_", true)->base, "d_q");
+    EXPECT_EQ(bit_name("d_q[7]$_DFFE_PN0P_", true)->index, 7u);
+    EXPECT_EQ(bit_name("d_q_7_$_DFF_P_", true)->index, 7u);
+    EXPECT_FALSE(bit_name("d_q[7]$_DFFE_PN0P_"));
+    for (const char *const name : {"d$_DFF_P_", "$_DFF_P_", "$_", "_", "__", "d__", "d_x_", "_3_"})
         EXPECT_FALSE(bit_name(name, true)) << name;
 }
 
@@ -134,6 +138,7 @@ TEST(SchematicBitNames, ARange)
     EXPECT_EQ(range_name({"d[3]"}), "d[3]");
     EXPECT_EQ(range_name({"d[1]", "d[0]", "d[2]"}), "d[2:0]");
     EXPECT_EQ(range_name({"d_0_", "d_3_"}), "d[3..0]");
+    EXPECT_EQ(range_name({"d[0]$_DFF_P_", "d[1]$_DFF_P_"}), "d[1:0]");
     EXPECT_EQ(range_name({"d[0]", "e[1]"}), "d[0] ..");
     EXPECT_EQ(range_name({"d[0]", "e"}), "d[0] ..");
 }

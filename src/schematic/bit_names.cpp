@@ -6,11 +6,13 @@
 
 namespace le::schematic
 {
-    std::optional<BitName> bit_name(std::string_view name, bool with_underscores)
+    std::optional<BitName> bit_name(std::string_view name, bool of_cell)
     {
+        if (const std::size_t kind = name.rfind("$_"); of_cell && kind != std::string_view::npos && name.ends_with('_'))
+            name = name.substr(0, kind);
         if (name.size() < 3)
             return std::nullopt;
-        const char open = name.back() == ']' ? '[' : name.back() == '_' && with_underscores ? '_' : '\0';
+        const char open = name.back() == ']' ? '[' : name.back() == '_' && of_cell ? '_' : '\0';
         const std::size_t at = open ? name.rfind(open, name.size() - 2) : std::string_view::npos;
         if (at == std::string_view::npos || at == 0)
             return std::nullopt;

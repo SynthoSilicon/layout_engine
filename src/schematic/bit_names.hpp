@@ -17,8 +17,10 @@ namespace le::schematic
     };
 
     /// @brief Nothing for a name without an index at its end. Of several
-    /// indexes, such as `block[2][3]`, the last is the bit's.
-    std::optional<BitName> bit_name(std::string_view name, bool with_underscores = false);
+    /// indexes, such as `block[2][3]`, the last is the bit's. `of_cell` is for
+    /// an Instance's name: also `data_reg_3_`, and `data[3]$_DFF_P_`, which ends
+    /// with the kind of register that synthesis made it from.
+    std::optional<BitName> bit_name(std::string_view name, bool of_cell = false);
 
     /// @brief One name for several: `data[7:0]`, or `data[7..0]` with gaps,
     /// when they are bits of one bus; else the first with `..`.
