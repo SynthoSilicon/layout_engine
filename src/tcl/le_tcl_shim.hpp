@@ -180,6 +180,9 @@ int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std:
 /// @brief With what drives the objects, or is driven by them, `levels` cells
 /// deep; 0 for all.
 int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add);
+int schematic_collapse_cmd(int buses, int registers, int buffers);
+/// @brief Takes the groups of Instances apart; everything collapsed for none.
+int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 /// @brief Opens blocks in place, or closes them.
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);
@@ -375,6 +378,8 @@ double get_grid_spacing_um_command(int major);
 void set_grid_spacing_um_command(double minor_um, double major_um);
 bool get_confirm_overwrite_command();
 void set_confirm_overwrite_command(int confirm);
+const char *get_schematic_register_split_command();
+void set_schematic_register_split_command(int clock, int set, int reset);
 const char *get_theme_command();
 int set_theme_command(const char *name);
 int theme_count_command();

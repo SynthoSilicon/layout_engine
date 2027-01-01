@@ -416,6 +416,7 @@ namespace le
     int ReadView::max_concurrency() const { return edit::max_concurrency(*handle_); }
     int ReadView::flightline_max_fanout() const { return edit::flightline_max_fanout(*handle_); }
     bool ReadView::confirm_overwrite() const { return edit::confirm_overwrite(*handle_); }
+    schematic::RegisterSplit ReadView::schematic_register_split() const { return handle_->schematic_register_split; }
     size_t ReadView::theme() const { return edit::theme(*handle_); }
     int64_t ReadView::minor_grid_spacing() const { return edit::minor_grid_spacing(*handle_); }
     int64_t ReadView::major_grid_spacing() const { return edit::major_grid_spacing(*handle_); }
@@ -444,6 +445,8 @@ namespace le
     void WriteView::set_max_concurrency(int max_concurrency) { edit::set_max_concurrency(*handle_, max_concurrency); }
     void WriteView::set_flightline_max_fanout(int max_fanout) { edit::set_flightline_max_fanout(*handle_, max_fanout); }
     void WriteView::set_confirm_overwrite(bool confirm) { edit::set_confirm_overwrite(*handle_, confirm); }
+    schematic::RegisterSplit WriteView::schematic_register_split() const { return handle_->schematic_register_split; }
+    void WriteView::set_schematic_register_split(const schematic::RegisterSplit &split) { handle_->schematic_register_split = split; }
     bool WriteView::set_theme(std::string_view name) { return edit::set_theme(*handle_, name); }
     void WriteView::set_minor_grid_spacing(int64_t dbu) { edit::set_minor_grid_spacing(*handle_, dbu); }
     void WriteView::set_major_grid_spacing(int64_t dbu) { edit::set_major_grid_spacing(*handle_, dbu); }

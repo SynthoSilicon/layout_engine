@@ -8,30 +8,29 @@
 
 namespace le::schematic
 {
+    std::vector<NetId> joined_nets(const Root &root, NetId net)
+    {
+        std::vector<NetId> joined;
+        const auto add = [&](NetId other)
+        {
+            if (root.get_net(other) && std::ranges::find(joined, other) == joined.end())
+                joined.push_back(other);
+        };
+        add(net);
+        for (std::size_t i = 0; i < joined.size(); ++i)
+        {
+            add(root.get_net(joined[i])->joined_to);
+            for (const NetId other : root.get_net_joined_nets(joined[i]))
+                add(other);
+        }
+        return joined;
+    }
+
     namespace
     {
         std::size_t common_depth(const Occurrence &a, const Occurrence &b)
         {
             return static_cast<std::size_t>(std::ranges::mismatch(a.path, b.path).in1 - a.path.begin());
-        }
-
-        // `net` and those that `assign`s join to it, in its Schematic.
-        std::vector<NetId> joined_nets(const Root &root, NetId net)
-        {
-            std::vector<NetId> joined;
-            const auto add = [&](NetId other)
-            {
-                if (root.get_net(other) && std::ranges::find(joined, other) == joined.end())
-                    joined.push_back(other);
-            };
-            add(net);
-            for (std::size_t i = 0; i < joined.size(); ++i)
-            {
-                add(root.get_net(joined[i])->joined_to);
-                for (const NetId other : root.get_net_joined_nets(joined[i]))
-                    add(other);
-            }
-            return joined;
         }
 
         // One way of a net up out of the blocks it is in: their pins it leaves

@@ -1,5 +1,7 @@
 #include "scene.hpp"
 
+#include "bit_names.hpp"
+#include "collapse.hpp"
 #include "flat_connectivity.hpp"
 
 #include <algorithm>
@@ -102,6 +104,8 @@ namespace le::schematic
                 std::string tied_to; // it is a constant or a supply
                 std::uint32_t index = 0; // in the level's nets
                 bool used = false;
+                std::vector<std::uint32_t> bits; // it is drawn with these, the first for all
+                std::uint32_t drawn_as = 0; // the first of its bits, else itself
             };
             struct Signals
             {
@@ -118,7 +122,7 @@ namespace le::schematic
                 if (const auto it = signals.of.find(net); it != signals.of.end())
                     return &signals.all[it->second];
                 const std::uint32_t at = static_cast<std::uint32_t>(signals.all.size());
-                Signal signal{.nets = {net}};
+                Signal signal{.nets = {net}, .drawn_as = at};
                 signals.of.emplace(net, at);
                 const auto add = [&](NetId other)
                 {
@@ -299,7 +303,7 @@ namespace le::schematic
             {
                 std::unordered_map<PinId, std::pair<std::uint32_t, const ScenePin *>> at;
                 for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
-                    if (level.symbols[node].kind != SymbolKind::GROUP)
+                    if (level.symbols[node].kind != SymbolKind::GROUP || level.symbols[node].is_chain)
                         for (const ScenePin &pin : level.symbols[node].pins)
                             at.emplace(pin.pin, std::pair(node, &pin));
                 std::vector<SpineStep> steps;
@@ -369,7 +373,7 @@ namespace le::schematic
                         const GridPin at{node, pin.side, pin.row};
                         if (level.symbols[node].port.valid())
                             ports.emplace(pin.name, at);
-                        else if (level.symbols[node].kind != SymbolKind::GROUP)
+                        else if (level.symbols[node].kind != SymbolKind::GROUP || level.symbols[node].is_chain)
                             pins.emplace(pin.pin, at);
                     }
                 const auto find = [&](const OccurrenceOf<PinId> &pin) -> std::optional<GridPin>
@@ -417,57 +421,75 @@ namespace le::schematic
             {
                 struct Name
                 {
-                    ScenePin first;
-                    std::uint32_t count = 0;
                     std::map<std::pair<NetId, std::string>, ScenePin> on; // by net, or what it is tied to
                     std::map<std::pair<NetId, std::string>, NetId> net;
+                    std::map<std::pair<NetId, std::string>, std::vector<std::string>> bits; // such as D[3]
                 };
                 std::vector<std::pair<std::string, Name>> names;
                 std::unordered_map<std::string, std::size_t> found;
+                std::set<std::string> buses; // the members are bits of
                 for (const InstanceId member : members)
                 {
+                    const std::optional<BitName> bit = bit_name(root_.get_instance(member)->name, true);
+                    buses.insert(bit ? bit->base : "");
                     SceneSymbol each{.instance = member};
                     std::vector<NetId> each_nets;
                     add_pins(each, each_nets);
                     for (std::size_t i = 0; i < each.pins.size(); ++i)
                     {
-                        const ScenePin &pin = each.pins[i];
+                        ScenePin &pin = each.pins[i];
                         const auto [it, added] = found.emplace((pin.side == Side::RIGHT ? ">" : "<") + pin.name, names.size());
                         if (added)
-                            names.push_back({pin.name, {.first = pin}});
+                            names.push_back({pin.name, {}});
                         Name &name = names[it->second].second;
-                        ++name.count;
                         const Signal *signal = signal_of(signals, each_nets[i]);
                         const std::string tied_to = signal && !signal->tied_to.empty() ? signal->tied_to : pin.tied_to;
-                        const std::pair<NetId, std::string> key{signal && tied_to.empty() ? signal->name : NetId{}, tied_to};
+                        const std::pair<NetId, std::string> key{signal && tied_to.empty() ? signals.all[signal->drawn_as].name : NetId{}, tied_to};
                         const auto [on, first] = name.on.try_emplace(key, pin);
                         if (first)
                             name.net.emplace(key, each_nets[i]);
                         else
                             ++on->second.count;
+                        name.bits[key].push_back(pin.name + "[" + std::to_string(bit ? bit->index : 0) + "]");
                     }
                 }
+                const bool is_bus = buses.size() == 1 && !buses.contains("");
                 for (auto &[text, name] : names)
                 {
-                    std::uint32_t others = 0;
+                    const std::size_t first_pin = symbol.pins.size();
+                    const auto named = [&](ScenePin &pin, const std::vector<std::string> &bits)
+                    {
+                        if (is_bus)
+                            pin.member = range_name(bits).substr(pin.name.size());
+                    };
+                    std::vector<std::string> other_bits;
+                    std::optional<ScenePin> others;
                     for (const auto &[key, pin] : name.on)
                     {
                         const bool all_tied = name.on.size() == 1 && !key.second.empty();
                         if (!all_tied && !(key.first.valid() && pin_is_wired(signals, occurrence, members, key.first, pin.side)))
                         {
-                            others += pin.count;
+                            if (others)
+                                others->count += pin.count;
+                            else
+                                others = pin;
+                            other_bits.insert(other_bits.end(), name.bits.at(key).begin(), name.bits.at(key).end());
                             continue;
                         }
                         symbol.pins.push_back(pin);
+                        named(symbol.pins.back(), name.bits.at(key));
                         nets.push_back(name.net.at(key));
                     }
-                    if (others > 0)
+                    if (others)
                     {
-                        name.first.tied_to.clear();
-                        name.first.count = others;
-                        symbol.pins.push_back(name.first);
+                        others->tied_to.clear();
+                        symbol.pins.push_back(*std::move(others));
+                        named(symbol.pins.back(), other_bits);
                         nets.push_back({});
                     }
+                    // One for all of them needs no bits.
+                    if (symbol.pins.size() == first_pin + 1 && symbol.pins.back().count > 1)
+                        symbol.pins.back().member.clear();
                 }
             }
 
@@ -508,6 +530,178 @@ namespace le::schematic
                 return ports > 1;
             }
 
+            bool is_open(const Occurrence &occurrence, InstanceId instance) const { return contents_.is_open({instance, occurrence}) && inside(root_, instance).valid(); }
+
+            // Finds the signals that are drawn as one wire: those that lead to
+            // the same pins of the same symbols, where the bits of a bus are
+            // one pin and one port. None that the path takes.
+            void join_bits(Signals &signals, const Occurrence &occurrence, const std::vector<PortId> &ports,
+                           const std::unordered_map<InstanceId, std::vector<InstanceId>> &group_at, const std::unordered_set<PinId> &on_path) const
+            {
+                enum : std::uint8_t
+                {
+                    PORT,
+                    PORT_BUS,
+                    PIN,
+                    PATH,
+                };
+                using End = std::tuple<std::uint8_t, std::uint32_t, std::string>;
+                using Ends = std::map<End, std::uint32_t>; // with how often each is there
+                std::vector<Ends> ends;
+                const auto add = [&](NetId net, End end)
+                {
+                    const Signal *signal = signal_of(signals, net);
+                    if (!signal || !signal->tied_to.empty())
+                        return;
+                    ends.resize(signals.all.size());
+                    ++ends[static_cast<std::size_t>(signal - signals.all.data())][std::move(end)];
+                };
+                for (const PortId port : ports)
+                {
+                    const std::string &name = root_.get_port(port)->name;
+                    const std::optional<BitName> bit = occurrence.empty() ? bit_name(name) : std::nullopt;
+                    add(port_net(root_, port), bit ? End{PORT_BUS, is_output(root_.get_port(port)->direction), bit->base} : End{PORT, 0, name});
+                }
+                std::unordered_map<InstanceId, InstanceId> symbol_of;
+                for (const auto &[first, members] : group_at)
+                    for (const InstanceId member : members)
+                        symbol_of.emplace(member, first);
+                for (const InstanceId instance : contents_.instances(occurrence))
+                {
+                    const InstanceData *data = root_.get_instance(instance);
+                    if (!data || data->schematic != signals.schematic)
+                        continue;
+                    const auto group = symbol_of.find(instance);
+                    const bool takes_bits = group == symbol_of.end() && !is_open(occurrence, instance);
+                    for (const PinId pin : root_.get_instance_pins(instance))
+                    {
+                        const PinData &on = *root_.get_pin(pin);
+                        const std::optional<BitName> bit = takes_bits ? bit_name(on.name) : std::nullopt;
+                        // `[` keeps the bus d apart from a pin of that name.
+                        add(on.net, {PIN, (group == symbol_of.end() ? instance : group->second).index, bit ? bit->base + "[" : on.name});
+                        if (on_path.contains(pin))
+                            add(on.net, {PATH, pin.index, ""});
+                    }
+                }
+                std::map<Ends, std::vector<std::uint32_t>> alike;
+                for (std::uint32_t i = 0; i < ends.size(); ++i)
+                    if (!ends[i].empty())
+                        alike[std::move(ends[i])].push_back(i);
+                for (const auto &[key, bits] : alike)
+                {
+                    if (bits.size() < 2)
+                        continue;
+                    for (const std::uint32_t bit : bits)
+                        signals.all[bit].drawn_as = bits.front();
+                    signals.all[bits.front()].bits = bits;
+                }
+            }
+
+            // Makes the pins that are bits of a bus one, where their nets are.
+            void merge_bits(SceneSymbol &symbol, std::vector<NetId> &nets, Signals &signals) const
+            {
+                std::map<std::tuple<std::uint32_t, Side, std::string>, std::vector<std::size_t>> of_bus;
+                for (std::size_t i = 0; i < symbol.pins.size(); ++i)
+                    if (const std::optional<BitName> bit = bit_name(symbol.pins[i].name))
+                        if (const Signal *signal = signal_of(signals, nets[i]); signal && !signals.all[signal->drawn_as].bits.empty())
+                            of_bus[{signal->drawn_as, symbol.pins[i].side, bit->base}].push_back(i);
+                std::vector<bool> gone(symbol.pins.size());
+                for (const auto &[key, bits] : of_bus)
+                {
+                    if (bits.size() < 2)
+                        continue;
+                    ScenePin &first = symbol.pins[bits.front()];
+                    std::vector<std::string> names;
+                    for (const std::size_t bit : bits)
+                    {
+                        names.push_back(symbol.pins[bit].name);
+                        first.bits.push_back(symbol.pins[bit].pin);
+                        gone[bit] = bit != bits.front();
+                    }
+                    first.name = range_name(names);
+                }
+                std::size_t kept = 0;
+                for (std::size_t i = 0; i < gone.size(); ++i)
+                    if (!gone[i])
+                    {
+                        if (kept != i)
+                            symbol.pins[kept] = std::move(symbol.pins[i]);
+                        nets[kept++] = nets[i];
+                    }
+                symbol.pins.resize(kept);
+                nets.resize(kept);
+            }
+
+            // A register's bits may be cells of several sizes, and some with a
+            // set where others have a reset.
+            std::optional<CellLogic> logic_of_all(const std::vector<InstanceId> &members) const
+            {
+                std::optional<CellLogic> all;
+                for (const InstanceId member : members)
+                {
+                    const DesignData *design = root_.get_design(root_.get_instance(member)->reference_design);
+                    const CellLogic *logic = design ? logic_of(design->name) : nullptr;
+                    if (!logic)
+                        return std::nullopt;
+                    if (!all)
+                        all = *logic;
+                    else if (*all != *logic && !add_controls(*all, *logic))
+                        return std::nullopt;
+                }
+                return all;
+            }
+
+            // Gives a register the set and reset pins of another, unless a pin
+            // of both is marked in only one.
+            static bool add_controls(CellLogic &all, const CellLogic &logic)
+            {
+                if (all.kind != logic.kind || all.clock != logic.clock || (all.kind != CellLogic::Kind::FLOP && all.kind != CellLogic::Kind::LATCH))
+                    return false;
+                const auto has = [](const CellLogic &cell, const std::string &pin) { return pin == cell.clock || cell.sets.contains(pin) || cell.resets.contains(pin); };
+                for (const auto &[from, to] : {std::pair(&std::as_const(all), &logic), std::pair(&logic, &std::as_const(all))})
+                    for (const std::string &pin : from->active_low)
+                        if (has(*to, pin) && !to->active_low.contains(pin))
+                            return false;
+                all.sets.insert(logic.sets.begin(), logic.sets.end());
+                all.resets.insert(logic.resets.begin(), logic.resets.end());
+                all.active_low.insert(logic.active_low.begin(), logic.active_low.end());
+                return true;
+            }
+
+            void name_group(SceneSymbol &symbol) const
+            {
+                std::set<std::string> cells;
+                std::vector<std::string> names;
+                for (const InstanceId member : symbol.members)
+                {
+                    const InstanceData &data = *root_.get_instance(member);
+                    const DesignData *design = root_.get_design(data.reference_design);
+                    cells.insert(design ? design->name : data.reference_name.value_or(""));
+                    names.push_back(data.name);
+                }
+                const bool alike = cells.size() == 1 && !cells.begin()->empty();
+                symbol.reference = std::to_string(symbol.members.size()) + " " + (alike ? *cells.begin() : "cells");
+                symbol.name = range_name(names);
+            }
+
+            // A chain of buffers as one, with only the pins at its ends.
+            bool shape_chain(SceneSymbol &symbol, std::vector<NetId> &nets, GridNode &box)
+            {
+                const std::optional<BufferChain> chain = options_.logic ? buffer_chain(root_, *options_.logic, symbol.members) : std::nullopt;
+                if (!chain)
+                    return false;
+                symbol.is_chain = true;
+                const PinData &in = *root_.get_pin(chain->input), &out = *root_.get_pin(chain->output);
+                symbol.pins = {{.side = Side::LEFT, .pin = chain->input, .name = in.name}, {.side = Side::RIGHT, .pin = chain->output, .name = out.name}};
+                nets = {in.net, out.net};
+                const CellLogic buffer{.output = out.name,
+                                       .gates = {.shape = Gate::Shape::BUFFER, .inverted = chain->inverts, .inputs = {{.shape = Gate::Shape::PIN, .inputs = {}, .pin = in.name}}, .pin = {}}};
+                if (in.name != out.name && shape_gates(symbol, box, buffer, in.name))
+                    return true;
+                shape_box(symbol, box);
+                return true;
+            }
+
             // Returns the level's index. Its blocks' levels come after it, but
             // are laid out first, as they say how large the blocks are.
             std::uint32_t add_level(const Occurrence &occurrence, SchematicId schematic)
@@ -527,12 +721,24 @@ namespace le::schematic
                         pin.tied_to = signal->tied_to;
                         return;
                     }
+                    signal = &signals.all[signal->drawn_as];
                     if (!signal->used)
                     {
                         signal->used = true;
                         signal->index = static_cast<std::uint32_t>(level.nets.size());
                         SceneNet drawn{.net = signal->name, .nets = signal->nets, .name = root_.get_net(signal->name)->name};
                         std::ranges::iter_swap(drawn.nets.begin(), std::ranges::find(drawn.nets, drawn.net));
+                        std::vector<std::string> names;
+                        for (const std::uint32_t bit : signal->bits)
+                        {
+                            const Signal &each = signals.all[bit];
+                            drawn.bits.push_back(each.name);
+                            names.push_back(root_.get_net(each.name)->name);
+                            if (&each != signal)
+                                drawn.nets.insert(drawn.nets.end(), each.nets.begin(), each.nets.end());
+                        }
+                        if (!names.empty())
+                            drawn.name = range_name(names);
                         level.nets.push_back(std::move(drawn));
                         level.graph.nets.emplace_back();
                     }
@@ -548,22 +754,6 @@ namespace le::schematic
                     if (const PortData *data = root_.get_port(port); data && !is_supply(data->use))
                         if (occurrence.empty() ? contents_.ports().contains(port) : port_is_used(signals, occurrence, port))
                             ports.push_back(port);
-                std::size_t longest = 0;
-                for (const PortId port : ports)
-                    longest = std::max(longest, root_.get_port(port)->name.size());
-                for (const PortId port : ports)
-                {
-                    const PortData &data = *root_.get_port(port);
-                    const bool output = is_output(data.direction);
-                    const std::uint32_t node = static_cast<std::uint32_t>(level.symbols.size());
-                    SceneSymbol symbol{.kind = output ? SymbolKind::OUTPUT_PORT : SymbolKind::INPUT_PORT, .port = port, .name = data.name};
-                    symbol.pins.push_back({.side = output ? Side::LEFT : Side::RIGHT, .name = data.name});
-                    connect(port_net(root_, port), node, symbol.pins.back());
-                    level.symbols.push_back(std::move(symbol));
-                    // All as wide, so that an open block's reach its edge.
-                    level.graph.nodes.push_back({.width = text_width(longest) + 2, .rows = 1, .column = output ? Column::LAST : Column::FIRST});
-                }
-
                 const std::set<InstanceId> &shown = contents_.instances(occurrence);
                 const auto is_here = [&](InstanceId instance)
                 {
@@ -590,6 +780,53 @@ namespace le::schematic
                     group_at.emplace(members.front(), std::move(members));
                 }
 
+                if (contents_.joins_buses())
+                    join_bits(signals, occurrence, ports, group_at, on_path);
+
+                // Each port's symbol: itself, or the bits of a bus.
+                std::vector<std::vector<PortId>> port_symbols;
+                std::map<std::tuple<std::uint32_t, std::string, bool>, std::size_t> of_bus;
+                for (const PortId port : ports)
+                {
+                    const PortData &data = *root_.get_port(port);
+                    if (const Signal *signal = signal_of(signals, port_net(root_, port)); occurrence.empty() && signal && !signals.all[signal->drawn_as].bits.empty())
+                        if (const std::optional<BitName> bit = bit_name(data.name))
+                        {
+                            const auto [it, first] = of_bus.try_emplace({signal->drawn_as, bit->base, is_output(data.direction)}, port_symbols.size());
+                            if (!first)
+                            {
+                                port_symbols[it->second].push_back(port);
+                                continue;
+                            }
+                        }
+                    port_symbols.push_back({port});
+                }
+                const auto name_of = [&](const std::vector<PortId> &bits)
+                {
+                    std::vector<std::string> names;
+                    for (const PortId bit : bits)
+                        names.push_back(root_.get_port(bit)->name);
+                    return bits.size() == 1 ? names.front() : range_name(names);
+                };
+                std::size_t longest = 0;
+                for (const std::vector<PortId> &bits : port_symbols)
+                    longest = std::max(longest, name_of(bits).size());
+                for (const std::vector<PortId> &bits : port_symbols)
+                {
+                    const PortId port = bits.front();
+                    const PortData &data = *root_.get_port(port);
+                    const bool output = is_output(data.direction);
+                    const std::uint32_t node = static_cast<std::uint32_t>(level.symbols.size());
+                    SceneSymbol symbol{.kind = output ? SymbolKind::OUTPUT_PORT : SymbolKind::INPUT_PORT, .port = port, .name = name_of(bits)};
+                    if (bits.size() > 1)
+                        symbol.ports = bits;
+                    symbol.pins.push_back({.side = output ? Side::LEFT : Side::RIGHT, .name = symbol.name});
+                    connect(port_net(root_, port), node, symbol.pins.back());
+                    level.symbols.push_back(std::move(symbol));
+                    // All as wide, so that an open block's reach its edge.
+                    level.graph.nodes.push_back({.width = text_width(longest) + 2, .rows = 1, .column = output ? Column::LAST : Column::FIRST});
+                }
+
                 for (const InstanceId instance : shown)
                 {
                     if (!is_here(instance) || stood_for.contains(instance))
@@ -602,6 +839,8 @@ namespace le::schematic
                     const auto group = group_at.find(instance);
                     if (group == group_at.end())
                         add_pins(symbol, nets);
+                    if (group == group_at.end() && contents_.joins_buses() && !is_open(occurrence, instance))
+                        merge_bits(symbol, nets, signals);
 
                     GridNode box;
                     const OccurrenceOf<InstanceId> placed{instance, occurrence};
@@ -609,13 +848,14 @@ namespace le::schematic
                     {
                         symbol.kind = SymbolKind::GROUP;
                         symbol.members = group->second;
-                        merge_group(symbol, nets, symbol.members, signals, occurrence);
-                        const bool alike = std::ranges::all_of(symbol.members, [&](InstanceId member) { return root_.get_instance(member)->reference_design == data->reference_design; });
-                        symbol.reference = std::to_string(symbol.members.size()) + " " + (alike && !symbol.reference.empty() ? symbol.reference : "cells");
-                        symbol.name += " ..";
-                        shape_box(symbol, box);
-                        if (const CellLogic *logic = alike && design ? logic_of(design->name) : nullptr)
-                            mark_state_box(symbol, box, *logic);
+                        name_group(symbol);
+                        if (!shape_chain(symbol, nets, box))
+                        {
+                            merge_group(symbol, nets, symbol.members, signals, occurrence);
+                            shape_box(symbol, box);
+                            if (const std::optional<CellLogic> logic = logic_of_all(symbol.members))
+                                mark_state_box(symbol, box, *logic);
+                        }
                     }
                     else if (const SchematicId below = inside(root_, instance); !below.valid())
                     {
@@ -740,7 +980,7 @@ namespace le::schematic
         };
     }
 
-    std::string pin_label(const ScenePin &pin) { return pin.count > 1 ? pin.name + " x" + std::to_string(pin.count) : pin.name; }
+    std::string pin_label(const ScenePin &pin) { return pin.count > 1 && pin.member.empty() ? pin.name + " x" + std::to_string(pin.count) : pin.name + pin.member; }
 
     Scene build_scene(const Root &root, const Contents &contents, const SceneOptions &options)
     {

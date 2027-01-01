@@ -58,6 +58,8 @@ namespace le::schematic
         /// @brief Pins with a bubble on a box, or an `enable` with one: they
         /// act when 0, or a clock when it falls.
         std::set<std::string> active_low;
+        /// @brief The set and the reset pins of a FLOP or LATCH.
+        std::set<std::string> sets, resets;
 
         /// @brief A register, latch or clock gate.
         bool has_state() const { return kind != Kind::GATES && kind != Kind::MUX; }

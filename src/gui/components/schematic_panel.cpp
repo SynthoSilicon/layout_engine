@@ -84,7 +84,7 @@ namespace le::gui
                         const auto *instance = std::get_if<InstanceId>(&object.id);
                         const auto *port = std::get_if<PortId>(&object.id);
                         if ((instance && (symbol.instance == *instance || std::ranges::find(symbol.members, *instance) != symbol.members.end())) ||
-                            (port && symbol.port.valid() && symbol.port == *port))
+                            (port && symbol.port.valid() && (symbol.port == *port || std::ranges::find(symbol.ports, *port) != symbol.ports.end())))
                             return GridPoint{level.origin.x + level.layout.nodes[i].x, level.origin.y + level.layout.nodes[i].y};
                     }
             return std::nullopt;
@@ -96,7 +96,7 @@ namespace le::gui
             if (item.kind == SceneItem::Kind::NET)
             {
                 const SceneNet &net = level.nets[item.index];
-                return "net " + net.name + (net.pins_not_shown > 0 ? "\n" + std::to_string(net.pins_not_shown) + " pins not shown" : "") +
+                return "net " + net.name + (net.bits.empty() ? "" : "\n" + std::to_string(net.bits.size()) + " bits") + (net.pins_not_shown > 0 ? "\n" + std::to_string(net.pins_not_shown) + " pins not shown" : "") +
                        (net.leads_on ? "\ndouble-click to show the rest" : "");
             }
             const SceneSymbol &symbol = level.symbols[item.index];
@@ -112,6 +112,13 @@ namespace le::gui
             else if (symbol.kind == SymbolKind::GROUP)
                 text += "\ndouble-click to show each";
             return text;
+        }
+
+        // Whether a pin, or a bit of the bus it stands for, is in the selection.
+        bool pin_in(const std::set<SchematicObject> &selected, const Occurrence &occurrence, const ScenePin &pin)
+        {
+            return !selected.empty() && ((pin.pin.valid() && selected.contains({pin.pin, occurrence})) ||
+                                         std::ranges::any_of(pin.bits, [&](PinId bit) { return selected.contains({bit, occurrence}); }));
         }
 
         // The symbol beside another one: that whose middle is nearest to its.
@@ -216,9 +223,8 @@ namespace le::gui
             for (uint32_t i = 0; i < level.symbols.size(); ++i)
             {
                 const SceneSymbol &symbol = level.symbols[i];
-                const auto is_selected = [&](const SchematicObject &object) { return selected.contains(object); };
-                if (std::ranges::any_of(objects_of(scene, {SceneItem::Kind::SYMBOL, l, i}), is_selected) ||
-                    std::ranges::any_of(symbol.pins, [&](const ScenePin &pin) { return pin.pin.valid() && is_selected({pin.pin, level.occurrence}); }))
+                if (std::ranges::any_of(objects_of(scene, {SceneItem::Kind::SYMBOL, l, i}), [&](const SchematicObject &object) { return selected.contains(object); }) ||
+                    std::ranges::any_of(symbol.pins, [&](const ScenePin &pin) { return pin_in(selected, level.occurrence, pin); }))
                 {
                     const double x = level.origin.x + level.layout.nodes[i].x;
                     const double y = level.origin.y + level.layout.nodes[i].y - 1;
@@ -269,7 +275,12 @@ namespace le::gui
                 change = [&provider, instance] { return provider.toggle_schematic_block(instance); };
         }
         if (net)
-            change = [&provider, followed = OccurrenceOf<NetId>{level.nets[*net].net, level.occurrence}] { return provider.follow_schematic_net(followed); };
+        {
+            std::vector<OccurrenceOf<NetId>> followed;
+            for (const SchematicObject &each : objects_of(scene, {SceneItem::Kind::NET, item.level, *net}))
+                followed.push_back({std::get<NetId>(each.id), each.occurrence});
+            change = [&provider, followed = std::move(followed)] { return provider.follow_schematic_nets(followed); };
+        }
         if (!change)
             return;
         const SchematicObject keep = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, held}).front();
@@ -292,12 +303,25 @@ namespace le::gui
         if (item.kind == SceneItem::Kind::NET)
         {
             menu_.title = "net " + level.nets[item.index].name;
+            menu_.is_bus = !level.nets[item.index].bits.empty();
             held = level.graph.nets[item.index].pins.front().node;
         }
         else
         {
             const SceneSymbol &symbol = level.symbols[item.index];
             menu_.title = item.kind == SceneItem::Kind::PIN ? symbol.name + "/" + pin_label(symbol.pins[item.pin]) : symbol.name;
+            // One pin of a group's is what is on its net, not all of the group.
+            if (symbol.kind == SymbolKind::GROUP && item.kind == SceneItem::Kind::PIN)
+            {
+                const std::optional<uint32_t> net = net_at(level, item.index, item.pin);
+                menu_.can_trace = net.has_value();
+                if (net)
+                {
+                    menu_.objects = objects_of(scene, {SceneItem::Kind::NET, item.level, *net});
+                    menu_.is_bus = !level.nets[*net].bits.empty();
+                }
+            }
+            menu_.is_bus |= !symbol.ports.empty() || (item.kind == SceneItem::Kind::PIN && !symbol.pins[item.pin].bits.empty());
             menu_.can_hide = item.kind == SceneItem::Kind::SYMBOL && (!symbol.port.valid() || level.occurrence.empty());
         }
         menu_.keep = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, held}).front();
@@ -315,19 +339,25 @@ namespace le::gui
     {
         if (!ImGui::BeginPopup("schematic_menu"))
             return;
+        if (menu_.objects.empty())
+        {
+            draw_collapse_menu(provider, view);
+            ImGui::EndPopup();
+            return;
+        }
         ImGui::TextDisabled("%s", menu_.title.c_str());
         ImGui::Separator();
         const auto trace = [&](const char *label, bool fanin, bool all)
         {
-            if (!ImGui::MenuItem(label, nullptr, false, menu_.objects.size() == 1 && (!all || view.knows_registers)))
+            if (!ImGui::MenuItem(label, nullptr, false, menu_.can_trace && (!all || view.knows_registers)))
             {
                 if (all && !view.knows_registers)
                     ImGui::SetItemTooltip("Needs to know which cells are registers: schematic_read_liberty");
                 return;
             }
-            waiting_ = [this, &provider, object = menu_.objects.front(), keep = menu_.keep, at = menu_.at, fanin, all]
+            waiting_ = [this, &provider, objects = menu_.objects, keep = menu_.keep, at = menu_.at, fanin, all]
             {
-                const std::expected<bool, std::string> changed = provider.trace_in_schematic(object, fanin, all);
+                const std::expected<bool, std::string> changed = provider.trace_in_schematic(objects, fanin, all);
                 error_ = changed ? "" : changed.error();
                 if (!changed || !*changed)
                     return;
@@ -353,7 +383,32 @@ namespace le::gui
                     zoom_kept_for_ = version;
                 };
         }
+        if (menu_.is_bus)
+        {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Show each bit of every bus"))
+                waiting_ = [&provider] { provider.split_schematic_buses(); };
+        }
         ImGui::EndPopup();
+    }
+
+    void SchematicPanel::draw_collapse_menu(GuiProvider &provider, const GuiProvider::SchematicView &view)
+    {
+        const auto collapse = [&](const char *label, const schematic::CollapseOptions &options)
+        {
+            const bool needs_logic = options.registers || options.buffers;
+            if (ImGui::MenuItem(label, nullptr, false, !needs_logic || view.knows_registers))
+                waiting_ = [&provider, options] { provider.collapse_schematic(options); };
+            else if (needs_logic && !view.knows_registers)
+                ImGui::SetItemTooltip("Needs to know what cells do: schematic_read_liberty");
+        };
+        collapse("Collapse buses", {.buses = true, .registers = false, .buffers = false});
+        collapse("Collapse registers", {.buses = false, .registers = true, .buffers = false});
+        collapse("Collapse buffer chains", {.buses = false, .registers = false, .buffers = true});
+        collapse("Collapse all", {});
+        ImGui::Separator();
+        if (ImGui::MenuItem("Expand all"))
+            waiting_ = [&provider] { provider.expand_schematic(); };
     }
 
     void SchematicPanel::handle_keys(GuiProvider &provider, const GuiProvider::SchematicView &view)
@@ -433,6 +488,11 @@ namespace le::gui
                     fit(x0, y0, x1, y1);
                 else if (const std::optional<SceneItem> item = item_under_mouse(view))
                     open_menu(*view.scene, *item);
+                else
+                {
+                    menu_ = {};
+                    ImGui::OpenPopup("schematic_menu");
+                }
                 return;
             }
             std::vector<SceneItem> items;
@@ -578,7 +638,7 @@ namespace le::gui
                     if (shown(view, SchematicLayer::CELL_TYPES))
                         text(middle, y, 0.5f, kType, symbol.reference, node.width);
                     if (shown(view, SchematicLayer::CELL_NAMES))
-                        text(middle, y + kRowPitch * node.rows - 0.4, 0.5f, kName, symbol.name, node.width + 3);
+                        text(middle, y + kRowPitch * node.rows + (symbol.kind == SymbolKind::GROUP ? -0.05 : -0.4), 0.5f, kName, symbol.name, node.width + 3);
                 }
                 for (uint32_t p = 0; p < symbol.pins.size(); ++p)
                 {
@@ -586,7 +646,7 @@ namespace le::gui
                     const bool right = pin.side == Side::RIGHT;
                     const double px = x + (right ? node.width : 0);
                     const double py = y + kRowPitch * pin.row;
-                    const bool pin_selected = !selected.empty() && pin.pin.valid() && selected.contains({pin.pin, level.occurrence});
+                    const bool pin_selected = pin_in(selected, level.occurrence, pin);
                     if (pin_selected || hovered == SceneItem{SceneItem::Kind::PIN, l, i, p})
                         list.AddCircleFilled(to_screen(px, py), std::max(3.0f, static_cast<float>(scale_ * 0.3)), pin_selected ? kSelected : kHovered);
                     if (!texts)
@@ -616,18 +676,22 @@ namespace le::gui
                     }
                 };
                 const ImU32 color = is_selected ? kSelected : net.leads_on ? kNetLeadsOn : kNet;
-                wires(level.layout.nets[n].lines, color, is_selected ? 2 * thin : thin);
+                const float width = net.bits.empty() ? thin : 2.5f * thin;
+                wires(level.layout.nets[n].lines, color, is_selected ? 2 * width : width);
                 wires(net.on_path, kPath, 2 * thin);
                 if (is_hovered)
-                    wires(level.layout.nets[n].lines, kHovered, 3 * thin);
+                    wires(level.layout.nets[n].lines, kHovered, width + 2 * thin);
                 if (scale_ >= 3)
                     for (const GridPoint &point : level.layout.nets[n].junctions)
                         if (const ImVec2 at = to_screen(ox + point.x, oy + point.y); on_screen(at, at))
                             list.AddCircleFilled(at, std::max(2.0f, static_cast<float>(scale_ * 0.25)), color);
                 if (!texts)
                     continue;
-                // At its driver: how many pins aren't shown, and its name.
-                std::string words = net.pins_not_shown > 0 ? "+" + std::to_string(net.pins_not_shown) : std::string();
+                // At its driver: how many bits it is, how many pins aren't
+                // shown, and its name.
+                std::string words = net.bits.empty() ? "" : "/" + std::to_string(net.bits.size());
+                if (net.pins_not_shown > 0)
+                    words += (words.empty() ? "+" : " +") + std::to_string(net.pins_not_shown);
                 if (shown(view, SchematicLayer::NET_NAMES))
                     words += (words.empty() ? "" : " ") + net.name;
                 if (words.empty())
@@ -635,7 +699,7 @@ namespace le::gui
                 for (const schematic::GridPin &pin : level.graph.nets[n].pins)
                     if (pin.side == Side::RIGHT)
                     {
-                        const double px = ox + level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + 0.2;
+                        const double px = ox + level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2);
                         const double py = oy + level.layout.nodes[pin.node].y + kRowPitch * pin.row - 0.8;
                         if (const ImVec2 at = to_screen(px, py); on_screen(at, ImVec2(at.x + 20 * text_px, at.y)))
                             text(px, py, 0.0f, color, words);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "views.hpp"
+#include "schematic/collapse.hpp"
 #include "schematic/scene.hpp"
 
 #include <array>
@@ -117,6 +118,7 @@ namespace le::gui
                 size_t undo_limit = 0;
                 int max_concurrency = 0; // "CPUs"
                 bool confirm_overwrite = true; // ask before a Save overwrites a design file
+                schematic::RegisterSplit schematic_register_split; // what keeps a register's bits apart
                 size_t theme = 0;              // index into le::kThemes
             } settings;
 
@@ -260,11 +262,18 @@ namespace le::gui
         // These return whether the view shows anything else now.
         bool toggle_schematic_block(const OccurrenceOf<InstanceId> &block);
         bool ungroup_in_schematic(const OccurrenceOf<InstanceId> &member);
-        // Shows what else is on a net, the many cells of a large one grouped.
-        bool follow_schematic_net(const OccurrenceOf<NetId> &net);
-        // Adds what drives an object, or what it drives: the next cells, or all
+        // Collapses what is shown, or takes every group and bus apart. The
+        // options' `split` is the setting's.
+        bool collapse_schematic(const schematic::CollapseOptions &options);
+        bool expand_schematic();
+        // Shows each bit of its buses.
+        bool split_schematic_buses();
+        // Shows what else is on a net, or the nets of a bus, the many cells of a
+        // large one grouped.
+        bool follow_schematic_nets(const std::vector<OccurrenceOf<NetId>> &nets);
+        // Adds what drives objects, or what they drive: the next cells, or all
         // up to registers and ports. An error, for the user, when it can't.
-        std::expected<bool, std::string> trace_in_schematic(const SchematicObject &object, bool fanin, bool all);
+        std::expected<bool, std::string> trace_in_schematic(const std::vector<SchematicObject> &objects, bool fanin, bool all);
         // Hides an instance, a group's members or a port. The contents_version
         // without them, or 0 when nothing changed.
         uint64_t hide_in_schematic(const std::vector<SchematicObject> &objects);
@@ -314,6 +323,7 @@ namespace le::gui
         void set_label_min_size(double px);
         void set_label_max_size(double px);
         void set_confirm_overwrite(bool confirm);
+        void set_schematic_register_split(const schematic::RegisterSplit &split);
         // `theme` indexes le::kThemes.
         void set_theme(size_t theme);
         void save_settings(const std::string &path);

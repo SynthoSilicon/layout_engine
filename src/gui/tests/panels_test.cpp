@@ -765,6 +765,18 @@ TEST(Theme, TheSettingsPanelReadsAndQueuesTheTheme)
     EXPECT_EQ(session.queued(), "set_theme teal");
 }
 
+TEST(SchematicSettings, WhatKeepsARegistersBitsApartIsReadAndQueued)
+{
+    Session session;
+    le::gui::GuiProvider provider{session.handle};
+    const le::schematic::RegisterSplit split{.clock = true, .reset = true};
+    session.session.write().set_schematic_register_split(split);
+    provider.refresh();
+    EXPECT_EQ(provider.state().settings.schematic_register_split, split);
+    provider.set_schematic_register_split({.clock = true, .set = true});
+    EXPECT_EQ(session.queued(), "set_schematic_register_split {clock set}");
+}
+
 namespace
 {
     le::ReportTableData checks_table()

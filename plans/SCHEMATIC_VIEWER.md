@@ -21,8 +21,9 @@ Issue #573. A view of a netlist as a schematic, in the core.
    for others; registers and latches with their clock marked. Later: symbols for
    wider multiplexers and for cells with two outputs.
 5. **Collapsing.** Buses to one thick wire, the flip-flops of a bus to one
-   register, chains of buffers and inverter pairs to one symbol, each opening
-   again. This matters most for how a large block reads.
+   register, chains of buffers and inverters to one symbol, each opening
+   again. This matters most for how a large block reads. Asked for, not done on
+   opening a view. Later: the buses of an open block's ports.
 
 2 and 3 don't depend on 4. 5 needs 4 to know what a buffer or a register is.
 

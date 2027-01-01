@@ -45,6 +45,6 @@ namespace le::schematic
     std::vector<SceneItem> items_in(const Scene &scene, double x0, double y0, double x1, double y1, const std::function<bool(SchematicLayer)> &takes);
 
     /// @brief The netlist objects an item stands for: several for a group's
-    /// symbol, or a pin of one. Occurrences are from the Contents' top.
+    /// symbol, or a pin of one, and for the bits of a bus. Occurrences are from the Contents' top.
     std::vector<SchematicObject> objects_of(const Scene &scene, const SceneItem &item);
 }

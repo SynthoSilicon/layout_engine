@@ -21,7 +21,8 @@ namespace le::gui
     // zooms, F fits, the arrows pan. The middle button drags the drawing. A
     // double-click opens or closes a block, takes a group apart, or shows the
     // rest of a net. A right click on an object opens its menu: what drives it,
-    // what it drives, hide it. Draws into the current ImGui window.
+    // what it drives, hide it; one beside them, that which collapses buses,
+    // registers and buffer chains. Draws into the current ImGui window.
     class SchematicPanel
     {
     public:
@@ -39,6 +40,7 @@ namespace le::gui
         void double_click(GuiProvider &provider, const schematic::Scene &scene, const schematic::SceneItem &item);
         void open_menu(const schematic::Scene &scene, const schematic::SceneItem &item);
         void draw_menu(GuiProvider &provider, const GuiProvider::SchematicView &view);
+        void draw_collapse_menu(GuiProvider &provider, const GuiProvider::SchematicView &view);
         std::optional<schematic::SceneItem> item_under_mouse(const GuiProvider::SchematicView &view) const;
         void draw_scene(const GuiProvider::SchematicView &view, const std::optional<schematic::SceneItem> &hovered) const;
 
@@ -66,13 +68,15 @@ namespace le::gui
         };
         Drag drag_ = Drag::NONE;
         ImVec2 drag_start_;
-        // What the menu is for. It holds objects, not items: the scene may
+        // What the menu is for; the whole view without objects. It holds objects, not items: the scene may
         // change while it is open.
         struct Menu
         {
             std::string title;
             std::vector<SchematicObject> objects;
+            bool can_trace = true;
             bool can_hide = false;
+            bool is_bus = false;
             std::optional<SchematicObject> keep; // stays where it is, with keep_at_
             ImVec2 at;
             std::optional<SchematicObject> neighbour; // the same, when the object is hidden

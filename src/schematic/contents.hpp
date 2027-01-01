@@ -50,10 +50,24 @@ namespace le::schematic
         /// registers, as one symbol. Takes them out of the groups they are in.
         /// Says nothing of whether they are shown.
         void group(const Occurrence &occurrence, std::set<InstanceId> members);
+        /// @brief The same for many groups that have no member in common.
+        void group_all(const Occurrence &occurrence, std::vector<std::set<InstanceId>> groups);
         /// @brief Shows the members of an Instance's group each on its own.
         void ungroup(const OccurrenceOf<InstanceId> &member);
         /// @brief The groups in one occurrence, each of two or more.
         const std::vector<std::set<InstanceId>> &groups(const Occurrence &occurrence) const;
+
+        /// @brief Shows each member of every group on its own, and each bit of a
+        /// bus too.
+        void ungroup_all()
+        {
+            groups_.clear();
+            joins_buses_ = false;
+        }
+        /// @brief Draws bits of a bus that lead to the same symbols as one
+        /// port, pin and wire.
+        void set_joins_buses(bool joins) { joins_buses_ = joins; }
+        bool joins_buses() const { return joins_buses_; }
 
         /// @brief Draws the cells of a path, such as a timing path, in one row
         /// with the rest around them: the pins it goes through, in order, with
@@ -65,6 +79,8 @@ namespace le::schematic
         /// @brief The Instances shown in one occurrence of a Schematic.
         const std::set<InstanceId> &instances(const Occurrence &occurrence) const;
         const std::set<PortId> &ports() const { return ports_; }
+        /// @brief The occurrences that show Instances: the top and open blocks.
+        std::vector<Occurrence> occurrences() const;
         /// @brief How many Instances and Ports are shown, a group's members
         /// each counted.
         std::size_t size() const;
@@ -84,5 +100,6 @@ namespace le::schematic
         std::map<Occurrence, std::vector<std::set<InstanceId>>> groups_;
         std::set<PortId> ports_;
         std::vector<OccurrenceOf<PinId>> path_;
+        bool joins_buses_ = false;
     };
 }

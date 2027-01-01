@@ -14,6 +14,19 @@ What a schematic view shows, where it goes, and a picture of it. Links
 - `Contents::group`: Instances drawn as one symbol, such as a clock buffer's
   registers. Its pins are merged by name, one for each net wired to something
   else shown and one with a `count` for the rest.
+- `collapse.*` groups the registers of a bus and buffer chains, once, as shown
+  then; a group that is a chain (`buffer_chain`, asked anew for each scene) is
+  drawn as one buffer (`SceneSymbol::is_chain`). A chain hides an even number
+  of inverters, so its buffer never inverts: an odd one is left drawn at an
+  end. Chains on the path collapse too, its other cells never. Registers of one
+  bus are kept apart by their clock, set or reset nets only as
+  `CollapseOptions::split` says (the session's setting
+  `schematic_register_split`, all off by default); a pin with several nets is
+  then drawn once per net, named by its bits (`CK[3:0]`). Buses are a flag instead (`Contents::set_joins_buses`):
+  `join_bits` finds the nets with the same ends for each scene, where bits of a
+  bus pin or top port count as one end. One `SceneNet`, `ScenePin` or
+  `SceneSymbol` then stands for several (`bits`, `ports`): use `objects_of`. An
+  open block's pins and ports stay one by one, and a path's nets.
 - `Contents::set_path`: the pins of a route, such as a timing path's, from
   start to end. Its Instances are drawn in one row (`GridGraph::spine`), each
   wire of it a straight line; what is gone or not shown is left out.

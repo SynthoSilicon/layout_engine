@@ -1,7 +1,7 @@
 // Times building and laying out a schematic, and draws it.
 //
 //   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N |
-//                     --show FILE] [--group PIN] [--svg FILE] FILE.v|FILE.lef|FILE.lib ...
+//                     --show FILE] [--group PIN] [--collapse] [--svg FILE] FILE.v|FILE.lef|FILE.lib ...
 //
 // --top: the module, else one nothing instantiates. --open: opens the blocks
 // directly in it. --around: only that instance and the nearest N - 1 by
@@ -11,6 +11,7 @@
 // --group: the cells shown that have a pin of that name, such as CK, on one net
 // are one symbol.
 
+#include "../collapse.hpp"
 #include "../routes.hpp"
 #include "../scene.hpp"
 #include "../svg.hpp"
@@ -36,7 +37,7 @@ int main(int argc, char **argv)
     spdlog::set_level(spdlog::level::off); // its own errors are below
     std::string top_name, around, show, group, svg_file;
     std::size_t count = 40;
-    bool open = false;
+    bool open = false, collapsed = false;
     CellLogicLibrary logic;
     std::vector<std::string> verilog;
     Root root;
@@ -58,6 +59,8 @@ int main(int argc, char **argv)
             svg_file = value();
         else if (arg == "--open")
             open = true;
+        else if (arg == "--collapse")
+            collapsed = true;
         else if (arg.ends_with(".lib") || arg.ends_with(".lib.gz"))
         {
             if (const auto read = read_cell_logic(arg, logic); !read)
@@ -168,6 +171,9 @@ int main(int argc, char **argv)
         for (const auto &[net, members] : on)
             contents.group({}, members);
     }
+
+    if (collapsed)
+        collapse(root, logic, contents);
 
     const auto start = std::chrono::steady_clock::now();
     const Scene scene = build_scene(root, contents, {.logic = &logic});

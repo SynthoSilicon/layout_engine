@@ -219,6 +219,8 @@ int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add
 int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
 int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
 int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add);
+int schematic_collapse_cmd(int buses, int registers, int buffers);
+int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);
 int schematic_read_liberty_cmd(const std::vector<std::string> &objects);
@@ -336,6 +338,8 @@ double get_grid_spacing_um_command(int major);
 void set_grid_spacing_um_command(double minor_um, double major_um);
 bool get_confirm_overwrite_command();
 void set_confirm_overwrite_command(int confirm);
+const char *get_schematic_register_split_command();
+void set_schematic_register_split_command(int clock, int set, int reset);
 const char *get_theme_command();
 int set_theme_command(const char *name);
 int theme_count_command();

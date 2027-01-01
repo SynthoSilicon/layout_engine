@@ -136,18 +136,22 @@ namespace le::schematic
     std::vector<SchematicObject> objects_of(const Scene &scene, const SceneItem &item)
     {
         const SceneLevel &level = scene.levels[item.level];
+        const auto each_of = [&](const auto &ids)
+        {
+            std::vector<SchematicObject> objects;
+            for (const auto id : ids)
+                objects.push_back({id, level.occurrence});
+            return objects;
+        };
         if (item.kind == SceneItem::Kind::NET)
-            return {{level.nets[item.index].net, level.occurrence}};
+            return level.nets[item.index].bits.empty() ? each_of(std::vector{level.nets[item.index].net}) : each_of(level.nets[item.index].bits);
         const SceneSymbol &symbol = level.symbols[item.index];
         if (symbol.port.valid())
-            return {{symbol.port, level.occurrence}};
+            return symbol.ports.empty() ? each_of(std::vector{symbol.port}) : each_of(symbol.ports);
         if (symbol.kind == SymbolKind::GROUP)
-        {
-            std::vector<SchematicObject> members;
-            for (const InstanceId member : symbol.members)
-                members.push_back({member, level.occurrence});
-            return members;
-        }
+            return each_of(symbol.members);
+        if (item.kind == SceneItem::Kind::PIN && !symbol.pins[item.pin].bits.empty())
+            return each_of(symbol.pins[item.pin].bits);
         if (item.kind == SceneItem::Kind::PIN)
             return {{symbol.pins[item.pin].pin, level.occurrence}};
         return {{symbol.instance, level.occurrence}};

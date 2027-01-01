@@ -20,6 +20,9 @@
 
 namespace le::schematic
 {
+    /// @brief `net` and those that `assign`s join to it, in its Schematic.
+    std::vector<NetId> joined_nets(const Root &root, NetId net);
+
     /// @brief Somewhere a path goes: a cell's Pin, or one of the top's Ports.
     using PathPoint = std::variant<OccurrenceOf<PinId>, PortId>;
 

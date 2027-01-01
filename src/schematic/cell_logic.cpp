@@ -287,8 +287,10 @@ namespace le::schematic
                 {
                     if (name == "clocked_on" || name == "enable")
                         cell_.clocked_on = text;
-                    else if (name == "clear" || name == "preset")
-                        cell_.async.push_back(text);
+                    else if (name == "clear")
+                        cell_.clears.push_back(text);
+                    else if (name == "preset")
+                        cell_.presets.push_back(text);
                 }
                 else if (inside_ == Inside::PIN)
                 {
@@ -325,7 +327,7 @@ namespace le::schematic
                 bool is_latch = false;
                 bool gates_clock = false;
                 std::string clocked_on, gate_clock;
-                std::vector<std::string> async;
+                std::vector<std::string> clears, presets;
             };
 
             void finish_cell()
@@ -351,9 +353,14 @@ namespace le::schematic
                     logic.clock = clock;
                     if (falling)
                         logic.active_low.insert(clock);
-                    for (const std::string &each : cell_.async)
-                        if (const auto [pin, low] = only_pin(each); low)
-                            logic.active_low.insert(pin);
+                    for (const auto &[functions, pins] : {std::pair(&cell_.clears, &logic.resets), std::pair(&cell_.presets, &logic.sets)})
+                        for (const std::string &each : *functions)
+                            if (const auto [pin, low] = only_pin(each); !pin.empty())
+                            {
+                                pins->insert(pin);
+                                if (low)
+                                    logic.active_low.insert(pin);
+                            }
                     return logic.clock.empty() ? std::nullopt : std::optional(logic);
                 }
                 const Pin *output = nullptr;

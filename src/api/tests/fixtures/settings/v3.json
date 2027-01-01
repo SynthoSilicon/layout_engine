@@ -13,6 +13,11 @@
   "max_concurrency": 5,
   "placement_snap_mode": "manufacturing",
   "ruler_label_size_px": 14.0,
+  "schematic_register_split": {
+    "clock": true,
+    "reset": true,
+    "set": false
+  },
   "shape_snap_modes": {
     "path": "tracks",
     "polygon": "none",

@@ -811,7 +811,7 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # and wiring on a grid. ---
 add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp
     src/schematic/routes.cpp src/schematic/svg.cpp src/schematic/pick.cpp
-    src/schematic/cell_logic.cpp src/schematic/symbol_drawing.cpp)
+    src/schematic/cell_logic.cpp src/schematic/symbol_drawing.cpp src/schematic/bit_names.cpp src/schematic/collapse.cpp)
 # Its headers are included as "schematic/...".
 target_include_directories(schematic PUBLIC src)
 target_link_libraries(schematic PUBLIC database PRIVATE io)
@@ -1700,6 +1700,7 @@ add_executable(schematic_tests
     src/schematic/tests/svg_test.cpp
     src/schematic/tests/pick_test.cpp
     src/schematic/tests/cell_logic_test.cpp
+    src/schematic/tests/collapse_test.cpp
     src/schematic/tests/symbol_drawing_test.cpp
 )
 target_link_libraries(schematic_tests PRIVATE schematic io GTest::gtest_main)

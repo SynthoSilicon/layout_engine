@@ -576,3 +576,123 @@ TEST_F(PanelTest, DrawsAfterTheObjectsAreGone)
     frame();
     EXPECT_EQ(symbol_names(scene()), Names{"r1"});
 }
+
+namespace
+{
+    // Two blocks with a bus of two bits between them, and two buffers in a row.
+    struct BusPanelTest : PanelTest
+    {
+        BusPanelTest()
+        {
+            WriteView view = session.write();
+            const DesignId block = view.create_design({.library = view.root().get_design(top_design)->library, .name = "bus_block"}).value();
+            const SchematicId below = view.create_schematic({.design = block}).value();
+            const auto net = [&](const std::string &name) { return view.create_net({.schematic = top, .name = name}).value(); };
+            for (int i = 0; i < 2; ++i)
+            {
+                const std::string bit = "[" + std::to_string(i) + "]";
+                EXPECT_TRUE(view.create_port({.schematic = below, .name = "a" + bit, .direction = SignalDirection::INPUT}).has_value());
+                EXPECT_TRUE(view.create_port({.schematic = below, .name = "z" + bit, .direction = SignalDirection::OUTPUT}).has_value());
+            }
+            const InstanceId from = view.create_instance({.schematic = top, .name = "from", .reference_design = block}).value();
+            const InstanceId to = view.create_instance({.schematic = top, .name = "to", .reference_design = block}).value();
+            for (int i = 0; i < 2; ++i)
+            {
+                const std::string bit = "[" + std::to_string(i) + "]";
+                const NetId on = net("m" + bit);
+                EXPECT_TRUE(view.create_pin({.instance = from, .name = "z" + bit, .net = on}).has_value());
+                EXPECT_TRUE(view.create_pin({.instance = to, .name = "a" + bit, .net = on}).has_value());
+            }
+            const DesignId buf = design(view.root(), "BUF");
+            const NetId between = net("between");
+            const InstanceId b0 = view.create_instance({.schematic = top, .name = "b0", .reference_design = buf}).value();
+            const InstanceId b1 = view.create_instance({.schematic = top, .name = "b1", .reference_design = buf}).value();
+            EXPECT_TRUE(view.create_pin({.instance = b0, .name = "A", .net = net("b_in")}).has_value());
+            EXPECT_TRUE(view.create_pin({.instance = b0, .name = "Z", .net = between}).has_value());
+            EXPECT_TRUE(view.create_pin({.instance = b1, .name = "A", .net = between}).has_value());
+            EXPECT_TRUE(view.create_pin({.instance = b1, .name = "Z", .net = net("b_out")}).has_value());
+        }
+        // The middle of the first line of a net.
+        ImVec2 on_net(const std::string &name)
+        {
+            const SceneLevel &level = scene().levels.front();
+            const auto n = static_cast<size_t>(std::ranges::find(level.nets, name, &SceneNet::name) - level.nets.begin());
+            if (n == level.nets.size() || level.layout.nets[n].lines.empty())
+            {
+                ADD_FAILURE() << "no net " << name;
+                return {};
+            }
+            const GridLine line = level.layout.nets[n].lines.front();
+            return panel.to_screen((line.a.x + line.b.x) / 2.0, (line.a.y + line.b.y) / 2.0);
+        }
+    };
+}
+
+TEST_F(BusPanelTest, TheMenuBesideTheObjectsCollapsesAndExpands)
+{
+    show({"from", "to", "b0", "b1"});
+    frame();
+    const ImVec2 corner{14, 14};
+    choose(corner, 2, 0, false); // buffer chains: what cells do isn't known
+    EXPECT_EQ(scene().levels.front().symbols.size(), 4u);
+    click({790, 590});
+    CellLogicLibrary logic;
+    ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+    session.write().set_cell_logic(logic);
+    frame();
+
+    choose(corner, 0, 0, false);
+    EXPECT_TRUE(session.read().schematic_contents().joins_buses());
+    EXPECT_EQ(scene().levels.front().symbols.size(), 4u);
+    choose(corner, 2, 0, false);
+    EXPECT_EQ(scene().levels.front().symbols.size(), 3u);
+    choose(corner, 4, 1, false);
+    EXPECT_FALSE(session.read().schematic_contents().joins_buses());
+    EXPECT_EQ(scene().levels.front().symbols.size(), 4u);
+    choose(corner, 3, 0, false);
+    EXPECT_TRUE(session.read().schematic_contents().joins_buses());
+    EXPECT_EQ(scene().levels.front().symbols.size(), 3u);
+}
+
+TEST_F(BusPanelTest, ABusIsAllOfItsBits)
+{
+    show({"from"});
+    provider.collapse_schematic({.registers = false, .buffers = false});
+    EXPECT_FALSE(provider.collapse_schematic({.registers = false, .buffers = false}));
+    frame();
+    // Selected, and followed by a double-click.
+    const ImVec2 at = on_net("m[1:0]");
+    click(at);
+    EXPECT_EQ(selected().size(), 2u);
+    double_click(at);
+    ASSERT_EQ(symbol_names(scene()), (Names{"from", "to"}));
+    EXPECT_EQ(scene().levels.front().nets.size(), 1u);
+    // Traced: the pins of `to` lead back to `from`.
+    show({"to"});
+    provider.collapse_schematic({.registers = false, .buffers = false});
+    frame();
+    choose(on_net("m[1:0]"), 0, 1);
+    EXPECT_EQ(symbol_names(scene()), (Names{"from", "to"}));
+    // And each bit on its own again.
+    choose(on_net("m[1:0]"), 4, 2);
+    EXPECT_EQ(scene().levels.front().nets.size(), 2u);
+}
+
+// A pin of a group is traced from its net, not from all the group's cells.
+TEST_F(BusPanelTest, TheMenuOfAGroupsPinIsOfItsNet)
+{
+    show({"r1", "r2", "b"});
+    Contents contents = session.read().schematic_contents();
+    contents.group({}, {instance("r1").id, instance("r2").id});
+    session.write().set_schematic_contents(contents);
+    frame();
+    const SceneLevel &level = scene().levels.front();
+    const auto group = static_cast<size_t>(std::ranges::find(level.symbols, SymbolKind::GROUP, &SceneSymbol::kind) - level.symbols.begin());
+    ASSERT_LT(group, level.symbols.size());
+    const auto clock = std::ranges::find(level.symbols[group].pins, "CK", &ScenePin::name);
+    ASSERT_NE(clock, level.symbols[group].pins.end());
+    const GridPoint at = level.layout.nodes[group];
+    choose(panel.to_screen(at.x, at.y + kRowPitch * clock->row), 0, 1);
+    // c is driven by b, which is shown: r0, which drives r1's D, isn't added.
+    EXPECT_EQ(scene().levels.front().symbols.size(), 2u);
+}
