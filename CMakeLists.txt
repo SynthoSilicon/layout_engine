@@ -810,7 +810,7 @@ target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 # --- schematic: what a schematic view shows of a netlist, and its placement
 # and wiring on a grid. ---
 add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp
-    src/schematic/routes.cpp src/schematic/svg.cpp)
+    src/schematic/routes.cpp src/schematic/svg.cpp src/schematic/pick.cpp)
 # Its headers are included as "schematic/...".
 target_include_directories(schematic PUBLIC src)
 target_link_libraries(schematic PUBLIC database)
@@ -918,6 +918,7 @@ add_library(gui STATIC
     src/gui/components/library_browser.cpp
     src/gui/components/property_viewer.cpp
     src/gui/components/reports_panel.cpp
+    src/gui/components/schematic_panel.cpp
     src/gui/components/layer_manager.cpp
     src/gui/components/mode_selector.cpp
     src/gui/components/mode_toolbar.cpp
@@ -1667,9 +1668,10 @@ endif()
 
 # --- gui_tests: the GUI module's parts that run headless (panels, the
 # extension GUI SDK) - Dear ImGui with no window or backend. ---
-add_executable(gui_tests src/gui/tests/panels_test.cpp)
+add_executable(gui_tests src/gui/tests/panels_test.cpp src/gui/tests/schematic_panel_test.cpp)
 target_link_libraries(gui_tests PRIVATE gui GTest::gtest_main)
-target_compile_definitions(gui_tests PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
+target_compile_definitions(gui_tests PRIVATE LE_FONT_DIR="${LE_FONT_DIR}"
+    SCHEMATIC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures")
 gtest_discover_tests(gui_tests)
 
 # --- pipelines_tests: the pipelines module's own test binary, separate
@@ -1695,6 +1697,7 @@ add_executable(schematic_tests
     src/schematic/tests/scene_test.cpp
     src/schematic/tests/routes_test.cpp
     src/schematic/tests/svg_test.cpp
+    src/schematic/tests/pick_test.cpp
 )
 target_link_libraries(schematic_tests PRIVATE schematic GTest::gtest_main)
 gtest_discover_tests(schematic_tests)

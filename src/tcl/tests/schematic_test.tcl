@@ -93,6 +93,53 @@ check_error "no source" {schematic_show_clock {}} "*expected the clock's source*
 check_error "a source off any net" {schematic_show_clock instance:b} "*is not a net*"
 check_error "an unknown gate" {schematic_show_clock port:clk -through design:nope} "*unknown design*nope*"
 
+# Blocks in place, and what they showed kept while they are closed.
+schematic_show {instance:u instance:b}
+schematic_open instance:u
+check "opened" {instance:b instance:u instance:u/b instance:u/r0 instance:u/r1} [schematic_objects]
+schematic_hide instance:u/b
+schematic_close instance:u
+check "closed" {instance:b instance:u} [schematic_objects]
+schematic_open instance:u
+check "opened as it was" {instance:b instance:u instance:u/r0 instance:u/r1} [schematic_objects]
+check_error "a cell opened" {schematic_open instance:b} "schematic_open: *instance:b*is not an instance with*"
+check_error "a net closed" {schematic_close net:c} "schematic_close: *net:c*is not*"
+check_error "no block" {schematic_open} "*expected one list*"
+
+# Selected as layout objects are, by the name of their place in the hierarchy.
+select {instance:u/r0 net:c pin:r0/D port:clk}
+select net:c
+check "selected" {instance:u/r0 net:c pin:r0/D port:clk} [get_selection]
+check "nothing of it to delete" 0 [delete_selected_pieces]
+# In another schematic those names are of other objects, or of none.
+open_design block -view schematic
+check "another schematic's not named" {} [get_selection]
+current_schematic $top
+check "named again" {instance:u/r0 net:c pin:r0/D port:clk} [get_selection]
+check_error "an unknown net" {select net:nope} "*nope*"
+deselect_all
+check "none" {} [get_selection]
+
+check "names shown" true [schematic_visible pins]
+check "net names not" false [schematic_visible net_names]
+schematic_visible net_names true
+check "until asked for" true [schematic_visible net_names]
+schematic_visible net_names no
+schematic_selectable nets false
+check "nets not selected" false [schematic_selectable nets]
+schematic_selectable nets true
+check_error "an unknown row" {schematic_visible gates} "*unknown row*gates*"
+check_error "a row without objects" {schematic_selectable net_names} "*unknown row*"
+check_error "not a boolean" {schematic_visible nets maybe} "*expected true or false*"
+check_error "no row" {schematic_visible} "*expected a row*"
+
+current_schematic $block
+check "opens a design" design:top [open_design top -view schematic]
+check "makes it current" $top [current_schematic]
+check "and shows it all" 10 [llength [schematic_objects]]
+check_error "one without a netlist" {open_design DFF -view schematic} "*no Instances*"
+check_error "an unknown view" {open_design top -view netlist} "*not supported*"
+
 # Another schematic made current: the view stays, adding to it is refused.
 current_schematic $block
 check "of another schematic" {} [schematic_objects]
@@ -103,10 +150,14 @@ check "a new view" instance:b [schematic_objects]
 # A deleted object is gone from the view, and back when that is undone.
 current_schematic $top
 schematic_show {instance:r0 instance:r1}
+select {instance:r0 pin:r0/D instance:r1}
 le_repl_eval {delete_instance instance:r0}
 check "one deleted" instance:r1 [schematic_objects]
+check "and not in the selection" {instance:r1} [get_selection]
 undo
 check "and undone" {instance:r0 instance:r1} [schematic_objects]
+check "selected again" {instance:r0 pin:r0/D instance:r1} [get_selection]
+deselect_all
 
 check_error "a file that can't be written" {schematic_write_svg /nowhere/x.svg} "*can't write*"
 puts "all schematic view checks passed"

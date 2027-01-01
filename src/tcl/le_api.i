@@ -210,6 +210,7 @@ long long design_by_name(const char *name);
 const char *technology_id();
 int set_current_design_abstract_cmd(long long design_id);
 int set_current_design_layout_cmd(long long design_id);
+int open_schematic_cmd(long long design_id);
 void zoom_cmd(double factor);
 void zoom_area_cmd(double ll_x_um, double ll_y_um, double ur_x_um, double ur_y_um, int padding_px);
 void set_layer_visible_cmd(const char *layer_name, bool visible);
@@ -218,6 +219,8 @@ int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add
 int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
 int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
+int schematic_open_cmd(const std::vector<std::string> &objects, int open);
+int schematic_layer_cmd(const char *name, int selectable, int value);
 int schematic_objects_cmd();
 const char *schematic_objects_at_cmd(int index);
 int schematic_write_svg_cmd(const char *path);

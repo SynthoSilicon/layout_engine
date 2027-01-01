@@ -16,19 +16,9 @@ namespace le::schematic
 
         // The end of a name too long for its place, which tells more than its start.
         std::string tail(const std::string &name, std::size_t most) { return name.size() <= most ? name : ".." + name.substr(name.size() + 2 - most); }
-
-        std::size_t pins_shown(const SceneLevel &level, std::size_t net)
-        {
-            std::size_t total = 0;
-            for (const GridPin &at : level.graph.nets[net].pins)
-                for (const ScenePin &pin : level.symbols[at.node].pins)
-                    if (pin.pin.valid() && pin.side == at.side && pin.row == at.row)
-                        total += pin.count;
-            return total;
-        }
     }
 
-    std::string svg(const Root &root, const Scene &scene)
+    std::string svg(const Scene &scene)
     {
         constexpr int kScale = 10;
         std::ostringstream svg;
@@ -78,11 +68,11 @@ namespace le::schematic
             {
                 const char *color = level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
                 // How many pins it has that aren't shown, at its driver.
-                if (const std::size_t all = root.get_net_pins(level.nets[n].net).size(), shown = pins_shown(level, n); all > shown)
+                if (level.nets[n].pins_not_shown > 0)
                     for (const GridPin &pin : level.graph.nets[n].pins)
                         if (pin.side == Side::RIGHT)
                             text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + 0.2, level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
-                                 "#c06a00", "+" + std::to_string(all - shown));
+                                 "#c06a00", "+" + std::to_string(level.nets[n].pins_not_shown));
                 const auto wire = [&](const GridLine &line, const char *stroke, double width)
                 {
                     svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << stroke

@@ -1597,6 +1597,7 @@ struct LeHandle
         void select(le::PlacementId placement_id) { select_object(SelectedObject{placement_id}); }
         void select(le::RegionId region_id) { select_object(SelectedObject{region_id}); }
         void select(const le::RenderedObject &object) { select_object(SelectedObject{object}); }
+        void select(const le::SchematicObject &object) { select_object(SelectedObject{object}); }
 
         void deselect(le::ShapeId shape_id, le::PieceKind piece_kind = le::PieceKind::RECT, size_t piece_index = 0)
         {
@@ -1607,6 +1608,7 @@ struct LeHandle
         void deselect(le::PlacementId placement_id) { deselect_object(SelectedObject{placement_id}); }
         void deselect(le::RegionId region_id) { deselect_object(SelectedObject{region_id}); }
         void deselect(const le::RenderedObject &object) { deselect_object(SelectedObject{object}); }
+        void deselect(const le::SchematicObject &object) { deselect_object(SelectedObject{object}); }
 
         void clear_selection()
         {
@@ -1859,9 +1861,43 @@ struct LeHandle
         // a build without an extension doesn't lose its settings.
         std::string unknown_extension_settings_json;
 
-        /// @brief What the schematic view shows. Session state: neither
-        /// undoable nor saved.
-        le::schematic::Contents schematic_contents;
+        // --- The schematic view ---
+        // Session state: neither undoable nor saved.
+
+        /// @brief What the schematic view shows.
+        const le::schematic::Contents &schematic_contents() const { return schematic_contents_; }
+        void set_schematic_contents(le::schematic::Contents contents)
+        {
+            schematic_contents_ = std::move(contents);
+            ++schematic_version_;
+        }
+        /// @brief Bumped each time the contents are set.
+        uint64_t schematic_version() const { return schematic_version_; }
+
+        bool is_schematic_layer_visible(le::SchematicLayer layer) const { return schematic_visible_.at(static_cast<size_t>(layer)); }
+        void set_schematic_layer_visible(le::SchematicLayer layer, bool visible) { schematic_visible_.at(static_cast<size_t>(layer)) = visible; }
+        bool is_schematic_layer_selectable(le::SchematicLayer layer) const { return schematic_selectable_.at(static_cast<size_t>(layer)); }
+        void set_schematic_layer_selectable(le::SchematicLayer layer, bool selectable)
+        {
+            if (le::kSchematicLayers.at(static_cast<size_t>(layer)).selectable)
+                schematic_selectable_.at(static_cast<size_t>(layer)) = selectable;
+        }
+
+    private:
+        static std::array<bool, le::kSchematicLayers.size()> schematic_layer_defaults(bool le::SchematicLayerInfo::*flag)
+        {
+            std::array<bool, le::kSchematicLayers.size()> values{};
+            for (const le::SchematicLayerInfo &info : le::kSchematicLayers)
+                values[static_cast<size_t>(info.layer)] = info.*flag;
+            return values;
+        }
+
+        le::schematic::Contents schematic_contents_;
+        uint64_t schematic_version_ = 0;
+        std::array<bool, le::kSchematicLayers.size()> schematic_visible_ = schematic_layer_defaults(&le::SchematicLayerInfo::visible_by_default);
+        std::array<bool, le::kSchematicLayers.size()> schematic_selectable_ = schematic_layer_defaults(&le::SchematicLayerInfo::selectable);
+
+    public:
 #include "generated/api/handle_fields.inc"
 };
 

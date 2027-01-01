@@ -141,6 +141,8 @@ int set_current_design_abstract_cmd(long long design_id);
 /// @brief Opens Design `design_id`'s Layout instead (one view is open at a
 /// time), scoping later Layout searches to it.
 int set_current_design_layout_cmd(long long design_id);
+/// @brief `open_design -view schematic`: WriteView::open_schematic.
+int open_schematic_cmd(long long design_id);
 
 /// @brief `zoom -factor <f>`: scales by (1 + factor), positive in, about
 /// the viewport's center (a script has no mouse to zoom about).
@@ -176,6 +178,12 @@ int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add
 int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
 int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
+/// @brief Opens blocks in place, or closes them.
+int schematic_open_cmd(const std::vector<std::string> &objects, int open);
+/// @brief Whether a row of the schematic view (le::kSchematicLayers) is shown,
+/// or with `selectable` can be selected, first set to `value` unless that is
+/// negative; -1 for an unknown row, or one without objects to select.
+int schematic_layer_cmd(const char *name, int selectable, int value);
 /// @brief How many Instances and Ports the schematic view shows, read back
 /// with schematic_objects_at_cmd.
 int schematic_objects_cmd();

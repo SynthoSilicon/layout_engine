@@ -13,8 +13,8 @@ Issue #573. A view of a netlist as a schematic, in the core.
    of levels or up to registers and ports.
 3. **Drawing and the window.** Opened from the library browser beside the
    Abstract and Layout; pan, zoom, fit, selection shared with Tcl and the
-   Property Viewer, double-click to open a block or follow a net. Image export
-   without a window. The Layers panel shows the rows of the view in front
+   Property Viewer, double-click to open a block, take a group apart or show
+   the rest of a net. The Layers panel shows the rows of the view in front
    (cells, ports, nets, labels, ...).
 4. **Symbols from functions.** Reads each cell's functions from Liberty files;
    a drawn gate for each function that is one, a box labelled with its function

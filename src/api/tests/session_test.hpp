@@ -324,6 +324,8 @@ namespace le::test
                 }
                 else if constexpr (std::is_same_v<Entry, RenderedObject>)
                     return object_id(entry);
+                else if constexpr (std::is_same_v<Entry, SchematicObject>)
+                    return std::visit([](auto id) -> ObjectId { return id; }, entry.id);
                 else
                     return entry;
             },

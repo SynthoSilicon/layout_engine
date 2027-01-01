@@ -105,3 +105,17 @@ TEST(SchematicContents, RemovingTakesOutOfGroups)
     contents.remove(OccurrenceOf<InstanceId>{design.block, {}});
     EXPECT_EQ(contents, Contents(design.top));
 }
+
+TEST(SchematicContents, SizeCountsWhatIsShown)
+{
+    TwoLevels design;
+    Contents contents(design.top);
+    EXPECT_EQ(contents.size(), 0u);
+    contents.add_all(design.root);
+    EXPECT_EQ(contents.size(), 4u); // two cells and two ports
+    const OccurrenceOf<InstanceId> block{design.block, {}};
+    ASSERT_TRUE(contents.open(design.root, block));
+    EXPECT_EQ(contents.size(), 6u);
+    contents.close(block); // what is in it is remembered, not shown
+    EXPECT_EQ(contents.size(), 4u);
+}

@@ -132,6 +132,11 @@ namespace le
         /// @brief Only when valid(): what the schematic view shows. Its ids
         /// aren't validated: some may be gone.
         const schematic::Contents &schematic_contents() const;
+        /// @brief Bumped each time those contents are set.
+        uint64_t schematic_version() const;
+        /// @brief The schematic view's rows in the Layers panel.
+        bool schematic_layer_visible(SchematicLayer layer) const;
+        bool schematic_layer_selectable(SchematicLayer layer) const;
         /// @brief Only when valid(): every ruler, the one being drawn (if any) last.
         std::span<const Ruler> rulers() const;
         /// @brief Only when valid(): what the design view shows and where.
@@ -457,12 +462,23 @@ namespace le
         /// @brief What the schematic view shows. Its ids aren't validated:
         /// some may be gone.
         const schematic::Contents &schematic_contents() const;
+        uint64_t schematic_version() const;
+        bool schematic_layer_visible(SchematicLayer layer) const;
+        bool schematic_layer_selectable(SchematicLayer layer) const;
         /// @brief Changes what the schematic view shows; not undoable.
         /// schematic/routes.hpp fills a Contents with a path or a clock.
         void set_schematic_contents(schematic::Contents contents);
+        /// @brief Shows `design`'s Schematic in the schematic view, and makes
+        /// it the current one: all of it, its blocks closed, or only its Ports
+        /// when it has too many Instances to read. An error without one, or
+        /// without Instances in it.
+        std::expected<void, std::string> open_schematic(DesignId design);
+        void set_schematic_layer_visible(SchematicLayer layer, bool visible);
+        /// @brief Does nothing for a layer without objects of its own.
+        void set_schematic_layer_selectable(SchematicLayer layer, bool selectable);
         /// @brief Selects every piece of a Shape, Wire, Route or
-        /// PhysicalPort, or a whole Row, Placement or Region, adding to the
-        /// selection; an error if it doesn't exist or has no geometry.
+        /// PhysicalPort, or a whole Row, Placement, Region, Instance, Net,
+        /// Pin or Port, adding to the selection; an error if it doesn't exist or has no geometry.
         std::expected<void, std::string> select(SelectableObject object);
         /// @brief Adds one entry - a single piece, or a whole Row, Placement
         /// or Region - to the selection; an error if it doesn't exist.

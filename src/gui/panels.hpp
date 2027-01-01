@@ -35,6 +35,7 @@ namespace le::gui
         DockSlot slot = DockSlot::RIGHT;
         std::function<void()> draw;
         bool open = true;
+        bool to_front = false; // its tab is brought to the front when next drawn
 
         /// @brief The ImGui window name: the title, plus "###id" when they differ.
         std::string imgui_name() const { return title == id ? title : title + "###" + id; }

@@ -233,8 +233,36 @@ namespace le::gui
         }
     }
 
+    namespace
+    {
+        // The schematic window's rows, instead of the layout's.
+        void draw_schematic_layers(GuiProvider &provider)
+        {
+            if (!begin_section_table("layer_manager_schematic"))
+                return;
+            draw_header_row();
+            const std::vector<GuiProvider::FilterRow> rows = provider.schematic_layers();
+            for (size_t i = 0; i < rows.size(); ++i)
+            {
+                const GuiProvider::FilterRow &row = rows[i];
+                std::string label = row.value;
+                std::ranges::replace(label, '_', ' ');
+                draw_toggle_row(
+                    row.value.c_str(), [&] { ImGui::TextUnformatted(label.c_str()); }, row.visible, row.selectable,
+                    [&](bool value) { provider.set_schematic_layer_visible(row.value, value); },
+                    [&](bool value) { provider.set_schematic_layer_selectable(row.value, value); }, kSchematicLayers[i].selectable);
+            }
+            ImGui::EndTable();
+        }
+    }
+
     void draw_layer_manager(GuiProvider &provider)
     {
+        if (provider.schematic_in_front())
+        {
+            draw_schematic_layers(provider);
+            return;
+        }
         const GuiProvider::State &state = provider.state();
 
         // Pseudo-rows with no physical Technology Layer of their own

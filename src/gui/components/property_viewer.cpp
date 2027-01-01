@@ -81,7 +81,7 @@ namespace le::gui
         // tree above onto it.
         void draw_object_detail(
             GuiProvider &provider, std::optional<ObjectId> &current, const char *filter, bool show_hidden,
-            std::vector<ObjectId> &hierarchy)
+            std::vector<ObjectId> &hierarchy, const Occurrence &occurrence)
         {
             if (!current)
             {
@@ -103,7 +103,7 @@ namespace le::gui
             ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
 
-            const std::vector<PropertyValue> properties = provider.properties(*current);
+            const std::vector<PropertyValue> properties = provider.properties(*current, occurrence);
             for (size_t i = 0; i < properties.size(); ++i)
             {
                 const PropertyValue &property = properties[i];
@@ -252,6 +252,6 @@ namespace le::gui
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##property_viewer_filter", "Filter properties", filter_buf, sizeof(filter_buf));
 
-        draw_object_detail(provider, current, filter_buf, show_hidden, hierarchy);
+        draw_object_detail(provider, current, filter_buf, show_hidden, hierarchy, provider.selected_occurrence(current_index));
     }
 }

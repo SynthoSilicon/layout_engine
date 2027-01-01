@@ -66,19 +66,23 @@ namespace le::gui
             {
                 return true;
             }
+            if (design.has_schematic && contains_ignore_case("Schematic", filter))
+            {
+                return true;
+            }
             return false;
         }
 
         // One Design row - a tree node (if it has at least one real leaf
-        // to show) or a plain leaf itself otherwise - 0, 1, or
-        // both of "Abstract"/"Layout" (one leaf per view the Design
+        // to show) or a plain leaf itself otherwise - any
+        // of "Abstract"/"Layout"/"Schematic" (one leaf per view the Design
         // actually has). Clicking the design
         // row itself only expands/collapses its own view list - opening
-        // a view is unambiguous only for its "Abstract"/"Layout" leaves
+        // a view is unambiguous only for its own leaves
         // below, each its own click target.
         void draw_design_node(GuiProvider &provider, const GuiProvider::DesignEntry &design, bool has_abstract, bool has_layout)
         {
-            if (!has_abstract && !has_layout)
+            if (!has_abstract && !has_layout && !design.has_schematic)
             {
                 ImGui::TreeNodeEx(design.name.c_str(), ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
                 return;
@@ -104,6 +108,14 @@ namespace le::gui
                     provider.open_design_layout(design.id);
                 }
             }
+            if (design.has_schematic)
+            {
+                ImGui::TreeNodeEx("Schematic", ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+                if (ImGui::IsItemClicked())
+                {
+                    provider.open_design_schematic(design.id);
+                }
+            }
             ImGui::TreePop();
         }
     }
@@ -119,7 +131,7 @@ namespace le::gui
     {
         static char filter_buf[256] = "";
         // Off by default: a netlist read leaves a Design per module, most
-        // with only a Schematic, which would bury the ones that can open.
+        // with only a Schematic, which would bury the others.
         static bool show_designs_without_views = false;
         ImGui::Checkbox("Show designs without physical views", &show_designs_without_views);
         ImGui::SetItemTooltip("Designs with neither an Abstract nor a Layout, e.g. modules read only from a netlist");

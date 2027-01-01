@@ -135,6 +135,31 @@ namespace le::schematic
         contents.set_path(std::move(path));
     }
 
+    void show_net(const Root &root, Contents &contents, const OccurrenceOf<NetId> &net, std::size_t group_over)
+    {
+        std::map<DesignId, std::set<InstanceId>> cells;
+        std::size_t count = 0;
+        for (const NetId each : joined_nets(root, net.id))
+        {
+            for (const PinId pin : root.get_net_pins(each))
+                if (const PinData *data = root.get_pin(pin))
+                    if (const InstanceData *instance = root.get_instance(data->instance))
+                        count += cells[instance->reference_design].insert(data->instance).second;
+            if (net.occurrence.empty())
+                for (const PortId port : net_ports(root, each))
+                    contents.add(port);
+        }
+        for (auto &[design, of_design] : cells)
+        {
+            if (count > group_over)
+                std::erase_if(of_design, [&](InstanceId cell) { return contents.shows({cell, net.occurrence}); });
+            for (const InstanceId cell : of_design)
+                show_alone(contents, {cell, net.occurrence});
+            if (count > group_over)
+                contents.group(net.occurrence, std::move(of_design));
+        }
+    }
+
     void show_clock(const Root &root, const FlatConnectivity &connectivity, Contents &contents, std::span<const FlatConnectivity::Index> nets,
                     const ClockOptions &options)
     {

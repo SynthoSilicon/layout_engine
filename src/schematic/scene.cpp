@@ -473,7 +473,9 @@ namespace le::schematic
                     {
                         signal->used = true;
                         signal->index = static_cast<std::uint32_t>(level.nets.size());
-                        level.nets.push_back({signal->name, root_.get_net(signal->name)->name});
+                        SceneNet drawn{.net = signal->name, .nets = signal->nets, .name = root_.get_net(signal->name)->name};
+                        std::ranges::iter_swap(drawn.nets.begin(), std::ranges::find(drawn.nets, drawn.net));
+                        level.nets.push_back(std::move(drawn));
                         level.graph.nets.emplace_back();
                     }
                     level.graph.nets[signal->index].pins.push_back({node, pin.side, pin.row});
@@ -580,7 +582,7 @@ namespace le::schematic
 
                 for (const Signal &signal : signals.all)
                     if (signal.used)
-                        level.nets[signal.index].leads_on = leads_on(signal, occurrence, left_out);
+                        find_not_shown(level.nets[signal.index], occurrence, left_out);
 
                 level.graph.spine = spine(level, path);
                 GridOptions grid = options_.grid;
@@ -591,20 +593,19 @@ namespace le::schematic
                 return index;
             }
 
-            bool leads_on(const Signal &signal, const Occurrence &occurrence, const std::unordered_set<PinId> &left_out) const
+            void find_not_shown(SceneNet &on, const Occurrence &occurrence, const std::unordered_set<PinId> &left_out) const
             {
                 const std::set<InstanceId> &shown = contents_.instances(occurrence);
-                for (const NetId net : signal.nets)
+                for (const NetId net : on.nets)
                 {
                     for (const PinId pin : root_.get_net_pins(net))
                         if (const PinData *data = root_.get_pin(pin); data && (!shown.contains(data->instance) || left_out.contains(pin)))
-                            return true;
+                            ++on.pins_not_shown;
                     if (occurrence.empty())
                         for (const PortId port : net_ports(root_, net))
-                            if (!contents_.ports().contains(port))
-                                return true;
+                            on.leads_on |= !contents_.ports().contains(port);
                 }
-                return false;
+                on.leads_on |= on.pins_not_shown > 0;
             }
 
             // A frame around the block's level, its pins at the level's port

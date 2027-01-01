@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (49 commands)
+- [Schematic](#schematic) (53 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2546,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_path`](#schematic_show_path), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2944,6 +2944,16 @@ Reads one or more SystemVerilog/Verilog files, compiled together, as schematics.
 | `-library` | `str` | yes | Library to read new designs into - created if it doesn't exist |
 | `<path>` | `file...` | yes | One or more SystemVerilog/Verilog files to read together |
 
+### schematic_close
+
+`schematic_close <blocks> [-help]`
+
+Closes blocks that schematic_open, or showing something inside them, has opened. What they showed is kept for when they are opened again.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<blocks>` | `token...` | yes | A list of instance: tokens |
+
 ### schematic_hide
 
 `schematic_hide <objects> [-help]`
@@ -2959,6 +2969,27 @@ Hides the given instances, with all that is shown inside them, and ports. The de
 `schematic_objects [-help]`
 
 Returns the tokens of the instances, also those inside opened blocks and those that are part of one symbol, and ports that the schematic view shows. Empty when it shows another schematic than the current one.
+
+### schematic_open
+
+`schematic_open <blocks> [-help]`
+
+Shows each block's inside in place: what was shown there when it was last open, else all of it. A block that the view doesn't show is added.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<blocks>` | `token...` | yes | A list of instance: tokens of blocks that have a netlist |
+
+### schematic_selectable
+
+`schematic_selectable <row> [<selectable>] [-help]`
+
+The rows are those of the Layers panel while the schematic window is in front. What is hidden can't be selected either.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<row>` | `str` | yes | One of cells, blocks, ports, nets, pins |
+| `<selectable>` | `bool` | no | true to select it by a click, false not to; left out, nothing changes |
 
 ### schematic_show
 
@@ -2995,6 +3026,17 @@ Shows the cells and ports of a path of the current schematic. Its cells are in o
 | --- | --- | --- | --- |
 | `<pins>` | `token...` | yes | The path's pin: and port: tokens in order, e.g. {pin:r0/CK pin:r0/Q pin:u1/A pin:u1/Z pin:r1/D} |
 | `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_visible
+
+`schematic_visible <row> [<visible>] [-help]`
+
+The rows are those of the Layers panel while the schematic window is in front. All are shown at first except net_names.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<row>` | `str` | yes | One of cells, blocks, ports, nets, pins (their names), cell_names, cell_types, net_names |
+| `<visible>` | `bool` | no | true to show, false to hide; left out, nothing changes |
 
 ### schematic_write_svg
 
@@ -3401,7 +3443,7 @@ Returns true if route wiring whose DEF status is <status> are visible, false oth
 
 `get_selection [-help]`
 
-Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, or an extension object's such as hello_marker:), each object once - the form select accepts.
+Returns the selection as a list of tokens (shape:, wire:, row:, placement:, region:, instance:, net:, pin:, port:, or an extension object's such as hello_marker:), each object once - the form select accepts. Netlist objects selected in another schematic than the current one are left out, as their names don't hold there.
 
 ### get_view_flip
 
@@ -3411,24 +3453,24 @@ Returns how the design view is mirrored: none, horizontal or vertical.
 
 ### open_design
 
-`open_design <name> [-view abstract|layout] [-help]`
+`open_design <name> [-view abstract|layout|schematic] [-help]`
 
-Opens the design <name> as the current view - its abstract (the default) or its layout. A design's name is unique only within its library: when several libraries have one of that name, give it as <library>/<name>. Commands with an -of flag search the current view when it's omitted.
+Opens the design <name> as the current view - its abstract (the default) or its layout; or shows its schematic in the schematic view, and makes it the current one. A design's name is unique only within its library: when several libraries have one of that name, give it as <library>/<name>. Commands with an -of flag search the current view when it's omitted.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<name>` | `str` | yes | Name of the Design to open, or <library>/<name> if several libraries have one |
-| `-view` | `str` | no | "abstract" (the default) or "layout" |
+| `-view` | `str` | no | "abstract" (the default), "layout" or "schematic" |
 
 ### select
 
 `select <tokens> [-help]`
 
-Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object.
+Adds each token to the selection, keeping what's already selected (use deselect_all first to replace it). Each argument is a token or a list of them, such as a get_ command's result; an empty list selects nothing. A shape: or wire: token selects all of its rects, polygons, paths and vias, and a route: or physical_port: token those of every Shape and Wire it owns; a row:, placement: or region: token, or that of an extension object drawn in the layout (such as hello_marker:), selects the whole object. An instance:, net:, pin: or port: token selects what the schematic view shows of it.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
-| `<tokens>` | `token...` | yes | One or more shape:/wire:/route:/physical_port:/row:/placement:/region: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1]) |
+| `<tokens>` | `token...` | yes | One or more shape:/wire:/route:/physical_port:/row:/placement:/region:/instance:/net:/pin:/port: or extension object tokens, or lists of them (e.g. [get_wires -of route:N1]) |
 
 ### set_hierarchy_depth
 

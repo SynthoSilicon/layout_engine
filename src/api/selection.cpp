@@ -608,6 +608,8 @@ namespace le::api_detail
                         return std::nullopt;
                     return rendered_object_geometry(handle->root, s, handle->current_layout());
                 }
+                else if constexpr (std::is_same_v<T, le::SchematicObject>)
+                    return std::nullopt;
                 else // le::PlacementId
                 {
                     if (!handle->current_layout().valid())
@@ -950,6 +952,13 @@ namespace le::edit
                                   handle.select(rendered);
                                   return {};
                               },
+                              [&](const SchematicObject &shown) -> Result
+                              {
+                                  if (!exists(root, shown))
+                                      return std::unexpected("no such object");
+                                  handle.select(shown);
+                                  return {};
+                              },
                           },
                           object);
     }
@@ -987,6 +996,8 @@ namespace le::edit
             return select(handle, *placement);
         if (const auto *rendered = std::get_if<RenderedObject>(&entry))
             return select(handle, *rendered);
+        if (const auto *shown = std::get_if<SchematicObject>(&entry))
+            return select(handle, *shown);
         return select(handle, std::get<RegionId>(entry));
     }
 

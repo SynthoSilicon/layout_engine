@@ -179,6 +179,6 @@ int main(int argc, char **argv)
     }
     std::printf("symbols=%zu nets=%zu crossings=%zu scene_ms=%.1f layout_ms=%.1f\n", symbols, nets, crossings, scene_ms, layout_ms);
     if (!svg_file.empty())
-        std::ofstream(svg_file) << svg(root, scene);
+        std::ofstream(svg_file) << svg(scene);
     return 0;
 }

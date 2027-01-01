@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -225,4 +226,58 @@ TEST_F(NetlistFixture, UpdateRefusesAReferenceToNoObject)
     ASSERT_FALSE(updated);
     EXPECT_EQ(updated.error(), "unknown net - no such Net exists");
     EXPECT_EQ(session.read().root().get_pin(pin)->net, net);
+}
+
+// Netlist objects are selected as the layout's are, but there is nothing of
+// them to move, resize or delete there.
+TEST_F(NetlistFixture, SelectsNetlistObjects)
+{
+    {
+        le::WriteView view = session.write();
+        const le::DesignId top = view.root().get_schematic(schematic)->design;
+        ASSERT_TRUE(view.open_layout(top).has_value());
+        const std::vector<le::SelectedObject> objects{le::SchematicObject{instance, {}}, le::SchematicObject{net, {}}, le::SchematicObject{pin, {}}};
+        for (const le::SelectedObject &object : objects)
+            EXPECT_TRUE(view.select_entry(object).has_value());
+        EXPECT_TRUE(view.select(le::SchematicObject{net, {}}).has_value()); // once only
+        EXPECT_TRUE(std::ranges::equal(view.selection(), objects));
+
+        EXPECT_FALSE(view.select(le::SchematicObject{le::PortId{}, {}}).has_value());
+        EXPECT_FALSE(view.select(le::SchematicObject{net, {{le::InstanceId{}}}}).has_value());
+
+        view.set_mode(le::InteractionMode::EDIT);
+        view.arm_move();
+        view.arm_resize();
+        EXPECT_EQ(view.delete_selected_pieces(), 0u);
+        EXPECT_NE(view.root().get_net(net), nullptr);
+
+        view.deselect(objects[0]);
+        EXPECT_EQ(view.selection().size(), 2u);
+    }
+    EXPECT_FALSE(session.read().move_armed());
+    EXPECT_FALSE(session.read().resize_armed());
+}
+
+TEST_F(NetlistFixture, OpenSchematicShowsAllOfASmallOneAndThePortsOfALargeOne)
+{
+    le::WriteView view = session.write();
+    const le::DesignId top = view.root().get_schematic(schematic)->design;
+    const uint64_t version = view.schematic_version();
+    ASSERT_TRUE(view.open_schematic(top).has_value());
+    EXPECT_EQ(view.schematic_contents().size(), 1u);
+    EXPECT_EQ(view.current_schematic(), schematic);
+    EXPECT_NE(view.schematic_version(), version);
+
+    le::Root &root = view.unrecorded_root();
+    root.create_port({.schematic = schematic, .name = "p", .net = net});
+    for (int i = 0; i < 5000; ++i)
+        root.create_instance({.schematic = schematic, .name = "x" + std::to_string(i)});
+    ASSERT_TRUE(view.open_schematic(top).has_value());
+    EXPECT_EQ(view.schematic_contents().ports().size(), 1u);
+    EXPECT_EQ(view.schematic_contents().size(), 1u);
+
+    const le::DesignId leaf = root.get_instance(instance)->reference_design;
+    EXPECT_FALSE(view.open_schematic(leaf).has_value());
+    EXPECT_FALSE(view.open_schematic({}).has_value());
+    EXPECT_EQ(view.current_schematic(), schematic);
 }
