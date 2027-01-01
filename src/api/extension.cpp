@@ -104,6 +104,8 @@ namespace le::ext
         return nullptr;
     }
 
+    std::shared_ptr<const liberty::CompiledLibraries> ExtensionContext::liberty_libraries() const { return handle_->liberty_libraries(); }
+
     void ExtensionContext::request_redraw()
     {
         handle_->extension_overlay_version.fetch_add(1, std::memory_order_relaxed);

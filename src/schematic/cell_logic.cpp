@@ -2,6 +2,7 @@
 
 #include "liberty_function.hpp"
 #include "liberty_parser.hpp"
+#include "liberty/builder.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -227,6 +228,90 @@ namespace le::schematic
             return gate && gate->shape == Gate::Shape::BUFFER ? std::pair(gate->inputs.front().pin, gate->inverted) : std::pair<std::string, bool>{};
         }
 
+        // What a library says of a cell that its symbol depends on.
+        struct CellPin
+        {
+            std::string name, direction, function, three_state;
+        };
+        struct Cell
+        {
+            std::string name;
+            std::vector<CellPin> pins;
+            int states = 0;
+            bool is_latch = false;
+            bool gates_clock = false;
+            std::string clocked_on, gate_clock;
+            std::vector<std::string> clears, presets;
+        };
+
+        std::optional<CellLogic> understand(const Cell &cell)
+        {
+            CellLogic logic;
+            if (cell.gates_clock)
+            {
+                logic.kind = CellLogic::Kind::CLOCK_GATE;
+                logic.clock = cell.gate_clock;
+                return logic.clock.empty() ? std::nullopt : std::optional(logic);
+            }
+            if (cell.states > 0)
+            {
+                logic.kind = cell.is_latch ? CellLogic::Kind::LATCH : CellLogic::Kind::FLOP;
+                const auto [clock, falling] = only_pin(cell.clocked_on);
+                logic.clock = clock;
+                if (falling)
+                    logic.active_low.insert(clock);
+                for (const auto &[functions, pins] : {std::pair(&cell.clears, &logic.resets), std::pair(&cell.presets, &logic.sets)})
+                    for (const std::string &each : *functions)
+                        if (const auto [pin, low] = only_pin(each); !pin.empty())
+                        {
+                            pins->insert(pin);
+                            if (low)
+                                logic.active_low.insert(pin);
+                        }
+                return logic.clock.empty() ? std::nullopt : std::optional(logic);
+            }
+            const CellPin *output = nullptr;
+            for (const CellPin &pin : cell.pins)
+                if (pin.direction == "output")
+                {
+                    if (output)
+                        return std::nullopt;
+                    output = &pin;
+                }
+            if (!output || output->function.empty())
+                return std::nullopt;
+            const auto function = parsed(output->function);
+            if (!function)
+                return std::nullopt;
+            logic.output = output->name;
+            if (!output->three_state.empty())
+            {
+                // It is off while three_state is 1.
+                const auto [pin, low] = only_pin(output->three_state);
+                if (pin.empty() || function->variable(pin) >= 0)
+                    return std::nullopt;
+                logic.enable = pin;
+                if (!low)
+                    logic.active_low.insert(pin);
+            }
+            else if (find_mux(*function, logic))
+                return logic;
+            std::expected<Gate, std::string> gates = gates_of(*function);
+            if (!gates)
+                return std::nullopt;
+            if (!logic.enable.empty() && gates->shape != Gate::Shape::BUFFER)
+                return std::nullopt;
+            logic.gates = std::move(*gates);
+            return logic;
+        }
+
+        void keep(const Cell &cell, CellLogicLibrary &library)
+        {
+            library.erase(cell.name);
+            if (std::optional<CellLogic> logic = understand(cell))
+                library.emplace(cell.name, std::move(*logic));
+        }
+
         class Reader : public liberty::Visitor
         {
         public:
@@ -264,7 +349,7 @@ namespace le::schematic
             {
                 if (depth_ == cell_depth_ && cell_depth_ != 0)
                 {
-                    finish_cell();
+                    keep(cell_, library_);
                     cell_depth_ = 0;
                 }
                 --depth_;
@@ -294,7 +379,7 @@ namespace le::schematic
                 }
                 else if (inside_ == Inside::PIN)
                 {
-                    Pin &pin = cell_.pins.back();
+                    CellPin &pin = cell_.pins.back();
                     if (name == "direction")
                         pin.direction = text;
                     else if (name == "function")
@@ -315,89 +400,6 @@ namespace le::schematic
                 PIN,
                 STATE,
             };
-            struct Pin
-            {
-                std::string name, direction, function, three_state;
-            };
-            struct Cell
-            {
-                std::string name;
-                std::vector<Pin> pins;
-                int states = 0;
-                bool is_latch = false;
-                bool gates_clock = false;
-                std::string clocked_on, gate_clock;
-                std::vector<std::string> clears, presets;
-            };
-
-            void finish_cell()
-            {
-                library_.erase(cell_.name);
-                if (std::optional<CellLogic> logic = understand())
-                    library_.emplace(cell_.name, std::move(*logic));
-            }
-
-            std::optional<CellLogic> understand() const
-            {
-                CellLogic logic;
-                if (cell_.gates_clock)
-                {
-                    logic.kind = CellLogic::Kind::CLOCK_GATE;
-                    logic.clock = cell_.gate_clock;
-                    return logic.clock.empty() ? std::nullopt : std::optional(logic);
-                }
-                if (cell_.states > 0)
-                {
-                    logic.kind = cell_.is_latch ? CellLogic::Kind::LATCH : CellLogic::Kind::FLOP;
-                    const auto [clock, falling] = only_pin(cell_.clocked_on);
-                    logic.clock = clock;
-                    if (falling)
-                        logic.active_low.insert(clock);
-                    for (const auto &[functions, pins] : {std::pair(&cell_.clears, &logic.resets), std::pair(&cell_.presets, &logic.sets)})
-                        for (const std::string &each : *functions)
-                            if (const auto [pin, low] = only_pin(each); !pin.empty())
-                            {
-                                pins->insert(pin);
-                                if (low)
-                                    logic.active_low.insert(pin);
-                            }
-                    return logic.clock.empty() ? std::nullopt : std::optional(logic);
-                }
-                const Pin *output = nullptr;
-                for (const Pin &pin : cell_.pins)
-                    if (pin.direction == "output")
-                    {
-                        if (output)
-                            return std::nullopt;
-                        output = &pin;
-                    }
-                if (!output || output->function.empty())
-                    return std::nullopt;
-                const auto function = parsed(output->function);
-                if (!function)
-                    return std::nullopt;
-                logic.output = output->name;
-                if (!output->three_state.empty())
-                {
-                    // It is off while three_state is 1.
-                    const auto [pin, low] = only_pin(output->three_state);
-                    if (pin.empty() || function->variable(pin) >= 0)
-                        return std::nullopt;
-                    logic.enable = pin;
-                    if (!low)
-                        logic.active_low.insert(pin);
-                }
-                else if (find_mux(*function, logic))
-                    return logic;
-                std::expected<Gate, std::string> gates = gates_of(*function);
-                if (!gates)
-                    return std::nullopt;
-                if (!logic.enable.empty() && gates->shape != Gate::Shape::BUFFER)
-                    return std::nullopt;
-                logic.gates = std::move(*gates);
-                return logic;
-            }
-
             CellLogicLibrary &library_;
             Cell cell_;
             Inside inside_ = Inside::OTHER;
@@ -423,5 +425,32 @@ namespace le::schematic
         if (!result->ok())
             return std::unexpected(result->errors.front().text);
         return {};
+    }
+
+    void add_cell_logic(const liberty::LibraryBuild &built, CellLogicLibrary &library)
+    {
+        for (const liberty::CellBuild &each : built.cells)
+        {
+            Cell cell{.name = each.data.name, .gates_clock = !each.data.clock_gating.empty()};
+            for (const LibertyPinData &pin : each.pins)
+            {
+                // `direction` as a file writes it.
+                cell.pins.push_back({pin.name, pin.direction == LibertyPinDirection::OUTPUT ? "output" : "", pin.function, pin.three_state});
+                if (pin.clock_gate_role == LibertyClockGateRole::CLOCK)
+                    cell.gate_clock = pin.name;
+            }
+            for (const LibertySequentialData &state : each.sequentials)
+            {
+                using enum LibertySequentialKind;
+                if (state.kind == STATETABLE)
+                    continue;
+                ++cell.states;
+                cell.is_latch = state.kind == LATCH || state.kind == LATCH_BANK;
+                cell.clocked_on = cell.is_latch ? state.enable : state.clocked_on;
+                cell.clears.push_back(state.clear);
+                cell.presets.push_back(state.preset);
+            }
+            keep(cell, library);
+        }
     }
 }

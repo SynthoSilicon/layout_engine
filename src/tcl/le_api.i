@@ -174,7 +174,7 @@ static int sort_tokens_cmd(ClientData, Tcl_Interp *interp, int objc, Tcl_Obj *co
     }
     $1 = &temp;
 }
-%apply const std::vector<std::string> &STRING_LIST { const std::vector<std::string> &tables, const std::vector<std::string> &objects, const std::vector<std::string> &points, const std::vector<std::string> &sources, const std::vector<std::string> &through };
+%apply const std::vector<std::string> &STRING_LIST { const std::vector<std::string> &tables, const std::vector<std::string> &objects, const std::vector<std::string> &points, const std::vector<std::string> &sources, const std::vector<std::string> &through, const std::vector<std::string> &files, const std::vector<std::string> &skip };
 %apply const std::vector<std::vector<std::string>> &STRING_TABLE { const std::vector<std::vector<std::string>> &columns, const std::vector<std::vector<std::string>> &rows };
 
 int read_lef(const char *path, const char *library_name);
@@ -223,7 +223,10 @@ int schematic_collapse_cmd(int buses, int registers, int buffers);
 int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);
-int schematic_read_liberty_cmd(const std::vector<std::string> &objects);
+int read_liberty_cmd(const std::vector<std::string> &files, const std::vector<std::string> &skip, int verbose, int symbols);
+const char *read_liberty_at_cmd(int index);
+const char *read_liberty_messages_cmd();
+const char *liberty_report_cmd(const char *library, const char *cells, int unread);
 int schematic_layer_cmd(const char *name, int selectable, int value);
 int schematic_objects_cmd();
 const char *schematic_objects_at_cmd(int index);

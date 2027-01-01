@@ -258,7 +258,7 @@ Field(name="net", description="The net it checks", type="Net", is_optional=True)
 | `tcl_readable` | same as `has_pool` | `False` leaves out all its Tcl commands and its C++ editing functions. Only for a class that no class with Tcl commands lists or refers to, so not for one whose parent is `Library`. |
 | `tcl_plural` | from the name | The plural in `get_<plural>`, when adding `s` (or `ies` for a final `y`) is wrong: `tcl_plural="my_ext_indices"`. |
 | `tcl_id_field` | the first `index` field | The field that names its objects in Tcl. |
-| `tcl_category` | none | The section of the Tcl command reference its commands are listed in: `Technology`, `Abstract`, `Layout`, `Schematic`, `GUI`, `Settings` or `General`. |
+| `tcl_category` | none | The section of the Tcl command reference its commands are listed in: `Technology`, `Abstract`, `Layout`, `Schematic`, `Liberty`, `GUI`, `Settings` or `General`. |
 | `create_check`, `update_check`, `delete_check`, `tcl_id_hand_written` | none | For Layout Engine's own classes only, as they name code inside it. An extension [registers its checks](EXTENSION_SDK.md#database-classes) in C++. |
 
 ### Compact lists

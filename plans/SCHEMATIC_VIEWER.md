@@ -48,19 +48,11 @@ netlists with `schematic_profile --show`, they need:
   path of 34 cells is a third as high as it was. With more inputs wired, pins
   are in the cell's own order.
 
-## Liberty functions: decided by John, 2026-12-31
+## Liberty functions: decided by John, 2027-01-01
 
-Move the parser and the Boolean-function reader of the `liberty` extension into
-the core, and leave its timing model where it is. The extension then uses the
-core's.
-
-- Those files stand alone: about 1,700 lines, using only the standard library,
-  oneTBB and zlib.
-- They are fast enough to read whole files and keep only the functions: a
-  47 MB CCS library takes 0.1 s, and all of its 137 functions parse.
-- A second parser would be a second set of bugs in the same awkward format.
-- Merging all of the extension would add 15 database classes and about 3,500
-  lines of timing model to every build for the sake of one attribute.
+The whole `liberty` extension is part of the core, so that one `read_liberty`
+serves timing and the schematic view, with `-symbols` for the view alone.
+Reading only the functions of a 47 MB CCS library takes 0.1 s.
 
 ## Placement and wiring
 

@@ -352,7 +352,7 @@ namespace le::gui
             if (!ImGui::MenuItem(label, nullptr, false, menu_.can_trace && (!all || view.knows_registers)))
             {
                 if (all && !view.knows_registers)
-                    ImGui::SetItemTooltip("Needs to know which cells are registers: schematic_read_liberty");
+                    ImGui::SetItemTooltip("Needs to know which cells are registers: read_liberty");
                 return;
             }
             waiting_ = [this, &provider, objects = menu_.objects, keep = menu_.keep, at = menu_.at, fanin, all]
@@ -400,7 +400,7 @@ namespace le::gui
             if (ImGui::MenuItem(label, nullptr, false, !needs_logic || view.knows_registers))
                 waiting_ = [&provider, options] { provider.collapse_schematic(options); };
             else if (needs_logic && !view.knows_registers)
-                ImGui::SetItemTooltip("Needs to know what cells do: schematic_read_liberty");
+                ImGui::SetItemTooltip("Needs to know what cells do: read_liberty");
         };
         collapse("Collapse buses", {.buses = true, .registers = false, .buffers = false});
         collapse("Collapse registers", {.buses = false, .registers = true, .buffers = false});

@@ -184,7 +184,8 @@ foreach {_le_category _le_names} {
     Schematic {read_verilog write_verilog write_verilog_stubs read_spef write_spef link get_nets get_ports get_instances delete_net update_instance update_net
         schematic_show schematic_show_path schematic_show_clock schematic_show_fanin schematic_show_fanout
         schematic_hide schematic_open schematic_close schematic_collapse schematic_expand schematic_objects
-        schematic_read_liberty schematic_visible schematic_selectable schematic_write_svg}
+        schematic_visible schematic_selectable schematic_write_svg}
+    Liberty {read_liberty liberty_report}
     GUI {
         show_gui close_gui open_design zoom zoom_area set_viewport_size dump_png
         get_mode set_mode arm_move arm_resize clear_rulers
@@ -890,7 +891,7 @@ proc _le_command_doc {name info} {
 }
 
 # The reference's sections, in order (schema.py's TCL_CATEGORIES).
-set ::command_reference_sections {Technology Abstract Layout Schematic GUI Settings General}
+set ::command_reference_sections {Technology Abstract Layout Schematic Liberty GUI Settings General}
 
 # `generate_command_docs ?path?` - one Markdown string covering every
 # registered core command (usage/description/options table), section by
@@ -1546,7 +1547,7 @@ proc schematic_show_clock {args} {
 }
 register_command_help schematic_show_clock \
     "schematic_show_clock <sources> \[-through <designs>\] \[-each\] \[-add\] \[-help\] - Shows a clock network in the schematic view" \
-    "Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, and through clock gates that schematic_read_liberty knows, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given." \
+    "Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, and through clock gates that read_liberty knows, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given." \
     {
         {<sources> {type token... required 1 description {The port:, pin: or net: tokens the clock starts at, e.g. port:clk}}}
         {-through {type token... required 0 description {design: tokens of cells with several inputs to go on through, such as clock gates}}}
@@ -1578,10 +1579,10 @@ proc schematic_show_fanin {args} {
 }
 register_command_help schematic_show_fanin \
     "schematic_show_fanin <objects> \[-levels <n>|all\] \[-add\] \[-help\] - Shows what drives objects in the schematic view" \
-    "Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
+    "Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
     {
         {<objects> {type token... required 1 description {A list of instance:, pin:, net: and port: tokens}}}
-        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty}}}
+        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs read_liberty}}}
         {-add {type flag required 0 description {Keep what the view shows already}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -1592,10 +1593,10 @@ proc schematic_show_fanout {args} {
 }
 register_command_help schematic_show_fanout \
     "schematic_show_fanout <objects> \[-levels <n>|all\] \[-add\] \[-help\] - Shows what objects drive in the schematic view" \
-    "Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
+    "Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given." \
     {
         {<objects> {type token... required 1 description {A list of instance:, pin:, net: and port: tokens}}}
-        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty}}}
+        {-levels {type str required 0 description {How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs read_liberty}}}
         {-add {type flag required 0 description {Keep what the view shows already}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
@@ -1672,7 +1673,7 @@ proc schematic_collapse {args} {
 }
 register_command_help schematic_collapse \
     "schematic_collapse \[<kinds>\] \[-help\] - Draws buses, registers and buffer chains of the schematic view as one each" \
-    "Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg\[3\] or data_reg_3_, are one symbol; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses." \
+    "Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg\[3\] or data_reg_3_, are one symbol; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need read_liberty. What is shown later isn't collapsed, but for its buses." \
     {
         {<kinds> {type str... required 0 description {A list of buses, registers and buffers; all three if omitted}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
@@ -1693,24 +1694,6 @@ register_command_help schematic_expand \
     "Takes apart the symbols that the given instances are drawn in, or without instances every one, those of schematic_show_clock too, and every bus." \
     {
         {<instances> {type token... required 0 description {A list of instance: tokens, each one cell of a collapsed symbol; everything if omitted}}}
-        {-help {type flag required 0 description {Show this usage message and return immediately}}}
-    }
-
-proc schematic_read_liberty {args} {
-    _return_usage_if_help schematic_read_liberty $args
-    if {[llength $args] != 1 || [lindex $args 0] eq {}} {
-        error "schematic_read_liberty: expected one list of files, got \"$args\""
-    }
-    if {[schematic_read_liberty_cmd [lindex $args 0]] != 0} {
-        error [last_error_cmd]
-    }
-    return ""
-}
-register_command_help schematic_read_liberty \
-    "schematic_read_liberty <files> \[-help\] - Draws cells as the gates they are, from their Liberty functions" \
-    "Reads what each cell does from Liberty files (.gz too), for the schematic view only: a cell is then drawn as its gates, a multiplexer as one, and a register, latch or clock gate as a box with its clock and its active low pins marked. A cell with a function that needs an input twice, or with several outputs and no state, stays a box. Cells are found by name; a cell read again is replaced. Kept until the program ends, not saved with the database." \
-    {
-        {<files> {type str required 1 description {A list of Liberty files}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 
@@ -2340,6 +2323,79 @@ register_command_help write_def \
     }
 
 # SPEF files, read into and written from NetParasitics (docs/PARASITICS.md).
+proc read_liberty {args} {
+    _return_usage_if_help read_liberty $args
+    set opts [_parse_options read_liberty {-skip {}} $args {-symbols -verbose} positional]
+    # A file, or a list of them as glob gives.
+    set files {}
+    foreach argument $positional {
+        set path [_expand_path $argument]
+        if {[file exists $path] || ![string is list $argument]} {
+            lappend files $path
+        } elseif {[string match -* $argument]} {
+            error "read_liberty: unknown option $argument"
+        } else {
+            foreach file $argument {
+                lappend files [_expand_path $file]
+            }
+        }
+    }
+    if {[llength $files] == 0} {
+        error "read_liberty: expected one or more Liberty files"
+    }
+    if {[dict get $opts -symbols] && ([dict get $opts -skip] ne {} || [dict get $opts -verbose])} {
+        error "read_liberty: -symbols reads only what cells do, so -skip and -verbose don't go with it"
+    }
+    set count [read_liberty_cmd $files [dict get $opts -skip] [dict get $opts -verbose] [dict get $opts -symbols]]
+    if {$count < 0} {
+        error [last_error_cmd]
+    }
+    set libraries {}
+    for {set i 0} {$i < $count} {incr i} {
+        lappend libraries [read_liberty_at_cmd $i]
+    }
+    puts -nonewline [read_liberty_messages_cmd]
+    return $libraries
+}
+register_command_help read_liberty \
+    "read_liberty \[-symbols\] \[-skip <kinds>\] \[-verbose\] <files>... \[-help\] - Reads Liberty libraries" \
+    "Reads Liberty libraries (.gz too) with their cells, pins, timing arcs and tables, and returns their tokens in file order. The schematic view then draws each cell as the gates of its function, a multiplexer as one, and a register, latch or clock gate as a box with its clock and its active low pins marked; a cell with a function that needs an input twice, or with several outputs and no state, stays a box. With -symbols only that is read, which takes far less memory, and nothing is returned. Files are read in parallel (set_max_concurrency), with the same result for any number of threads. An error in one file reads none of them. A library with the name of a loaded one replaces it, with a warning. Cells are drawn by name: where two libraries have a cell of one name, as the one read last says, also after that library is deleted. Libraries are not saved by write_db nor undone; delete_liberty_library removes one. See docs/LIBERTY.md for the objects and messages." \
+    {
+        {<files> {type file... required 1 description {Liberty files, or lists of them}}}
+        {-symbols {type flag required 0 description {Read only what each cell does, for the schematic view}}}
+        {-skip {type str required 0 description {Data to leave out, to save memory: a list of ccs (output current, receiver capacitance, driver waveforms), noise (CCS noise and older noise data) and lvf (statistical tables); the library's .skipped lists them}}}
+        {-verbose {type flag required 0 description {Report each attribute that isn't read, with how often a library has it}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
+proc liberty_report {args} {
+    _return_usage_if_help liberty_report $args
+    set opts [_parse_options liberty_report {-cells {}} $args {-unsupported} positional]
+    foreach argument $positional {
+        if {[string match -* $argument]} {
+            error "liberty_report: unknown option $argument"
+        }
+    }
+    if {[llength $positional] != 1} {
+        error "liberty_report: expected one library"
+    }
+    set report [liberty_report_cmd [lindex $positional 0] [dict get $opts -cells] [dict get $opts -unsupported]]
+    if {$report eq {}} {
+        error [last_error_cmd]
+    }
+    puts -nonewline $report
+    return ""
+}
+register_command_help liberty_report \
+    "liberty_report \[-cells <pattern>\] \[-unsupported\] <library> \[-help\] - Prints a summary of a Liberty library" \
+    "Prints a loaded library's file, units, nominal conditions, thresholds and supplies; how many cells, pins, arcs and tables it has, and its CCS, LVF, AOCV and noise data; what was skipped when it was read; and how many attributes aren't read. Values are in SI units, named as printed." \
+    {
+        {<library> {type token required 1 description {The library, as liberty_library:NAME}}}
+        {-cells {type str required 0 description {Also list the cells whose names match this pattern (* and ?), one row each: area, pins, arcs and kind}}}
+        {-unsupported {type flag required 0 description {Also list each attribute that isn't read and how often the library has it}}}
+        {-help {type flag required 0 description {Show this usage message and return immediately}}}
+    }
+
 proc read_spef {args} {
     _return_usage_if_help read_spef $args
     set opts [_parse_options read_spef {-rc_corner default -scale_res 1 -scale_cap 1 -scale_coupling 1 -path {}} $args {} positional]

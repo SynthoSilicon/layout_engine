@@ -35,8 +35,8 @@ paths:
   estimators read them; the contract is `docs/GLOBAL_ROUTES.md`.
 - `liberty_parser.*`, `liberty_function.*`: a streaming Liberty parser (a
   `Visitor`, no tree, `.gz` through zlib) and the Boolean functions in it.
-  They touch no database: what a library's timing means is the `liberty`
-  extension's, which reads through these (`<le/liberty.hpp>`). A result's
+  They touch no database: what a library means is `src/liberty`'s
+  (`liberty.md`), which reads through these (`<le/liberty.hpp>`). A result's
   `sha256` is of the text read, for telling a changed file.
 - `native_format.*`: the native `.led` database file (`write_db`/
   `read_db`), columnar and zstd-compressed, driven by codegen's

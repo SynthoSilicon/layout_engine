@@ -186,8 +186,15 @@ int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 /// @brief Opens blocks in place, or closes them.
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);
-/// @brief Reads cells' functions, for their symbols, from Liberty files.
-int schematic_read_liberty_cmd(const std::vector<std::string> &files);
+/// @brief Reads Liberty libraries, without the kinds of data in `skip`, and
+/// what their cells do for the schematic view; with `symbols` only the latter.
+/// How many libraries (their tokens from read_liberty_at_cmd), -1 on an error.
+int read_liberty_cmd(const std::vector<std::string> &files, const std::vector<std::string> &skip, int verbose, int symbols);
+const char *read_liberty_at_cmd(int index);
+/// @brief The last read's warnings and, if verbose, notes, one on each line.
+const char *read_liberty_messages_cmd();
+/// @brief A library's summary, "" on an error.
+const char *liberty_report_cmd(const char *library, const char *cells, int unread);
 /// @brief Whether a row of the schematic view (le::kSchematicLayers) is shown,
 /// or with `selectable` can be selected, first set to `value` unless that is
 /// negative; -1 for an unknown row, or one without objects to select.

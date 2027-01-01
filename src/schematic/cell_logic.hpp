@@ -11,6 +11,11 @@
 #include <string_view>
 #include <vector>
 
+namespace le::liberty
+{
+    struct LibraryBuild; // liberty/builder.hpp
+}
+
 namespace le::schematic
 {
     /// @brief One gate, or a pin where `inputs` is empty.
@@ -82,4 +87,7 @@ namespace le::schematic
     /// @brief Adds the cells of a Liberty file, `.gz` too, to `library`. A cell
     /// it has already is replaced. An error when the file can't be read.
     std::expected<void, std::string> read_cell_logic(const std::string &path, CellLogicLibrary &library);
+
+    /// @brief Adds the cells of a library read whole, as read_cell_logic does.
+    void add_cell_logic(const liberty::LibraryBuild &built, CellLogicLibrary &library);
 }

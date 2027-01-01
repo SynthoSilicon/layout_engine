@@ -13,7 +13,8 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (58 commands)
+- [Schematic](#schematic) (57 commands)
+- [Liberty](#liberty) (18 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (34 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2547,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_collapse`](#schematic_collapse), [`schematic_expand`](#schematic_expand), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_read_liberty`](#schematic_read_liberty), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_fanin`](#schematic_show_fanin), [`schematic_show_fanout`](#schematic_show_fanout), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_collapse`](#schematic_collapse), [`schematic_expand`](#schematic_expand), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_fanin`](#schematic_show_fanin), [`schematic_show_fanout`](#schematic_show_fanout), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -2958,7 +2959,7 @@ Closes blocks that schematic_open, or showing something inside them, has opened.
 
 `schematic_collapse [<kinds>] [-help]`
 
-Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg[3] or data_reg_3_, are one symbol; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses.
+Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg[3] or data_reg_3_, are one symbol; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need read_liberty. What is shown later isn't collapsed, but for its buses.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3000,16 +3001,6 @@ Shows each block's inside in place: what was shown there when it was last open, 
 | --- | --- | --- | --- |
 | `<blocks>` | `token...` | yes | A list of instance: tokens of blocks that have a netlist |
 
-### schematic_read_liberty
-
-`schematic_read_liberty <files> [-help]`
-
-Reads what each cell does from Liberty files (.gz too), for the schematic view only: a cell is then drawn as its gates, a multiplexer as one, and a register, latch or clock gate as a box with its clock and its active low pins marked. A cell with a function that needs an input twice, or with several outputs and no state, stays a box. Cells are found by name; a cell read again is replaced. Kept until the program ends, not saved with the database.
-
-| Flag | Type | Required | Description |
-| --- | --- | --- | --- |
-| `<files>` | `str` | yes | A list of Liberty files |
-
 ### schematic_selectable
 
 `schematic_selectable <row> [<selectable>] [-help]`
@@ -3037,7 +3028,7 @@ Shows the given instances and ports, the cells of the given pins, and all cells 
 
 `schematic_show_clock <sources> [-through <designs>] [-each] [-add] [-help]`
 
-Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, and through clock gates that schematic_read_liberty knows, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given.
+Shows what the given nets, pins or ports of the current schematic drive, across its hierarchy: on through every cell with a single input, such as a buffer or an inverter, and through clock gates that read_liberty knows, up to the first other cells, such as registers. Cells of one design at the end of one net are one symbol, with their number. Replaces what the view shows, unless -add is given.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3050,24 +3041,24 @@ Shows what the given nets, pins or ports of the current schematic drive, across 
 
 `schematic_show_fanin <objects> [-levels <n>|all] [-add] [-help]`
 
-Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
+Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<objects>` | `token...` | yes | A list of instance:, pin:, net: and port: tokens |
-| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty |
+| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs read_liberty |
 | `-add` | `flag` | no | Keep what the view shows already |
 
 ### schematic_show_fanout
 
 `schematic_show_fanout <objects> [-levels <n>|all] [-add] [-help]`
 
-Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
+Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<objects>` | `token...` | yes | A list of instance:, pin:, net: and port: tokens |
-| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty |
+| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs read_liberty |
 | `-add` | `flag` | no | Keep what the view shows already |
 
 ### schematic_show_path
@@ -3290,6 +3281,220 @@ Writes an empty Verilog module for every design in -library (or the only library
 | --- | --- | --- | --- |
 | `-library` | `token` | no | Library to write stubs for - the only library, if omitted |
 | `<filename>` | `file` | yes | Output Verilog file path |
+
+## Liberty
+
+[`delete_liberty_library`](#delete_liberty_library), [`get_liberty_arcs`](#get_liberty_arcs), [`get_liberty_ccsn_stages`](#get_liberty_ccsn_stages), [`get_liberty_cells`](#get_liberty_cells), [`get_liberty_libraries`](#get_liberty_libraries), [`get_liberty_modes`](#get_liberty_modes), [`get_liberty_ocv_derates`](#get_liberty_ocv_derates), [`get_liberty_operating_conditions`](#get_liberty_operating_conditions), [`get_liberty_pg_pins`](#get_liberty_pg_pins), [`get_liberty_pin_groups`](#get_liberty_pin_groups), [`get_liberty_pins`](#get_liberty_pins), [`get_liberty_sequentials`](#get_liberty_sequentials), [`get_liberty_tables`](#get_liberty_tables), [`get_liberty_voltages`](#get_liberty_voltages), [`get_liberty_wire_load_selections`](#get_liberty_wire_load_selections), [`get_liberty_wire_loads`](#get_liberty_wire_loads), [`liberty_report`](#liberty_report), [`read_liberty`](#read_liberty)
+
+### delete_liberty_library
+
+`delete_liberty_library <ids> [-help]`
+
+Deletes a LibertyLibrary, or a list of them, and everything they own.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<ids>` | `token` | yes | Token of the LibertyLibrary to delete, or a list of them |
+
+### get_liberty_arcs
+
+`get_liberty_arcs [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyArc objects matching the given names and filters, as tokens. LibertyArc: A timing arc: one related pin to one pin of a timing group
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_ccsn_stages
+
+`get_liberty_ccsn_stages [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyCcsnStage objects matching the given names and filters, as tokens. LibertyCcsnStage: A CCS noise stage (ccsn_first_stage, ccsn_last_stage, input_ccb, output_ccb) of a pin or an arc
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_cells
+
+`get_liberty_cells [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyCell objects matching the given names and filters, as tokens. LibertyCell: A library cell
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_libraries
+
+`get_liberty_libraries [<name-expr>...] [-filter <expr>] [-help]`
+
+Returns the LibertyLibrary objects matching the given names and filters, as tokens. LibertyLibrary: A Liberty library read by read_liberty; deleting it deletes its cells
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_modes
+
+`get_liberty_modes [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyMode objects matching the given names and filters, as tokens. LibertyMode: A cell's mode_definition group; arcs name it in mode_name
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_ocv_derates
+
+`get_liberty_ocv_derates [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyOcvDerate objects matching the given names and filters, as tokens. LibertyOcvDerate: An ocv_derate group: AOCV derate factor tables, of the library or of one cell
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_operating_conditions
+
+`get_liberty_operating_conditions [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyOperatingConditions objects matching the given names and filters, as tokens. LibertyOperatingConditions: A library's operating_conditions group
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_pg_pins
+
+`get_liberty_pg_pins [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyPgPin objects matching the given names and filters, as tokens. LibertyPgPin: A cell's power or ground pin
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_pin_groups
+
+`get_liberty_pin_groups [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyPinGroup objects matching the given names and filters, as tokens. LibertyPinGroup: A cell's bus or bundle; its bits or members are pins of the cell
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_pins
+
+`get_liberty_pins [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyPin objects matching the given names and filters, as tokens. LibertyPin: A library cell's pin, or one bit of a bus
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_sequentials
+
+`get_liberty_sequentials [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertySequential objects matching the given names and filters, as tokens. LibertySequential: A cell's ff, latch or statetable group; a bank gives one per bit
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_tables
+
+`get_liberty_tables [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyTable objects matching the given names and filters, as tokens. LibertyTable: A lookup table of an arc, a pin or a library; values are SI, row-major over index_1, index_2, index_3
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_voltages
+
+`get_liberty_voltages [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyVoltage objects matching the given names and filters, as tokens. LibertyVoltage: A library's voltage_map entry: a supply name and its voltage
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_wire_load_selections
+
+`get_liberty_wire_load_selections [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyWireLoadSelection objects matching the given names and filters, as tokens. LibertyWireLoadSelection: A library's wire_load_selection group: wire loads by design area
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_wire_loads
+
+`get_liberty_wire_loads [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyWireLoad objects matching the given names and filters, as tokens. LibertyWireLoad: A library's wire_load group
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### liberty_report
+
+`liberty_report [-cells <pattern>] [-unsupported] <library> [-help]`
+
+Prints a loaded library's file, units, nominal conditions, thresholds and supplies; how many cells, pins, arcs and tables it has, and its CCS, LVF, AOCV and noise data; what was skipped when it was read; and how many attributes aren't read. Values are in SI units, named as printed.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<library>` | `token` | yes | The library, as liberty_library:NAME |
+| `-cells` | `str` | no | Also list the cells whose names match this pattern (* and ?), one row each: area, pins, arcs and kind |
+| `-unsupported` | `flag` | no | Also list each attribute that isn't read and how often the library has it |
+
+### read_liberty
+
+`read_liberty [-symbols] [-skip <kinds>] [-verbose] <files>... [-help]`
+
+Reads Liberty libraries (.gz too) with their cells, pins, timing arcs and tables, and returns their tokens in file order. The schematic view then draws each cell as the gates of its function, a multiplexer as one, and a register, latch or clock gate as a box with its clock and its active low pins marked; a cell with a function that needs an input twice, or with several outputs and no state, stays a box. With -symbols only that is read, which takes far less memory, and nothing is returned. Files are read in parallel (set_max_concurrency), with the same result for any number of threads. An error in one file reads none of them. A library with the name of a loaded one replaces it, with a warning. Cells are drawn by name: where two libraries have a cell of one name, as the one read last says, also after that library is deleted. Libraries are not saved by write_db nor undone; delete_liberty_library removes one. See docs/LIBERTY.md for the objects and messages.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<files>` | `file...` | yes | Liberty files, or lists of them |
+| `-symbols` | `flag` | no | Read only what each cell does, for the schematic view |
+| `-skip` | `str` | no | Data to leave out, to save memory: a list of ccs (output current, receiver capacitance, driver waveforms), noise (CCS noise and older noise data) and lvf (statistical tables); the library's .skipped lists them |
+| `-verbose` | `flag` | no | Report each attribute that isn't read, with how often a library has it |
 
 ## GUI
 

@@ -508,6 +508,8 @@ namespace le
     {
         return handle_->connectivity(top, options);
     }
+    std::shared_ptr<const liberty::CompiledLibraries> ReadView::liberty_libraries() const { return handle_->liberty_libraries(); }
+    std::shared_ptr<const liberty::CompiledLibraries> WriteView::liberty_libraries() const { return handle_->liberty_libraries(); }
     std::expected<std::shared_ptr<const FlatConnectivity>, std::string> WriteView::connectivity(DesignId top,
                                                                                                const ConnectivityOptions &options) const
     {
@@ -793,4 +795,35 @@ std::expected<std::shared_ptr<const le::FlatConnectivity>, std::string> LeHandle
     if (connectivity_.size() > kConnectivityCacheSize)
         connectivity_.pop_back();
     return connectivity_.front().snapshot;
+}
+
+std::shared_ptr<const le::liberty::CompiledLibraries> LeHandle::liberty_libraries() const
+{
+    using le::liberty::CompiledLibraries;
+    const le::ChangeLog &log = root.change_log();
+    std::lock_guard<std::mutex> lock(liberty_mutex_);
+    // `everything`: an object of a library still loaded was edited, made or
+    // deleted on its own. A whole library read or deleted leaves the others
+    // as they were; objects made many at a time don't say whose they are, but
+    // compile() sees a library that grew.
+    bool changed = !liberty_ || liberty_serial_ != root.serial() || !log.covers(liberty_sequence_);
+    bool everything = changed;
+    if (!changed)
+        log.for_each_since(liberty_sequence_, [&](const le::ChangeLogEntry &change)
+                           {
+            if (!le::liberty::is_library_class(change.klass))
+                return;
+            changed = true;
+            const bool whole = change.klass == le::ChangeKlass::LibertyLibrary && (change.op == le::ChangeOp::CREATE || change.op == le::ChangeOp::DELETE);
+            const bool gone = change.op == le::ChangeOp::DELETE && !le::liberty::is_loaded(root, change.parent);
+            everything = everything || !(whole || gone || change.op == le::ChangeOp::BULK); });
+    if (changed)
+    {
+        liberty_ = CompiledLibraries::compile(root, liberty_.get(), everything);
+        liberty_serial_ = root.serial();
+    }
+    liberty_sequence_ = log.end_sequence();
+    le::saved_values::check("the compiled Liberty libraries", [&]
+                            { return *liberty_ == *CompiledLibraries::compile(root, nullptr, true) ? "" : "they differ from the loaded ones"; });
+    return liberty_;
 }

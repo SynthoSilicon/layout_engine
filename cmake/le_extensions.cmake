@@ -197,12 +197,21 @@ foreach(name IN LISTS LE_EXTENSIONS)
     string(JSON bundle_index SET "${bundle_index}" extensions ${index_position} "${bundle_entry}")
     math(EXPR index_position "${index_position} + 1")
 
+    # The synthetic Liberty libraries, which the prebuilt SDK doesn't have.
+    set(le_liberty_test_data_dir "")
+    if(TARGET liberty)
+        get_target_property(le_liberty_test_data_dir liberty LE_LIBERTY_TEST_DATA_DIR)
+    endif()
     # Each tcl_tests script runs through the build tree's le_shell, with
     # every extension loaded; it fails the test by raising an error.
     foreach(test IN LISTS LE_EXTENSION_${name}_TCL_TESTS)
         if(LE_EXTENSIONS_HAVE_TCL)
             get_filename_component(test_name "${test}" NAME_WE)
             add_test(NAME ${name}.${test_name} COMMAND $<TARGET_FILE:le_shell> "${test}")
+            if(le_liberty_test_data_dir)
+                set_tests_properties(${name}.${test_name} PROPERTIES
+                    ENVIRONMENT "LE_LIBERTY_TEST_DATA_DIR=${le_liberty_test_data_dir}")
+            endif()
         endif()
     endforeach()
     # Its classes' generated create/update/delete/undo tests (codegen, from

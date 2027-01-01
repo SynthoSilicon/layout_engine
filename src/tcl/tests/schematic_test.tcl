@@ -159,7 +159,7 @@ check "and undone" {instance:r0 instance:r1} [schematic_objects]
 check "selected again" {instance:r0 pin:r0/D instance:r1} [get_selection]
 deselect_all
 
-check_error "cells not known" {schematic_collapse} "schematic_collapse: *schematic_read_liberty*"
+check_error "cells not known" {schematic_collapse} "schematic_collapse: *read_liberty*"
 schematic_collapse buses
 check_error "registers not known" {schematic_show_fanin instance:r1 -levels all} "schematic_show_fanin: which cells are registers*"
 # Cells drawn from their functions, and a clock that goes on through the gates
@@ -168,10 +168,10 @@ schematic_show_clock port:clk
 check "the clock stops at an unknown gate" 0 [expr {"instance:u/b" in [schematic_objects]}]
 set boxes [picture]
 set lib_path [file join [file dirname $lef_path] clock_tree.lib]
-check_error "no file" {schematic_read_liberty {}} "*expected one list*"
-check_error "an unknown file" [list schematic_read_liberty [list $lib_path /nowhere/x.lib]] "schematic_read_liberty: */nowhere/x.lib*"
+check_error "no file" {read_liberty {}} "*expected one or more*"
+check_error "an unknown file" [list read_liberty -symbols [list $lib_path /nowhere/x.lib]] "read_liberty: */nowhere/x.lib*"
 check "nothing read after an error" 1 [expr {[picture] eq $boxes}]
-schematic_read_liberty [list $lib_path]
+read_liberty -symbols [list $lib_path]
 check "gates drawn" 1 [regexp {<circle|Z" fill="#fdf6e3"} [picture]]
 schematic_show_clock port:clk
 check "the clock goes on" 1 [expr {"instance:u/b" in [schematic_objects]}]
