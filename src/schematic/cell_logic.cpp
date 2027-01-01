@@ -115,30 +115,22 @@ namespace le::schematic
             return Term::Input{std::move(inputs.front()), values[0]};
         }
 
-        // How its name says that a pin acts when it is 0.
-        bool named_active_low(const std::string &pin) { return pin.ends_with("_N") || pin.ends_with("_n"); }
-
         struct Drawn
         {
             Gate gate;
-            int bubbles = 0; // what they cost
+            int bubbles = 0;
         };
 
         // An AND and an OR draw the same function, with bubbles in other
-        // places: whichever needs fewer is the one that is usual. A pin named
-        // as active low has its own, as the B_N of a NOR2B does.
+        // places: whichever needs fewer, whatever the pins are called, and the
+        // AND when both need as many.
         Drawn drawn(const Term &term, bool inverted, const std::vector<std::string> &names)
         {
-            constexpr int kBubble = 2;
             if (term.op == Term::Op::PIN)
-            {
-                const std::string &name = names[term.pin];
-                const int cost = named_active_low(name) ? (inverted ? 0 : 1) : (inverted ? kBubble : 0);
-                return {{.shape = Gate::Shape::PIN, .inverted = inverted, .inputs = {}, .pin = name}, cost};
-            }
+                return {{.shape = Gate::Shape::PIN, .inverted = inverted, .inputs = {}, .pin = names[term.pin]}, inverted ? 1 : 0};
             const auto as = [&](Gate::Shape shape, bool invert_inputs, bool invert_output)
             {
-                Drawn result{{.shape = shape, .inverted = invert_output, .inputs = {}, .pin = {}}, invert_output ? kBubble : 0};
+                Drawn result{{.shape = shape, .inverted = invert_output, .inputs = {}, .pin = {}}, invert_output ? 1 : 0};
                 for (const Term::Input &input : term.inputs)
                 {
                     Drawn each = drawn(input.term, input.inverted != invert_inputs, names);
