@@ -82,7 +82,7 @@ TEST(SymbolDrawing, BubblesShowWhatIsInverted)
 {
     EXPECT_EQ(draw_gates(gates("A&B"), "", 1).drawing.bubbles.size(), 0u);
     EXPECT_EQ(draw_gates(gates("!(A&B)"), "", 1).drawing.bubbles.size(), 1u);
-    EXPECT_EQ(draw_gates(gates("!(!A_N&B)"), "", 1).drawing.bubbles.size(), 2u);
+    EXPECT_EQ(draw_gates(gates("!(!A&B&C)"), "", 1).drawing.bubbles.size(), 2u);
 
     CellLogic tri_state = gates("!A");
     tri_state.enable = "EN";

@@ -432,15 +432,15 @@ namespace le::gui
             (void)view.select(object); // one deleted since it was drawn is left out
     }
 
-    bool GuiProvider::change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change)
+    uint64_t GuiProvider::change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change)
     {
         WriteView view(handle_);
         schematic::Contents contents = view.schematic_contents();
         change(view.root(), contents);
         if (contents == view.schematic_contents())
-            return false;
+            return 0;
         view.set_schematic_contents(std::move(contents));
-        return true;
+        return view.schematic_version();
     }
 
     bool GuiProvider::toggle_schematic_block(const OccurrenceOf<InstanceId> &block)
@@ -510,7 +510,7 @@ namespace le::gui
         return true;
     }
 
-    bool GuiProvider::hide_in_schematic(const std::vector<SchematicObject> &objects)
+    uint64_t GuiProvider::hide_in_schematic(const std::vector<SchematicObject> &objects)
     {
         return change_schematic([&](const Root &, schematic::Contents &contents)
                                 {

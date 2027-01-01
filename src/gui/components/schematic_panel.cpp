@@ -121,6 +121,30 @@ namespace le::gui
                                          std::ranges::any_of(pin.bits, [&](PinId bit) { return selected.contains({bit, occurrence}); }));
         }
 
+        // The symbol beside another one: that whose middle is nearest to its.
+        std::optional<uint32_t> nearest_symbol(const SceneLevel &level, uint32_t symbol)
+        {
+            const auto middle = [&](uint32_t i)
+            {
+                const GridPoint &at = level.layout.nodes[i];
+                return std::pair(at.x + level.graph.nodes[i].width / 2.0, at.y + level.graph.nodes[i].rows);
+            };
+            const auto [x, y] = middle(symbol);
+            std::optional<uint32_t> nearest;
+            double least = 0;
+            for (uint32_t i = 0; i < level.symbols.size(); ++i)
+            {
+                const auto [other_x, other_y] = middle(i);
+                const double away = std::hypot(other_x - x, other_y - y);
+                if (i != symbol && (!nearest || away < least))
+                {
+                    nearest = i;
+                    least = away;
+                }
+            }
+            return nearest;
+        }
+
         // The net a pin, or a port's symbol, is on.
         std::optional<uint32_t> net_at(const SceneLevel &level, uint32_t symbol, uint32_t pin)
         {
@@ -146,8 +170,9 @@ namespace le::gui
         pan_y_ = (y0 + y1) / 2 - size_.y / scale_ / 2;
     }
 
-    // Fits a scene of other contents. One that came of a double-click keeps
-    // what was clicked in its place, and an edit of the netlist the view.
+    // Fits a scene of other contents. One that came of a double-click or the
+    // menu keeps something in its place, or at least the zoom when something
+    // was hidden, and an edit of the netlist keeps the view.
     void SchematicPanel::place_view(const GuiProvider::SchematicView &view)
     {
         if (view.scene->levels.empty())
@@ -165,7 +190,7 @@ namespace le::gui
             pan_x_ = kept->x - (keep_at_.x - origin_.x) / scale_;
             pan_y_ = kept->y - (keep_at_.y - origin_.y) / scale_;
         }
-        else if (other_contents || scale_ == 0)
+        else if ((other_contents && zoom_kept_for_ != view.contents_version) || scale_ == 0)
         {
             const schematic::GridLayout &all = view.scene->levels.front().layout;
             fit(-kMargin, -kMargin, all.width + kMargin, all.height + kMargin);
@@ -301,6 +326,12 @@ namespace le::gui
         }
         menu_.keep = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, held}).front();
         menu_.at = to_screen(level.origin.x + level.layout.nodes[held].x, level.origin.y + level.layout.nodes[held].y);
+        if (menu_.can_hide)
+            if (const std::optional<uint32_t> nearest = nearest_symbol(level, item.index))
+            {
+                menu_.neighbour = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, *nearest}).front();
+                menu_.neighbour_at = to_screen(level.origin.x + level.layout.nodes[*nearest].x, level.origin.y + level.layout.nodes[*nearest].y);
+            }
         ImGui::OpenPopup("schematic_menu");
     }
 
@@ -342,7 +373,15 @@ namespace le::gui
         {
             ImGui::Separator();
             if (ImGui::MenuItem("Hide"))
-                waiting_ = [&provider, objects = menu_.objects] { provider.hide_in_schematic(objects); };
+                waiting_ = [this, &provider, objects = menu_.objects, neighbour = menu_.neighbour, at = menu_.neighbour_at]
+                {
+                    const uint64_t version = provider.hide_in_schematic(objects);
+                    if (version == 0)
+                        return;
+                    keep_ = neighbour;
+                    keep_at_ = at;
+                    zoom_kept_for_ = version;
+                };
         }
         if (menu_.is_bus)
         {

@@ -513,6 +513,39 @@ TEST_F(PanelTest, TheMenuTracesAndHides)
     EXPECT_EQ(symbol_names(scene()), Names{"r0"});
 }
 
+// What is beside it stays where it is, as large as it was.
+TEST_F(PanelTest, HideKeepsTheZoomAndThePlace)
+{
+    show({"r0", "r1", "r2"});
+    frame();
+    move(middle("r2"));
+    ImGui::GetIO().AddMouseWheelEvent(0, 3);
+    frame();
+    const auto scale = [&] { return panel.to_screen(1, 0).x - panel.to_screen(0, 0).x; };
+    const float before = scale();
+    const ImVec2 r1 = middle("r1");
+    choose(middle("r2"), 4, 2);
+    ASSERT_EQ(symbol_names(scene()), (Names{"r0", "r1"}));
+    EXPECT_FLOAT_EQ(scale(), before);
+    EXPECT_NEAR(middle("r1").x, r1.x, 1);
+    EXPECT_NEAR(middle("r1").y, r1.y, 1);
+
+    // What is shown next is fitted, also after the last one is hidden.
+    const auto expect_fitted = [&]
+    {
+        show({"b", "r0", "r1"});
+        frame();
+        const SceneLevel &level = scene().levels.front();
+        EXPECT_NEAR((panel.to_screen(0, 0).x + panel.to_screen(level.layout.width, 0).x) / 2, 400, 1);
+        EXPECT_NE(scale(), before);
+    };
+    expect_fitted();
+    for (const char *name : {"b", "r0", "r1"})
+        choose(middle(name), 4, 2);
+    EXPECT_TRUE(provider.schematic_view().scene->levels.empty());
+    expect_fitted();
+}
+
 TEST_F(PanelTest, ARightDragZoomsWithoutAMenu)
 {
     show({"r0", "r1"});

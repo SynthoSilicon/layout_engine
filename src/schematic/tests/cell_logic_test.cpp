@@ -82,12 +82,18 @@ TEST(CellLogic, GatesDoNotDependOnHowAFunctionIsWritten)
     EXPECT_EQ(gates("(A & B) | (A & !B)"), "BUF(A)");
 }
 
-TEST(CellLogic, APinNamedAsActiveLowHasTheBubble)
+TEST(CellLogic, TheFewestBubblesAreDrawnWhateverThePinsAreCalled)
 {
-    EXPECT_EQ(gates("!(!A_N & B)"), "!AND(!A_N B)");
-    EXPECT_EQ(gates("!A & B_N"), "!OR(A !B_N)");
+    EXPECT_EQ(gates("!(!A_N & B)"), "OR(A_N !B)");
+    EXPECT_EQ(gates("!(!A & B)"), "OR(A !B)");
+    EXPECT_EQ(gates("!A & B_N"), "AND(!A B_N)");
+    EXPECT_EQ(gates("!A & B"), "AND(!A B)");
     EXPECT_EQ(gates("!A_N & B"), "AND(!A_N B)");
-    EXPECT_EQ(gates("(!A1_N & !A2_N) | (B1 & B2)"), "OR(AND(!A1_N !A2_N) AND(B1 B2))");
+    EXPECT_EQ(gates("(!A1_N & !A2_N) | (B1 & B2)"), "OR(!OR(A1_N A2_N) AND(B1 B2))");
+    EXPECT_EQ(gates("(!A1 & !A2) | (B1 & B2)"), "OR(!OR(A1 A2) AND(B1 B2))");
+    // As many either way: an AND.
+    EXPECT_EQ(gates("!(!A_N & B & C)"), "!AND(!A_N B C)");
+    EXPECT_EQ(gates("!(!A & B & C)"), "!AND(!A B C)");
 }
 
 TEST(CellLogic, NoGatesForWhatNeedsAPinTwiceOrNone)

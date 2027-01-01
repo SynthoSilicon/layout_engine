@@ -55,9 +55,10 @@ namespace le::gui
         uint64_t scene_number_ = 0;
         uint64_t contents_version_ = 0;
         // What stays where it is on the screen when the scene that a
-        // double-click asked for comes, and where that is.
+        // double-click or the menu asked for comes, and where that is.
         std::optional<SchematicObject> keep_;
         ImVec2 keep_at_;
+        uint64_t zoom_kept_for_ = 0; // the contents_version that keeps the zoom also without a keep_
 
         enum class Drag : uint8_t
         {
@@ -78,6 +79,8 @@ namespace le::gui
             bool is_bus = false;
             std::optional<SchematicObject> keep; // stays where it is, with keep_at_
             ImVec2 at;
+            std::optional<SchematicObject> neighbour; // the same, when the object is hidden
+            ImVec2 neighbour_at;
         };
         Menu menu_;
         std::string error_; // of the last one chosen, until the next click
