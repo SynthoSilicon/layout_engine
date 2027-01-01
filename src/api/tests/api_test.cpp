@@ -6934,6 +6934,30 @@ TEST_F(ApiFixture, ConfirmOverwriteIsASavedSettingOnByDefault)
     EXPECT_EQ(other.read().confirm_overwrite(), 0);
 }
 
+// What keeps a schematic register's bits apart is a saved setting, nothing by
+// default.
+TEST_F(ApiFixture, SchematicRegisterSplitIsASavedSetting)
+{
+    EXPECT_EQ(read().schematic_register_split(), le::schematic::RegisterSplit{});
+    const std::string path = le::test::scratch_path("le_settings_register_split.json");
+    for (const le::schematic::RegisterSplit split : {le::schematic::RegisterSplit{.clock = true}, {.set = true}, {.reset = true}})
+    {
+        write().set_schematic_register_split(split);
+        EXPECT_EQ(read().has_unsaved_settings(), 1);
+        ASSERT_TRUE(write().save_settings(path.c_str()).has_value());
+        le::test::SessionHelpers other;
+        ASSERT_TRUE(other.write().load_settings(path.c_str()).has_value());
+        EXPECT_EQ(other.read().schematic_register_split(), split);
+    }
+    // One that isn't true or false is left as it is.
+    write_file(path, R"({"schematic_register_split": {"clock": 1, "set": true}})");
+    ASSERT_TRUE(write().load_settings(path.c_str()).has_value());
+    EXPECT_EQ(read().schematic_register_split(), (le::schematic::RegisterSplit{.set = true, .reset = true}));
+    write_file(path, R"({"schematic_register_split": "clock"})");
+    ASSERT_TRUE(write().load_settings(path.c_str()).has_value());
+    EXPECT_EQ(read().schematic_register_split(), (le::schematic::RegisterSplit{.set = true, .reset = true}));
+}
+
 // The GUI color theme is a saved setting, gray by default; an unknown name
 // is refused and keeps the current theme.
 TEST_F(ApiFixture, ThemeIsASavedSettingGrayByDefault)
@@ -6999,6 +7023,8 @@ TEST_F(ApiFixture, SettingsGoldenFilesFromEveryFormatVersionLoad)
         EXPECT_EQ(other.read().undo_limit(), std::string(name) == "v3.json" ? 50 : 200);
         // Nor a theme.
         EXPECT_EQ(other.theme(), std::string(name) == "v3.json" ? "teal" : "gray");
+        // Nor a schematic_register_split.
+        EXPECT_EQ(other.read().schematic_register_split().clock, std::string(name) == "v3.json");
         // Migrated on load, so nothing is left over to keep as unknown.
         const std::string saved = le::test::scratch_path("le_settings_golden_resave.json");
         ASSERT_TRUE(other.write().save_settings(saved.c_str()).has_value());

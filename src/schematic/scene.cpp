@@ -303,7 +303,7 @@ namespace le::schematic
             {
                 std::unordered_map<PinId, std::pair<std::uint32_t, const ScenePin *>> at;
                 for (std::uint32_t node = 0; node < level.symbols.size(); ++node)
-                    if (level.symbols[node].kind != SymbolKind::GROUP)
+                    if (level.symbols[node].kind != SymbolKind::GROUP || level.symbols[node].is_chain)
                         for (const ScenePin &pin : level.symbols[node].pins)
                             at.emplace(pin.pin, std::pair(node, &pin));
                 std::vector<SpineStep> steps;
@@ -373,7 +373,7 @@ namespace le::schematic
                         const GridPin at{node, pin.side, pin.row};
                         if (level.symbols[node].port.valid())
                             ports.emplace(pin.name, at);
-                        else if (level.symbols[node].kind != SymbolKind::GROUP)
+                        else if (level.symbols[node].kind != SymbolKind::GROUP || level.symbols[node].is_chain)
                             pins.emplace(pin.pin, at);
                     }
                 const auto find = [&](const OccurrenceOf<PinId> &pin) -> std::optional<GridPin>
@@ -423,6 +423,7 @@ namespace le::schematic
                 {
                     std::map<std::pair<NetId, std::string>, ScenePin> on; // by net, or what it is tied to
                     std::map<std::pair<NetId, std::string>, NetId> net;
+                    std::map<std::pair<NetId, std::string>, std::vector<std::string>> bits; // such as D[3]
                 };
                 std::vector<std::pair<std::string, Name>> names;
                 std::unordered_map<std::string, std::size_t> found;
@@ -437,8 +438,6 @@ namespace le::schematic
                     for (std::size_t i = 0; i < each.pins.size(); ++i)
                     {
                         ScenePin &pin = each.pins[i];
-                        if (bit)
-                            pin.member = "[" + std::to_string(bit->index) + "]";
                         const auto [it, added] = found.emplace((pin.side == Side::RIGHT ? ">" : "<") + pin.name, names.size());
                         if (added)
                             names.push_back({pin.name, {}});
@@ -451,14 +450,19 @@ namespace le::schematic
                             name.net.emplace(key, each_nets[i]);
                         else
                             ++on->second.count;
+                        name.bits[key].push_back(pin.name + "[" + std::to_string(bit ? bit->index : 0) + "]");
                     }
                 }
-                if (buses.size() > 1 || buses.contains(""))
-                    for (auto &[text, name] : names)
-                        for (auto &[key, pin] : name.on)
-                            pin.member.clear();
+                const bool is_bus = buses.size() == 1 && !buses.contains("");
                 for (auto &[text, name] : names)
                 {
+                    const std::size_t first_pin = symbol.pins.size();
+                    const auto named = [&](ScenePin &pin, const std::vector<std::string> &bits)
+                    {
+                        if (is_bus)
+                            pin.member = range_name(bits).substr(pin.name.size());
+                    };
+                    std::vector<std::string> other_bits;
                     std::optional<ScenePin> others;
                     for (const auto &[key, pin] : name.on)
                     {
@@ -469,17 +473,23 @@ namespace le::schematic
                                 others->count += pin.count;
                             else
                                 others = pin;
+                            other_bits.insert(other_bits.end(), name.bits.at(key).begin(), name.bits.at(key).end());
                             continue;
                         }
                         symbol.pins.push_back(pin);
+                        named(symbol.pins.back(), name.bits.at(key));
                         nets.push_back(name.net.at(key));
                     }
                     if (others)
                     {
                         others->tied_to.clear();
                         symbol.pins.push_back(*std::move(others));
+                        named(symbol.pins.back(), other_bits);
                         nets.push_back({});
                     }
+                    // One for all of them needs no bits.
+                    if (symbol.pins.size() == first_pin + 1 && symbol.pins.back().count > 1)
+                        symbol.pins.back().member.clear();
                 }
             }
 
@@ -622,19 +632,40 @@ namespace le::schematic
                 nets.resize(kept);
             }
 
-            // A register's bits may be cells of several sizes.
-            const CellLogic *logic_of_all(const std::vector<InstanceId> &members) const
+            // A register's bits may be cells of several sizes, and some with a
+            // set where others have a reset.
+            std::optional<CellLogic> logic_of_all(const std::vector<InstanceId> &members) const
             {
-                const CellLogic *all = nullptr;
+                std::optional<CellLogic> all;
                 for (const InstanceId member : members)
                 {
                     const DesignData *design = root_.get_design(root_.get_instance(member)->reference_design);
                     const CellLogic *logic = design ? logic_of(design->name) : nullptr;
-                    if (!logic || (all && *all != *logic))
-                        return nullptr;
-                    all = logic;
+                    if (!logic)
+                        return std::nullopt;
+                    if (!all)
+                        all = *logic;
+                    else if (*all != *logic && !add_controls(*all, *logic))
+                        return std::nullopt;
                 }
                 return all;
+            }
+
+            // Gives a register the set and reset pins of another, unless a pin
+            // of both is marked in only one.
+            static bool add_controls(CellLogic &all, const CellLogic &logic)
+            {
+                if (all.kind != logic.kind || all.clock != logic.clock || (all.kind != CellLogic::Kind::FLOP && all.kind != CellLogic::Kind::LATCH))
+                    return false;
+                const auto has = [](const CellLogic &cell, const std::string &pin) { return pin == cell.clock || cell.sets.contains(pin) || cell.resets.contains(pin); };
+                for (const auto &[from, to] : {std::pair(&std::as_const(all), &logic), std::pair(&logic, &std::as_const(all))})
+                    for (const std::string &pin : from->active_low)
+                        if (has(*to, pin) && !to->active_low.contains(pin))
+                            return false;
+                all.sets.insert(logic.sets.begin(), logic.sets.end());
+                all.resets.insert(logic.resets.begin(), logic.resets.end());
+                all.active_low.insert(logic.active_low.begin(), logic.active_low.end());
+                return true;
             }
 
             void name_group(SceneSymbol &symbol) const
@@ -659,6 +690,7 @@ namespace le::schematic
                 const std::optional<BufferChain> chain = options_.logic ? buffer_chain(root_, *options_.logic, symbol.members) : std::nullopt;
                 if (!chain)
                     return false;
+                symbol.is_chain = true;
                 const PinData &in = *root_.get_pin(chain->input), &out = *root_.get_pin(chain->output);
                 symbol.pins = {{.side = Side::LEFT, .pin = chain->input, .name = in.name}, {.side = Side::RIGHT, .pin = chain->output, .name = out.name}};
                 nets = {in.net, out.net};
@@ -821,7 +853,7 @@ namespace le::schematic
                         {
                             merge_group(symbol, nets, symbol.members, signals, occurrence);
                             shape_box(symbol, box);
-                            if (const CellLogic *logic = logic_of_all(symbol.members))
+                            if (const std::optional<CellLogic> logic = logic_of_all(symbol.members))
                                 mark_state_box(symbol, box, *logic);
                         }
                     }
@@ -948,7 +980,7 @@ namespace le::schematic
         };
     }
 
-    std::string pin_label(const ScenePin &pin) { return pin.count > 1 ? pin.name + " x" + std::to_string(pin.count) : pin.name + pin.member; }
+    std::string pin_label(const ScenePin &pin) { return pin.count > 1 && pin.member.empty() ? pin.name + " x" + std::to_string(pin.count) : pin.name + pin.member; }
 
     Scene build_scene(const Root &root, const Contents &contents, const SceneOptions &options)
     {

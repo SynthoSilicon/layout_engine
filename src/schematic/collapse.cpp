@@ -2,6 +2,7 @@
 
 #include "bit_names.hpp"
 #include "flat_connectivity.hpp"
+#include "routes.hpp"
 
 #include <algorithm>
 #include <map>
@@ -84,18 +85,44 @@ namespace le::schematic
             {
                 if (entered.contains(first))
                     continue;
-                std::set<InstanceId> chain{first};
+                std::vector<InstanceId> chain{first};
                 for (auto it = next.find(first); it != next.end(); it = next.find(it->second))
-                    chain.insert(it->second);
-                groups.push_back(std::move(chain));
+                    chain.push_back(it->second);
+                std::vector<std::size_t> inverters;
+                for (std::size_t i = 0; i < chain.size(); ++i)
+                    if (buffer_of(root, logic, chain[i])->inverts)
+                        inverters.push_back(i);
+                // An inversion stays in sight: an odd inverter on its own, the
+                // first or the last, whichever leaves the longer part.
+                std::size_t alone = chain.size();
+                if (inverters.size() % 2 != 0)
+                    alone = chain.size() - 1 - inverters.front() > inverters.back() ? inverters.front() : inverters.back();
+                const auto group = [&](std::size_t from, std::size_t to)
+                {
+                    if (from + 1 < to)
+                        groups.emplace_back(chain.begin() + static_cast<std::ptrdiff_t>(from), chain.begin() + static_cast<std::ptrdiff_t>(to));
+                };
+                group(0, alone);
+                group(alone + 1, chain.size());
             }
         }
 
-        void collapse_registers(const Root &root, const CellLogicLibrary &logic, const std::set<InstanceId> &cells, std::vector<std::set<InstanceId>> &groups)
+        void collapse_registers(const Root &root, const CellLogicLibrary &logic, const RegisterSplit &split, const std::set<InstanceId> &cells,
+                                std::vector<std::set<InstanceId>> &groups)
         {
-            // By name, kind, and the net of the clock and of each pin that all
-            // bits of a register share.
+            // By name, kind, and the net of each pin that keeps bits apart.
             using Controls = std::map<std::string, NetId>;
+            // Nets that are joined are one: the lowest stands for them.
+            std::map<NetId, NetId> signals;
+            const auto signal_of = [&](NetId net)
+            {
+                if (!root.get_net(net))
+                    return net;
+                const auto [it, added] = signals.emplace(net, net);
+                if (added)
+                    it->second = std::ranges::min(joined_nets(root, net));
+                return it->second;
+            };
             std::map<std::tuple<std::string, CellLogic::Kind, Controls>, std::set<InstanceId>> registers;
             for (const InstanceId cell : cells)
             {
@@ -107,8 +134,9 @@ namespace le::schematic
                     continue;
                 Controls controls;
                 for (const PinId pin : root.get_instance_pins(cell))
-                    if (const PinData &data = *root.get_pin(pin); data.name == does->clock || does->controls.contains(data.name))
-                        controls.emplace(data.name, data.net);
+                    if (const PinData &data = *root.get_pin(pin);
+                        (split.clock && data.name == does->clock) || (split.set && does->sets.contains(data.name)) || (split.reset && does->resets.contains(data.name)))
+                        controls.emplace(data.name, signal_of(data.net));
                 registers[{bit->base, does->kind, std::move(controls)}].insert(cell);
             }
             for (auto &[key, bits] : registers)
@@ -151,10 +179,17 @@ namespace le::schematic
             contents.set_joins_buses(true);
         for (const Occurrence &occurrence : contents.occurrences())
         {
-            std::unordered_set<InstanceId> stays;
+            std::unordered_set<InstanceId> stays, on_path;
             for (const OccurrenceOf<PinId> &pin : contents.path())
                 if (const PinData *data = root.get_pin(pin.id); data && pin.occurrence == occurrence)
-                    stays.insert(data->instance);
+                    on_path.insert(data->instance);
+            // The path starts at a buffer's output, or ends at one's input.
+            if (!contents.path().empty())
+                for (const bool start : {true, false})
+                    if (const OccurrenceOf<PinId> &end = start ? contents.path().front() : contents.path().back(); root.get_pin(end.id) && end.occurrence == occurrence)
+                        if (const InstanceId cell = root.get_pin(end.id)->instance; const auto buffer = buffer_of(root, logic, cell))
+                            if (end.id == (start ? buffer->output : buffer->input))
+                                stays.insert(cell);
             for (const std::set<InstanceId> &group : contents.groups(occurrence))
                 stays.insert(group.begin(), group.end());
             std::set<InstanceId> cells;
@@ -162,10 +197,18 @@ namespace le::schematic
                 if (root.get_instance(cell) && !stays.contains(cell))
                     cells.insert(cell);
             std::vector<std::set<InstanceId>> groups;
-            if (options.registers)
-                collapse_registers(root, logic, cells, groups);
+            // A chain is on the path or off it, so that the path's ends stay
+            // the ends of a chain.
+            std::set<InstanceId> path_cells;
+            for (const InstanceId cell : cells)
+                if (on_path.contains(cell))
+                    path_cells.insert(cell);
+            std::erase_if(cells, [&](const InstanceId cell) { return path_cells.contains(cell); });
             if (options.buffers)
-                collapse_buffers(root, logic, cells, groups);
+                for (const std::set<InstanceId> *each : {&path_cells, &cells})
+                    collapse_buffers(root, logic, *each, groups);
+            if (options.registers)
+                collapse_registers(root, logic, options.split, cells, groups);
             contents.group_all(occurrence, std::move(groups));
         }
     }

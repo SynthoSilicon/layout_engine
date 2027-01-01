@@ -224,6 +224,24 @@ schematic_collapse registers
 check "registers" {1 0 0} [symbols]
 schematic_collapse {buffers buses}
 check "and the rest" {1 1 1} [symbols]
+# The registers again, now with their clocks on two nets.
+update_pin {pin:d_reg[1]/CK} -net net:n
+proc split_symbols {nets} {
+    schematic_expand
+    set_schematic_register_split $nets
+    schematic_collapse registers
+    return [list [get_schematic_register_split] [lindex [symbols] 0]]
+}
+check "any clock" {{} 1} [split_symbols {}]
+check "a clock each" {clock 0} [split_symbols clock]
+check "set and reset" {{set reset} 1} [split_symbols {reset set}]
+check_error "an unknown net" {set_schematic_register_split {clock data}} "set_schematic_register_split: *data*"
+check_error "no list" {set_schematic_register_split} "*expected one list*"
+check "kept" {set reset} [get_schematic_register_split]
+set_schematic_register_split {}
+undo
+schematic_expand
+schematic_collapse
 check_error "an unknown kind" {schematic_collapse {buses gates}} "schematic_collapse: *gates*"
 check_error "no kind" {schematic_collapse {}} "*expected one list*"
 check_error "a net" {schematic_expand net:n} "schematic_expand: *net:n*is not*"

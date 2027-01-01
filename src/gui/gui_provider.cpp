@@ -89,6 +89,7 @@ namespace le::gui
         state_.settings.manufacturing_grid_um = manufacturing_grid && units ? units->to_um(*manufacturing_grid) : 0.0;
         state_.settings.ruler_label_size_px = view.ruler_label_size();
         state_.settings.confirm_overwrite = view.confirm_overwrite();
+        state_.settings.schematic_register_split = view.schematic_register_split();
         state_.settings.theme = view.theme();
         state_.settings.label_min_size_px = view.label_min_size();
         state_.settings.label_max_size_px = view.label_max_size();
@@ -459,9 +460,11 @@ namespace le::gui
         return change_schematic([&](const Root &, schematic::Contents &contents) { contents.ungroup(member); });
     }
 
-    bool GuiProvider::collapse_schematic(const schematic::CollapseOptions &options)
+    bool GuiProvider::collapse_schematic(const schematic::CollapseOptions &what)
     {
         WriteView view(handle_);
+        schematic::CollapseOptions options = what;
+        options.split = view.schematic_register_split();
         schematic::Contents contents = view.schematic_contents();
         schematic::collapse(view.root(), view.cell_logic(), contents, options);
         if (contents == view.schematic_contents())
@@ -665,6 +668,14 @@ namespace le::gui
 
     void GuiProvider::set_ruler_label_size(double px) { run_tcl_command("set_ruler_label_size " + tcl_number(px)); }
     void GuiProvider::set_confirm_overwrite(bool confirm) { run_tcl_command(confirm ? "set_confirm_overwrite true" : "set_confirm_overwrite false"); }
+    void GuiProvider::set_schematic_register_split(const schematic::RegisterSplit &split)
+    {
+        std::string nets;
+        for (const auto &[name, on] : {std::pair("clock", split.clock), std::pair("set", split.set), std::pair("reset", split.reset)})
+            if (on)
+                nets += (nets.empty() ? "" : " ") + std::string(name);
+        run_tcl_command("set_schematic_register_split {" + nets + "}");
+    }
 
     void GuiProvider::set_theme(size_t theme)
     {

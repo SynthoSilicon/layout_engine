@@ -13,6 +13,7 @@
 #include "../pipelines/pipeline_options.hpp"
 #include "../pipelines/view_style.hpp"
 #include "../schematic/cell_logic.hpp"
+#include "../schematic/collapse.hpp"
 #include "../schematic/contents.hpp"
 
 #include <oneapi/tbb/global_control.h>
@@ -1837,6 +1838,10 @@ struct LeHandle
         // Whether the GUI asks before a Save overwrites a design file (a
         // setting, saved in settings.json).
         bool confirm_overwrite = true;
+        // What keeps a register's bits apart when a schematic's registers are
+        // collapsed (a setting). The collapsing takes it: what is shown already
+        // doesn't change with it.
+        le::schematic::RegisterSplit schematic_register_split{};
         // The GUI color theme, an index into le::kThemes (a setting).
         size_t theme = 0;
         // The units physical quantities (time, capacitance, ...) cross Tcl,

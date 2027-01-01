@@ -11,21 +11,37 @@
 
 namespace le::schematic
 {
+    /// @brief What keeps the bits of a register in symbols of their own: a
+    /// clock (a latch's enable), set or reset on another net. Without any, the
+    /// symbol has a pin for each net, named by the bits on it.
+    struct RegisterSplit
+    {
+        bool clock = false;
+        bool set = false;
+        bool reset = false;
+
+        friend bool operator==(const RegisterSplit &, const RegisterSplit &) = default;
+    };
+
     struct CollapseOptions
     {
         /// @brief Draws ports, pins and nets that are bits of one bus as one,
         /// where they lead to the same symbols.
         bool buses = true;
         /// @brief Groups the registers or latches that are the bits of one bus
-        /// by their names, and have the same clock, set and reset.
+        /// by their names.
         bool registers = true;
-        /// @brief Groups buffers and inverters that each drive only the next.
+        /// @brief Groups buffers and inverters that each drive only the next,
+        /// with an even number of inverters: of a chain with an odd number, one
+        /// stays on its own.
         bool buffers = true;
+        RegisterSplit split{};
     };
 
-    /// @brief Collapses what is shown now, in every open block. Cells on the
-    /// path, and those in a group already, stay as they are. Without `logic`
-    /// there are no registers or buffers.
+    /// @brief Collapses what is shown now, in every open block. Cells in a
+    /// group already stay as they are, and so do those on the path, but for the
+    /// buffers between its ends. Without `logic` there are no registers or
+    /// buffers.
     void collapse(const Root &root, const CellLogicLibrary &logic, Contents &contents, const CollapseOptions &options = {});
 
     /// @brief A chain of buffers and inverters, in order, with the pins it is

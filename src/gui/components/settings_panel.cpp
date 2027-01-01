@@ -132,6 +132,15 @@ namespace le::gui
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Most threads rendering may use at once - at least 2");
 
+        section("Schematic");
+        ImGui::TextUnformatted("Collapse a register's bits into separate symbols for each");
+        schematic::RegisterSplit split = settings.schematic_register_split;
+        bool changed = false;
+        for (const auto &[label, on] : {std::pair("Clock net", &split.clock), std::pair("Set net", &split.set), std::pair("Reset net", &split.reset)})
+            changed |= ImGui::Checkbox(label, on);
+        if (changed)
+            provider.set_schematic_register_split(split);
+
         section("Saving designs");
         bool confirm_overwrite = settings.confirm_overwrite;
         if (ImGui::Checkbox("Ask before overwriting a design file", &confirm_overwrite))

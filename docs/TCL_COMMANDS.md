@@ -15,7 +15,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Layout](#layout) (58 commands)
 - [Schematic](#schematic) (58 commands)
 - [GUI](#gui) (48 commands)
-- [Settings](#settings) (32 commands)
+- [Settings](#settings) (34 commands)
 - [General](#general) (47 commands)
 
 ## Technology
@@ -2958,7 +2958,7 @@ Closes blocks that schematic_open, or showing something inside them, has opened.
 
 `schematic_collapse [<kinds>] [-help]`
 
-Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg[3] or data_reg_3_, and have the same clock, set and reset are one symbol. buffers: a chain of buffers and inverters, each driving only the next, is one. The cells of a path shown by schematic_show_path stay as they are. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses.
+Makes what the view shows smaller. buses: the bits of a bus that lead to the same symbols are one thick wire, with their number at its driver, and one pin or port. registers: registers and latches that are bits of one bus by their names, such as data_reg[3] or data_reg_3_, are one symbol; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need schematic_read_liberty. What is shown later isn't collapsed, but for its buses.
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -3750,7 +3750,7 @@ Fits the view to the rectangle {{llx lly} {urx ury}}, in microns, keeping its as
 
 ## Settings
 
-[`get_confirm_overwrite`](#get_confirm_overwrite), [`get_flightline_max_fanout`](#get_flightline_max_fanout), [`get_grid_spacing`](#get_grid_spacing), [`get_label_max_size`](#get_label_max_size), [`get_label_min_size`](#get_label_min_size), [`get_layer_color`](#get_layer_color), [`get_max_concurrency`](#get_max_concurrency), [`get_placement_snap_mode`](#get_placement_snap_mode), [`get_ruler_label_size`](#get_ruler_label_size), [`get_shape_snap_mode`](#get_shape_snap_mode), [`get_theme`](#get_theme), [`get_undo_limit`](#get_undo_limit), [`get_user_units`](#get_user_units), [`load_settings`](#load_settings), [`placement_snap_mode_available`](#placement_snap_mode_available), [`report_units`](#report_units), [`reset_layer_color`](#reset_layer_color), [`save_settings`](#save_settings), [`set_confirm_overwrite`](#set_confirm_overwrite), [`set_flightline_max_fanout`](#set_flightline_max_fanout), [`set_grid_spacing`](#set_grid_spacing), [`set_label_max_size`](#set_label_max_size), [`set_label_min_size`](#set_label_min_size), [`set_layer_color`](#set_layer_color), [`set_max_concurrency`](#set_max_concurrency), [`set_placement_snap_mode`](#set_placement_snap_mode), [`set_ruler_label_size`](#set_ruler_label_size), [`set_shape_snap_mode`](#set_shape_snap_mode), [`set_theme`](#set_theme), [`set_undo_limit`](#set_undo_limit), [`set_user_units`](#set_user_units), [`shape_snap_mode_available`](#shape_snap_mode_available)
+[`get_confirm_overwrite`](#get_confirm_overwrite), [`get_flightline_max_fanout`](#get_flightline_max_fanout), [`get_grid_spacing`](#get_grid_spacing), [`get_label_max_size`](#get_label_max_size), [`get_label_min_size`](#get_label_min_size), [`get_layer_color`](#get_layer_color), [`get_max_concurrency`](#get_max_concurrency), [`get_placement_snap_mode`](#get_placement_snap_mode), [`get_ruler_label_size`](#get_ruler_label_size), [`get_schematic_register_split`](#get_schematic_register_split), [`get_shape_snap_mode`](#get_shape_snap_mode), [`get_theme`](#get_theme), [`get_undo_limit`](#get_undo_limit), [`get_user_units`](#get_user_units), [`load_settings`](#load_settings), [`placement_snap_mode_available`](#placement_snap_mode_available), [`report_units`](#report_units), [`reset_layer_color`](#reset_layer_color), [`save_settings`](#save_settings), [`set_confirm_overwrite`](#set_confirm_overwrite), [`set_flightline_max_fanout`](#set_flightline_max_fanout), [`set_grid_spacing`](#set_grid_spacing), [`set_label_max_size`](#set_label_max_size), [`set_label_min_size`](#set_label_min_size), [`set_layer_color`](#set_layer_color), [`set_max_concurrency`](#set_max_concurrency), [`set_placement_snap_mode`](#set_placement_snap_mode), [`set_ruler_label_size`](#set_ruler_label_size), [`set_schematic_register_split`](#set_schematic_register_split), [`set_shape_snap_mode`](#set_shape_snap_mode), [`set_theme`](#set_theme), [`set_undo_limit`](#set_undo_limit), [`set_user_units`](#set_user_units), [`shape_snap_mode_available`](#shape_snap_mode_available)
 
 ### get_confirm_overwrite
 
@@ -3813,6 +3813,12 @@ Returns the placement snap mode: site, fin, manufacturing or none.
 `get_ruler_label_size [-help]`
 
 Returns the ruler label font size in pixels.
+
+### get_schematic_register_split
+
+`get_schematic_register_split [-help]`
+
+Returns the list of clock, set and reset that set_schematic_register_split has set; empty by default.
 
 ### get_shape_snap_mode
 
@@ -3983,6 +3989,16 @@ Sets the on-screen font size (pixels) of ruler labels. 11 by default; values <= 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |
 | `<px>` | `double` | yes | Font size in pixels |
+
+### set_schematic_register_split
+
+`set_schematic_register_split <nets> [-help]`
+
+schematic_collapse makes the registers that are bits of one bus one symbol. By default their clock, set and reset may be on different nets: the symbol then has a pin for each net, named by the bits on it. With any of clock (a latch's enable too), set and reset in <nets>, bits with that pin on different nets are symbols of their own. What is collapsed already doesn't change. Saved with the settings.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<nets>` | `str...` | yes | A list of clock, set and reset; {} for none |
 
 ### set_shape_snap_mode
 

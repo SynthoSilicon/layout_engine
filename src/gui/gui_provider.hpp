@@ -118,6 +118,7 @@ namespace le::gui
                 size_t undo_limit = 0;
                 int max_concurrency = 0; // "CPUs"
                 bool confirm_overwrite = true; // ask before a Save overwrites a design file
+                schematic::RegisterSplit schematic_register_split; // what keeps a register's bits apart
                 size_t theme = 0;              // index into le::kThemes
             } settings;
 
@@ -261,7 +262,8 @@ namespace le::gui
         // These return whether the view shows anything else now.
         bool toggle_schematic_block(const OccurrenceOf<InstanceId> &block);
         bool ungroup_in_schematic(const OccurrenceOf<InstanceId> &member);
-        // Collapses what is shown, or takes every group and bus apart.
+        // Collapses what is shown, or takes every group and bus apart. The
+        // options' `split` is the setting's.
         bool collapse_schematic(const schematic::CollapseOptions &options);
         bool expand_schematic();
         // Shows each bit of its buses.
@@ -321,6 +323,7 @@ namespace le::gui
         void set_label_min_size(double px);
         void set_label_max_size(double px);
         void set_confirm_overwrite(bool confirm);
+        void set_schematic_register_split(const schematic::RegisterSplit &split);
         // `theme` indexes le::kThemes.
         void set_theme(size_t theme);
         void save_settings(const std::string &path);

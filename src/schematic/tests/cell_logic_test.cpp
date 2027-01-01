@@ -134,7 +134,7 @@ TEST(CellLogic, ReadsEachKindOfCell)
             timing () { related_pin : "A"; } } }
         cell (MUX2) { pin (Z) { direction : output; function : "(!S & D0) | (S & D1)"; } }
         cell (MUXI2) { pin (Z) { direction : output; function : "!((D0 & !S) | (D1 & S))"; } }
-        cell (DFFR) { ff (IQ, IQN) { next_state : "D"; clocked_on : "CK"; clear : "!RN"; } pin (Q) { direction : output; function : "IQ"; } }
+        cell (DFFR) { ff (IQ, IQN) { next_state : "D"; clocked_on : "CK"; clear : "!RN"; preset : "S"; } pin (Q) { direction : output; function : "IQ"; } }
         cell (DFFN) { ff (IQ, IQN) { next_state : "D"; clocked_on : "!CKN"; } }
         cell (LATCH) { latch (IQ, IQN) { data_in : "D"; enable : "!GN"; } }
         cell (CG) { clock_gating_integrated_cell : "latch_posedge"; statetable ("CK E", "IQ") { } pin (CK) { direction : input; clock_gate_clock_pin : true; }
@@ -166,6 +166,8 @@ TEST(CellLogic, ReadsEachKindOfCell)
     EXPECT_EQ(cells.at("DFFR").kind, Kind::FLOP);
     EXPECT_EQ(cells.at("DFFR").clock, "CK");
     EXPECT_EQ(cells.at("DFFR").active_low, std::set<std::string>{"RN"});
+    EXPECT_EQ(cells.at("DFFR").resets, std::set<std::string>{"RN"});
+    EXPECT_EQ(cells.at("DFFR").sets, std::set<std::string>{"S"});
     EXPECT_FALSE(cells.at("DFFR").passes_clock());
     EXPECT_EQ(cells.at("DFFN").active_low, std::set<std::string>{"CKN"});
     EXPECT_EQ(cells.at("LATCH").kind, Kind::LATCH);

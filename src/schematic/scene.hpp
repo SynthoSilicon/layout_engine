@@ -37,8 +37,9 @@ namespace le::schematic
         /// one without a net for the others.
         std::uint32_t count = 1;
         std::string name;
-        /// @brief The bit, such as `[3]`, of a pin that is one member's of a
-        /// GROUP of a bus's cells.
+        /// @brief The bit, such as `[3]`, or bits, such as `[3:0]`, of a pin of
+        /// a GROUP of a bus's cells that has others of the same name, or is one
+        /// member's.
         std::string member;
         /// @brief When it stands for bits of a bus on an Instance: all of them,
         /// `pin` first.
@@ -57,6 +58,9 @@ namespace le::schematic
         InstanceId instance;
         /// @brief A GROUP's, in the order of their ids.
         std::vector<InstanceId> members;
+        /// @brief A GROUP that is a chain of buffers, whose two pins are those
+        /// at its ends.
+        bool is_chain = false;
         /// @brief Of a port's symbol.
         PortId port;
         /// @brief When it stands for bits of a bus: all of them, `port` first.

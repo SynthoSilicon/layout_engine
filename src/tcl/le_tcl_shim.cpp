@@ -1152,7 +1152,7 @@ int schematic_collapse_cmd(int buses, int registers, int buffers)
         return fail("schematic_collapse: " + contents.error());
     if ((registers != 0 || buffers != 0) && view.cell_logic().empty())
         return fail("schematic_collapse: which cells are registers and buffers isn't known: read their Liberty files with schematic_read_liberty, or collapse only buses");
-    le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0});
+    le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0, .split = view.schematic_register_split()});
     view.set_schematic_contents(std::move(*contents));
     return 0;
 }
@@ -2005,6 +2005,19 @@ void set_grid_spacing_um_command(double minor_um, double major_um)
 
 bool get_confirm_overwrite_command() { return read_view().confirm_overwrite(); }
 void set_confirm_overwrite_command(int confirm) { write_view().set_confirm_overwrite(confirm != 0); }
+const char *get_schematic_register_split_command()
+{
+    const le::schematic::RegisterSplit split = read_view().schematic_register_split();
+    std::string names;
+    for (const auto &[name, on] : {std::pair("clock", split.clock), std::pair("set", split.set), std::pair("reset", split.reset)})
+        if (on)
+            names += (names.empty() ? "" : " ") + std::string(name);
+    return return_string(std::move(names));
+}
+void set_schematic_register_split_command(int clock, int set, int reset)
+{
+    write_view().set_schematic_register_split({.clock = clock != 0, .set = set != 0, .reset = reset != 0});
+}
 const char *get_theme_command() { return le::kThemes[read_view().theme()].name.data(); }
 int set_theme_command(const char *name) { return name && write_view().set_theme(name) ? 0 : -1; }
 int theme_count_command() { return static_cast<int>(le::kThemes.size()); }

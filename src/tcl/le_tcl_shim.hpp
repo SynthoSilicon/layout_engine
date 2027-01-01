@@ -378,6 +378,8 @@ double get_grid_spacing_um_command(int major);
 void set_grid_spacing_um_command(double minor_um, double major_um);
 bool get_confirm_overwrite_command();
 void set_confirm_overwrite_command(int confirm);
+const char *get_schematic_register_split_command();
+void set_schematic_register_split_command(int clock, int set, int reset);
 const char *get_theme_command();
 int set_theme_command(const char *name);
 int theme_count_command();

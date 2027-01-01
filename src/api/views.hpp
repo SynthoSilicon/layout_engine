@@ -13,6 +13,7 @@
 #include "../editing/step_scope.hpp"
 #include "../geometry/shape_op_types.hpp"
 #include "../schematic/cell_logic.hpp"
+#include "../schematic/collapse.hpp"
 #include "../schematic/contents.hpp"
 #include "generated/api/edit_types.hpp"
 #include "user_units.hpp"
@@ -220,6 +221,8 @@ namespace le
         int max_concurrency() const;
         int flightline_max_fanout() const;
         bool confirm_overwrite() const;
+        /// @brief The setting that schematic::CollapseOptions::split is taken from.
+        schematic::RegisterSplit schematic_register_split() const;
         /// @brief The GUI theme, an index into kThemes (core/themes.hpp).
         size_t theme() const;
         int64_t minor_grid_spacing() const;
@@ -601,6 +604,9 @@ namespace le
         /// @brief Nets with more pins than this get no flightlines; negative is ignored.
         void set_flightline_max_fanout(int max_fanout);
         void set_confirm_overwrite(bool confirm);
+        schematic::RegisterSplit schematic_register_split() const;
+        /// @brief For what is collapsed from now on.
+        void set_schematic_register_split(const schematic::RegisterSplit &split);
         /// @brief Picks a theme by name; false (changing nothing) if there's none by that name.
         bool set_theme(std::string_view name);
         void set_minor_grid_spacing(int64_t dbu);

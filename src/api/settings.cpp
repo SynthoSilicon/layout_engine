@@ -137,6 +137,8 @@ namespace
         j["flightline_max_fanout"] = handle->flightline_max_fanout();
         j["undo_limit"] = handle->command_history.undo_limit();
         j["confirm_overwrite"] = handle->confirm_overwrite;
+        const le::schematic::RegisterSplit &split = handle->schematic_register_split;
+        j["schematic_register_split"] = {{"clock", split.clock}, {"set", split.set}, {"reset", split.reset}};
         j["theme"] = le::kThemes[handle->theme].name;
         j["max_concurrency"] = handle->max_concurrency_;
         j["placement_snap_mode"] = kPlacementSnapNames[static_cast<size_t>(handle->placement_snap_mode())];
@@ -282,6 +284,19 @@ namespace
                 handle->confirm_overwrite = j["confirm_overwrite"].get<bool>();
             else
                 warn("confirm_overwrite");
+        }
+        if (j.contains("schematic_register_split"))
+        {
+            const nlohmann::json &split = j["schematic_register_split"];
+            le::schematic::RegisterSplit &to = handle->schematic_register_split;
+            if (!split.is_object())
+                warn("schematic_register_split");
+            else
+                for (const auto &[name, value] : {std::pair("clock", &to.clock), std::pair("set", &to.set), std::pair("reset", &to.reset)})
+                    if (split.contains(name) && split[name].is_boolean())
+                        *value = split[name].get<bool>();
+                    else if (split.contains(name))
+                        warn(name);
         }
         if (j.contains("theme"))
         {

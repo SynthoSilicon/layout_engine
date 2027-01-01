@@ -37,7 +37,7 @@ namespace
         {
             logic["BUF"] = logic["BUF_BIG"] = buffer(false);
             logic["INV"] = buffer(true);
-            logic["DFF"] = logic["DFF_BIG"] = {.kind = CellLogic::Kind::FLOP, .clock = "CK", .active_low = {"RN"}, .controls = {"RN"}};
+            logic["DFF"] = logic["DFF_BIG"] = {.kind = CellLogic::Kind::FLOP, .clock = "CK", .active_low = {"RN"}, .sets = {}, .resets = {"RN"}};
         }
 
         InstanceId flop(const std::string &name, const std::string &d, const std::string &q, const char *clock = "ck", const char *reset = "rst", bool is_strong = false)
@@ -229,15 +229,13 @@ TEST(SchematicCollapse, AnOpenBlockKeepsEachPin)
     EXPECT_EQ(symbol(scene.levels[0], "b").pins.size(), 5u);
 }
 
-TEST(SchematicCollapse, RegistersOfABusWithTheSameControls)
+TEST(SchematicCollapse, TheRegistersOfABus)
 {
     Design design;
     for (int i = 0; i < 4; ++i)
         design.flop("r_reg" + (i % 2 ? "[" + std::to_string(i) + "]" : "_" + std::to_string(i) + "_"), bit("d", i), bit("q", i), "ck", "rst", i == 3);
-    design.flop("r_reg[4]", "d[4]", "q[4]", "other");
-    design.flop("r_reg[5]", "d[5]", "q[5]", "ck", "other");
     design.flop("lone", "x", "y");
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 4; ++i)
         design.port(design.top, bit("d", i), SignalDirection::INPUT);
     Contents contents = design.all();
     collapse(design.root, design.logic, contents, {.buses = false, .buffers = false});
@@ -254,8 +252,94 @@ TEST(SchematicCollapse, RegistersOfABusWithTheSameControls)
     const auto d = std::ranges::find(bits.pins, "D", &ScenePin::name);
     ASSERT_NE(d, bits.pins.end());
     EXPECT_EQ(d->count, 4u);
+    EXPECT_EQ(pin_label(*d), "D x4");
     EXPECT_EQ(std::ranges::count(bits.pins, "D", &ScenePin::name), 1);
     EXPECT_EQ(symbol(scene.levels[0], "d[3:0]").ports.size(), 4u);
+}
+
+namespace
+{
+    // Eight bits, with their clocks, sets and resets each from two drivers.
+    struct Register : Design
+    {
+        DesignId with_set = cell("DFFS", {"D", "CK", "RN", "SN"});
+
+        Register()
+        {
+            logic["DFFS"] = {.kind = CellLogic::Kind::FLOP, .clock = "CK", .active_low = {"RN", "SN"}, .sets = {"SN"}, .resets = {"RN"}};
+            for (const char *name : {"ck0", "ck1", "rst0", "rst1", "set0", "set1"})
+                port(top, name, SignalDirection::INPUT);
+            for (int i = 0; i < 8; ++i)
+                place(top, with_set, bit("r", i),
+                      {{"D", bit("d", i).c_str()}, {"CK", i < 4 ? "ck0" : "ck1"}, {"RN", i % 2 ? "rst1" : "rst0"}, {"SN", i % 4 < 2 ? "set0" : "set1"}, {"Z", bit("q", i).c_str()}});
+        }
+        std::vector<std::size_t> sizes(const RegisterSplit &split) const
+        {
+            Contents contents = all();
+            collapse(root, logic, contents, {.split = split});
+            scene(contents);
+            std::vector<std::size_t> found;
+            for (const std::set<InstanceId> &group : contents.groups({}))
+                found.push_back(group.size());
+            return found;
+        }
+    };
+    using Sizes = std::vector<std::size_t>;
+}
+
+TEST(SchematicCollapse, EachNetThatKeepsARegistersBitsApart)
+{
+    const Register design;
+    EXPECT_EQ(design.sizes({}), Sizes{8});
+    EXPECT_EQ(design.sizes({.clock = true}), (Sizes{4, 4}));
+    EXPECT_EQ(design.sizes({.set = true}), (Sizes{4, 4}));
+    EXPECT_EQ(design.sizes({.reset = true}), (Sizes{4, 4}));
+    EXPECT_EQ(design.sizes({.clock = true, .set = true}), (Sizes{2, 2, 2, 2}));
+    EXPECT_EQ(design.sizes({.clock = true, .set = true, .reset = true}), Sizes{});
+}
+
+TEST(SchematicCollapse, TheNamesOfOneNetDontKeepARegistersBitsApart)
+{
+    Design design;
+    design.root.create_net(NetData{.schematic = design.top, .name = "ck1", .joined_to = design.net(design.top, "ck0")});
+    for (int i = 0; i < 4; ++i)
+        design.flop(bit("r", i), bit("d", i), bit("q", i), i < 2 ? "ck0" : "ck1");
+    Contents contents = design.all();
+    collapse(design.root, design.logic, contents, {.split = {.clock = true}});
+    ASSERT_EQ(contents.groups({}).size(), 1u);
+    EXPECT_EQ(contents.groups({})[0].size(), 4u);
+}
+
+// Nothing says that there is one clock where there are two.
+TEST(SchematicCollapse, ARegisterHasAPinForEachClockNamedByItsBits)
+{
+    const Register design;
+    Contents contents = design.all();
+    collapse(design.root, design.logic, contents);
+    const Scene scene = design.scene(contents);
+    const SceneSymbol &bits = symbol(scene.levels[0], "r[7:0]");
+    std::vector<std::string> labels;
+    for (const ScenePin &pin : bits.pins)
+        labels.push_back(pin_label(pin));
+    std::ranges::sort(labels);
+    EXPECT_EQ(labels, (std::vector<std::string>{"CK[3:0]", "CK[7:4]", "D x8", "RN[6..0]", "RN[7..1]", "SN[5..0]", "SN[7..2]", "Z x8"}));
+    ASSERT_TRUE(bits.drawing.has_value());
+}
+
+// A register whose bits are set or reset to a value has cells of both kinds.
+TEST(SchematicCollapse, BitsWithASetAndBitsWithAResetAreMarkedAsARegister)
+{
+    Design design;
+    const DesignId sets = design.cell("DFFS", {"D", "CK", "SN"});
+    design.logic["DFFS"] = {.kind = CellLogic::Kind::FLOP, .clock = "CK", .active_low = {"SN"}, .sets = {"SN"}, .resets = {}};
+    design.flop("r[0]", "d0", "q0");
+    design.place(design.top, sets, "r[1]", {{"D", "d1"}, {"CK", "ck"}, {"SN", "rst"}, {"Z", "q1"}});
+    Contents contents = design.all();
+    collapse(design.root, design.logic, contents);
+    EXPECT_TRUE(symbol(design.scene(contents).levels[0], "r[1:0]").drawing.has_value());
+    // The same pin acting when 1 in one and when 0 in the other can't be marked.
+    design.logic["DFFS"] = {.kind = CellLogic::Kind::FLOP, .clock = "CK", .active_low = {"CK"}, .sets = {}, .resets = {}};
+    EXPECT_FALSE(symbol(design.scene(contents).levels[0], "r[1:0]").drawing.has_value());
 }
 
 TEST(SchematicCollapse, AChainOfBuffersIsOne)
@@ -264,7 +348,7 @@ TEST(SchematicCollapse, AChainOfBuffersIsOne)
     design.port(design.top, "in", SignalDirection::INPUT);
     const InstanceId a = design.place(design.top, design.buf, "a", {{"A", "in"}, {"Z", "n1"}});
     const InstanceId b = design.place(design.top, design.inv, "b", {{"A", "n1"}, {"Z", "n2"}});
-    const InstanceId c = design.place(design.top, design.buf, "c", {{"A", "n2"}, {"Z", "n3"}});
+    const InstanceId c = design.place(design.top, design.inv, "c", {{"A", "n2"}, {"Z", "n3"}});
     // n3 has two loads, so each of them starts its own.
     const InstanceId d = design.place(design.top, design.buf, "d", {{"A", "n3"}, {"Z", "n4"}});
     const InstanceId e = design.place(design.top, design.buf, "e", {{"A", "n4"}, {"Z", "n5"}});
@@ -276,7 +360,8 @@ TEST(SchematicCollapse, AChainOfBuffersIsOne)
     const auto chain = buffer_chain(design.root, design.logic, {c, a, b});
     ASSERT_TRUE(chain);
     EXPECT_EQ(chain->cells, (std::vector<InstanceId>{a, b, c}));
-    EXPECT_TRUE(chain->inverts);
+    EXPECT_FALSE(chain->inverts);
+    EXPECT_TRUE(buffer_chain(design.root, design.logic, {a, b})->inverts);
     EXPECT_FALSE(buffer_chain(design.root, design.logic, {a, c}));
     EXPECT_FALSE(buffer_chain(design.root, design.logic, {a, b, c, d}));
 
@@ -294,6 +379,40 @@ TEST(SchematicCollapse, AChainOfBuffersIsOne)
     contents.add_all(design.root);
     scene = design.scene(contents);
     EXPECT_GT(symbol(scene.levels[0], "a ..").pins.size(), 2u);
+}
+
+// With an odd number of inverters one is drawn, so that the inversion shows.
+TEST(SchematicCollapse, AChainHidesAnEvenNumberOfInverters)
+{
+    const auto collapsed = [](const std::string &kinds)
+    {
+        Design design;
+        std::map<InstanceId, char> letter;
+        for (std::size_t i = 0; i < kinds.size(); ++i)
+            letter[design.place(design.top, kinds[i] == 'i' ? design.inv : design.buf, "u" + std::to_string(i),
+                                {{"A", ("n" + std::to_string(i)).c_str()}, {"Z", ("n" + std::to_string(i + 1)).c_str()}})] = static_cast<char>('0' + i);
+        Contents contents = design.all();
+        collapse(design.root, design.logic, contents);
+        design.scene(contents);
+        std::vector<std::string> found;
+        for (const std::set<InstanceId> &group : contents.groups({}))
+        {
+            found.emplace_back();
+            for (const InstanceId cell : group)
+                found.back() += letter.at(cell);
+            EXPECT_FALSE(buffer_chain(design.root, design.logic, {group.begin(), group.end()})->inverts) << kinds;
+        }
+        return found;
+    };
+    using Groups = std::vector<std::string>;
+    EXPECT_EQ(collapsed("ii"), Groups{"01"});
+    EXPECT_EQ(collapsed("bi"), Groups{});
+    EXPECT_EQ(collapsed("iii"), Groups{"01"});
+    EXPECT_EQ(collapsed("ibb"), Groups{"12"});
+    EXPECT_EQ(collapsed("bbi"), Groups{"01"});
+    EXPECT_EQ(collapsed("bbibb"), (Groups{"01", "34"}));
+    EXPECT_EQ(collapsed("ibibib"), Groups{"12345"});
+    EXPECT_EQ(collapsed("bibibi"), Groups{"01234"});
 }
 
 TEST(SchematicCollapse, WhatIsNotAChainStays)
@@ -315,18 +434,65 @@ TEST(SchematicCollapse, WhatIsNotAChainStays)
     design.scene(contents);
 }
 
-TEST(SchematicCollapse, LeavesThePathAndOtherGroupsAlone)
+TEST(SchematicCollapse, LeavesThePathsRegistersAndOtherGroupsAlone)
 {
     Design design;
     std::vector<InstanceId> cells;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 4; ++i)
         cells.push_back(design.place(design.top, design.buf, "u" + std::to_string(i), {{"A", bit("n", i).c_str()}, {"Z", bit("n", i + 1).c_str()}}));
+    std::vector<InstanceId> flops;
+    for (int i = 0; i < 3; ++i)
+        flops.push_back(design.flop(bit("r", i), bit("d", i), bit("q", i)));
     Contents contents = design.all();
-    contents.set_path({{design.root.get_pin_by_name(cells[2], "Z"), {}}});
-    contents.group({}, {cells[4], cells[5]});
+    contents.set_path({{design.root.get_pin_by_name(flops[1], "Z"), {}}});
+    contents.group({}, {cells[2], cells[3]});
     collapse(design.root, design.logic, contents);
-    EXPECT_EQ(contents.groups({}), (std::vector<std::set<InstanceId>>{{cells[4], cells[5]}, {cells[0], cells[1]}}));
+    EXPECT_EQ(contents.groups({}), (std::vector<std::set<InstanceId>>{{cells[2], cells[3]}, {cells[0], cells[1]}, {flops[0], flops[2]}}));
     design.scene(contents);
+}
+
+// The path runs on through a chain of its buffers in one row.
+TEST(SchematicCollapse, ThePathsBuffersAreOneOnThePath)
+{
+    Design design;
+    const InstanceId from = design.flop("from", "d", "n0");
+    std::vector<InstanceId> cells;
+    for (int i = 0; i < 4; ++i)
+        cells.push_back(design.place(design.top, design.buf, "u" + std::to_string(i), {{"A", ("n" + std::to_string(i)).c_str()}, {"Z", ("n" + std::to_string(i + 1)).c_str()}}));
+    const InstanceId to = design.flop("to", "n4", "q");
+    const auto pin = [&](InstanceId cell, const char *name) { return OccurrenceOf<PinId>{design.root.get_pin_by_name(cell, name), {}}; };
+    std::vector<OccurrenceOf<PinId>> path{pin(from, "Z")};
+    for (const InstanceId cell : cells)
+        path.insert(path.end(), {pin(cell, "A"), pin(cell, "Z")});
+    path.push_back(pin(to, "D"));
+    Contents contents = design.all();
+    contents.set_path(path);
+    collapse(design.root, design.logic, contents);
+    ASSERT_EQ(contents.groups({}), (std::vector<std::set<InstanceId>>{{cells.begin(), cells.end()}}));
+
+    const Scene scene = design.scene(contents);
+    const SceneLevel &level = scene.levels[0];
+    EXPECT_TRUE(symbol(level, "u0 ..").is_chain);
+    EXPECT_EQ(level.graph.spine.size(), 3u);
+    for (const char *const name : {"n0", "n4"})
+    {
+        ASSERT_EQ(net_of(level, name).on_path.size(), 1u) << name;
+        EXPECT_EQ(net_of(level, name).on_path[0].a.y, net_of(level, "n0").on_path[0].a.y) << "in one row";
+    }
+
+    // A path that starts or ends at a buffer keeps that one.
+    contents = design.all();
+    contents.set_path({pin(cells[0], "Z"), pin(cells[1], "A"), pin(cells[1], "Z"), pin(cells[2], "A"), pin(cells[2], "Z"), pin(cells[3], "A")});
+    collapse(design.root, design.logic, contents);
+    EXPECT_EQ(contents.groups({}), (std::vector<std::set<InstanceId>>{{cells[1], cells[2]}}));
+    design.scene(contents);
+
+    // Nor do the buffers before it join those on it.
+    contents = design.all();
+    contents.set_path({pin(cells[2], "A"), pin(cells[2], "Z"), pin(cells[3], "A"), pin(cells[3], "Z"), pin(to, "D")});
+    collapse(design.root, design.logic, contents);
+    EXPECT_EQ(contents.groups({}), (std::vector<std::set<InstanceId>>{{cells[2], cells[3]}, {cells[0], cells[1]}}));
+    EXPECT_EQ(design.scene(contents).levels[0].graph.spine.size(), 2u);
 }
 
 TEST(SchematicCollapse, ARegistersPinsNameTheirBits)
@@ -351,7 +517,7 @@ TEST(SchematicCollapse, ARegistersPinsNameTheirBits)
     EXPECT_EQ(labels(), (std::vector<std::string>{"D[0]", "D[1]", "D[2]"}));
     // d[2] has nothing shown at its other end either.
     contents.remove(OccurrenceOf<InstanceId>{design.root.get_instance_by_name(design.top, "u2"), {}});
-    EXPECT_EQ(labels(), (std::vector<std::string>{"D x2", "D[1]"}));
+    EXPECT_EQ(labels(), (std::vector<std::string>{"D[1]", "D[2..0]"}));
 }
 
 // Blocks, registers and buffers wired at random: each net is still there once,
