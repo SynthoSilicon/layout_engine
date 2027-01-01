@@ -235,6 +235,7 @@ namespace le::gui
             std::array<bool, kSchematicLayers.size()> selectable{};
             std::vector<SchematicObject> selected;
             bool knows_registers = false; // cells' functions have been read
+            bool joins_buses = false;     // the bits of buses are one wire
         };
         const SchematicView &schematic_view();
         // More Instances and Ports than this aren't drawn: placing them takes

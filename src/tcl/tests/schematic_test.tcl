@@ -221,7 +221,7 @@ check "one apart" {1 0 1} [symbols]
 schematic_expand
 check "all apart" {0 0 0} [symbols]
 schematic_collapse registers
-check "registers" {1 0 0} [symbols]
+check "registers, with a bus pin" {1 0 1} [symbols]
 schematic_collapse {buffers buses}
 check "and the rest" {1 1 1} [symbols]
 # The registers again, now with their clocks on two nets.

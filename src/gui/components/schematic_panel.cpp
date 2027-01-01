@@ -66,6 +66,8 @@ namespace le::gui
             case SymbolKind::INPUT_PORT:
             case SymbolKind::OUTPUT_PORT:
                 return SchematicLayer::PORTS;
+            case SymbolKind::BUS_TAP:
+                return SchematicLayer::NETS;
             case SymbolKind::CELL:
             case SymbolKind::GROUP:
                 break;
@@ -122,6 +124,7 @@ namespace le::gui
         }
 
         // The symbol beside another one: that whose middle is nearest to its.
+        // Never a BUS_TAP, which is no object of the netlist.
         std::optional<uint32_t> nearest_symbol(const SceneLevel &level, uint32_t symbol)
         {
             const auto middle = [&](uint32_t i)
@@ -136,13 +139,25 @@ namespace le::gui
             {
                 const auto [other_x, other_y] = middle(i);
                 const double away = std::hypot(other_x - x, other_y - y);
-                if (i != symbol && (!nearest || away < least))
+                if (i != symbol && level.symbols[i].kind != SymbolKind::BUS_TAP && (!nearest || away < least))
                 {
                     nearest = i;
                     least = away;
                 }
             }
             return nearest;
+        }
+
+        // What stays where it is for a net: the symbol that drives it, else one
+        // on it, else one beside where it parts from a bus.
+        uint32_t symbol_at(const SceneLevel &level, uint32_t net)
+        {
+            const std::vector<schematic::GridPin> &pins = level.graph.nets[net].pins;
+            const auto is_symbol = [&](const schematic::GridPin &pin) { return level.symbols[pin.node].kind != SymbolKind::BUS_TAP; };
+            auto at = std::ranges::find_if(pins, [&](const schematic::GridPin &pin) { return pin.side == Side::RIGHT && is_symbol(pin); });
+            if (at == pins.end())
+                at = std::ranges::find_if(pins, is_symbol);
+            return at != pins.end() ? at->node : nearest_symbol(level, pins.front().node).value_or(pins.front().node);
         }
 
         // The net a pin, or a port's symbol, is on.
@@ -256,10 +271,7 @@ namespace le::gui
         if (item.kind == SceneItem::Kind::NET)
         {
             net = item.index;
-            // What drives it, else a load.
-            const std::vector<schematic::GridPin> &pins = level.graph.nets[item.index].pins;
-            const auto driver = std::ranges::find(pins, Side::RIGHT, &schematic::GridPin::side);
-            held = (driver == pins.end() ? pins.front() : *driver).node;
+            held = symbol_at(level, item.index);
         }
         else
         {
@@ -304,7 +316,7 @@ namespace le::gui
         {
             menu_.title = "net " + level.nets[item.index].name;
             menu_.is_bus = !level.nets[item.index].bits.empty();
-            held = level.graph.nets[item.index].pins.front().node;
+            held = symbol_at(level, item.index);
         }
         else
         {
@@ -383,7 +395,7 @@ namespace le::gui
                     zoom_kept_for_ = version;
                 };
         }
-        if (menu_.is_bus)
+        if (menu_.is_bus && view.joins_buses)
         {
             ImGui::Separator();
             if (ImGui::MenuItem("Show each bit of every bus"))
@@ -561,6 +573,8 @@ namespace le::gui
             for (uint32_t i = 0; i < level.symbols.size(); ++i)
             {
                 const SceneSymbol &symbol = level.symbols[i];
+                if (symbol.kind == SymbolKind::BUS_TAP)
+                    continue; // its nets' wires
                 const GridNode &node = level.graph.nodes[i];
                 const double x = ox + level.layout.nodes[i].x;
                 const double y = oy + level.layout.nodes[i].y;
@@ -665,28 +679,36 @@ namespace le::gui
                 const SceneNet &net = level.nets[n];
                 const bool is_selected = !selected.empty() && std::ranges::any_of(net.nets, [&](NetId id) { return selected.contains({id, level.occurrence}); });
                 const bool is_hovered = hovered == SceneItem{SceneItem::Kind::NET, l, n};
-                const auto wires = [&](const std::vector<GridLine> &lines, ImU32 color, float width)
+                const auto wires = [&](const auto &lines, ImU32 color, float width)
                 {
-                    for (const GridLine &line : lines)
+                    for (const auto &line : lines)
                     {
                         const ImVec2 from = to_screen(ox + line.a.x, oy + line.a.y);
                         const ImVec2 to = to_screen(ox + line.b.x, oy + line.b.y);
-                        if (on_screen(from, to))
+                        if (on_screen(ImVec2(std::min(from.x, to.x), std::min(from.y, to.y)), ImVec2(std::max(from.x, to.x), std::max(from.y, to.y))))
                             list.AddLine(from, to, color, width);
                     }
                 };
                 const ImU32 color = is_selected ? kSelected : net.leads_on ? kNetLeadsOn : kNet;
                 const float width = net.bits.empty() ? thin : 2.5f * thin;
+                const schematic::TapWires taps = tap_wires(level, n);
                 wires(level.layout.nets[n].lines, color, is_selected ? 2 * width : width);
+                wires(taps.lines, color, is_selected ? 2 * width : width);
                 wires(net.on_path, kPath, 2 * thin);
                 if (is_hovered)
+                {
                     wires(level.layout.nets[n].lines, kHovered, width + 2 * thin);
+                    wires(taps.lines, kHovered, width + 2 * thin);
+                }
                 if (scale_ >= 3)
                     for (const GridPoint &point : level.layout.nets[n].junctions)
                         if (const ImVec2 at = to_screen(ox + point.x, oy + point.y); on_screen(at, at))
                             list.AddCircleFilled(at, std::max(2.0f, static_cast<float>(scale_ * 0.25)), color);
                 if (!texts)
                     continue;
+                for (const schematic::SymbolDrawing::Text &name : taps.names)
+                    if (const ImVec2 at = to_screen(ox + name.at.x, oy + name.at.y); on_screen(ImVec2(at.x - 20 * text_px, at.y), ImVec2(at.x + 20 * text_px, at.y)))
+                        text(ox + name.at.x, oy + name.at.y, static_cast<float>(name.align), color, name.words);
                 // At its driver: how many bits it is, how many pins aren't
                 // shown, and its name.
                 std::string words = net.bits.empty() ? "" : "/" + std::to_string(net.bits.size());
@@ -697,7 +719,7 @@ namespace le::gui
                 if (words.empty())
                     continue;
                 for (const schematic::GridPin &pin : level.graph.nets[n].pins)
-                    if (pin.side == Side::RIGHT)
+                    if (pin.side == Side::RIGHT && level.symbols[pin.node].kind != SymbolKind::BUS_TAP)
                     {
                         const double px = ox + level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2);
                         const double py = oy + level.layout.nodes[pin.node].y + kRowPitch * pin.row - 0.8;

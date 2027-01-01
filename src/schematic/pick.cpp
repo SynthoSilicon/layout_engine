@@ -24,9 +24,13 @@ namespace le::schematic
             return {x, y, x + node.width, y + kRowPitch * node.rows};
         }
 
-        bool on_line(const GridLine &line, const GridPoint &origin, double x, double y, double reach)
+        // `line` is a GridLine or one of a BUS_TAP's, which may be slanted: its
+        // box is as good, being one unit wide.
+        bool on_line(const auto &line, const GridPoint &origin, double x, double y, double reach)
         {
-            return x >= origin.x + line.a.x - reach && x <= origin.x + line.b.x + reach && y >= origin.y + line.a.y - reach && y <= origin.y + line.b.y + reach;
+            const double x0 = std::min(line.a.x, line.b.x), x1 = std::max(line.a.x, line.b.x);
+            const double y0 = std::min(line.a.y, line.b.y), y1 = std::max(line.a.y, line.b.y);
+            return x >= origin.x + x0 - reach && x <= origin.x + x1 + reach && y >= origin.y + y0 - reach && y <= origin.y + y1 + reach;
         }
     }
 
@@ -44,6 +48,8 @@ namespace le::schematic
         case SymbolKind::INPUT_PORT:
         case SymbolKind::OUTPUT_PORT:
             return SchematicLayer::PORTS;
+        case SymbolKind::BUS_TAP:
+            return SchematicLayer::NETS;
         case SymbolKind::CELL:
         case SymbolKind::GROUP:
             break;
@@ -66,6 +72,8 @@ namespace le::schematic
             {
                 const SceneSymbol &symbol = level.symbols[i];
                 const Box box = symbol_box(level, i);
+                if (symbol.kind == SymbolKind::BUS_TAP)
+                    continue; // its nets' wires
                 if (x < box.x0 - reach || x > box.x1 + reach || y < box.y0 - reach || y > box.y1 + reach)
                     continue;
                 const bool in_box = x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
@@ -93,7 +101,8 @@ namespace le::schematic
                 return symbol_hit;
             if (takes_nets)
                 for (std::uint32_t n = 0; n < level.nets.size(); ++n)
-                    if (std::ranges::any_of(level.layout.nets[n].lines, [&](const GridLine &line) { return on_line(line, level.origin, x, y, reach); }))
+                    if (std::ranges::any_of(level.layout.nets[n].lines, [&](const GridLine &line) { return on_line(line, level.origin, x, y, reach); }) ||
+                        std::ranges::any_of(tap_wires(level, n).lines, [&](const TapWires::Line &line) { return on_line(line, level.origin, x, y, reach); }))
                         return SceneItem{SceneItem::Kind::NET, l, n};
         }
         return std::nullopt;
@@ -110,7 +119,7 @@ namespace le::schematic
             for (std::uint32_t i = 0; i < level.symbols.size(); ++i)
             {
                 const SceneItem item{SceneItem::Kind::SYMBOL, l, i};
-                const bool taken = !taken_whole[l] && symbol_box(level, i).within(area) && takes(layer_of(scene, item));
+                const bool taken = !taken_whole[l] && level.symbols[i].kind != SymbolKind::BUS_TAP && symbol_box(level, i).within(area) && takes(layer_of(scene, item));
                 if (taken)
                     items.push_back(item);
                 if (level.symbols[i].kind == SymbolKind::OPEN_BLOCK)
@@ -144,7 +153,15 @@ namespace le::schematic
             return objects;
         };
         if (item.kind == SceneItem::Kind::NET)
-            return level.nets[item.index].bits.empty() ? each_of(std::vector{level.nets[item.index].net}) : each_of(level.nets[item.index].bits);
+        {
+            // A net may be several bits of one wire.
+            const SceneNet &net = level.nets[item.index];
+            std::vector<NetId> bits;
+            for (const NetId bit : net.bits)
+                if (std::ranges::find(bits, bit) == bits.end())
+                    bits.push_back(bit);
+            return each_of(bits.empty() ? std::vector{net.net} : bits);
+        }
         const SceneSymbol &symbol = level.symbols[item.index];
         if (symbol.port.valid())
             return symbol.ports.empty() ? each_of(std::vector{symbol.port}) : each_of(symbol.ports);
