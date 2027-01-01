@@ -13,7 +13,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Technology](#technology) (89 commands)
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
-- [Schematic](#schematic) (54 commands)
+- [Schematic](#schematic) (56 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (32 commands)
 - [General](#general) (47 commands)
@@ -2546,7 +2546,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ## Schematic
 
-[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_read_liberty`](#schematic_read_liberty), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
+[`create_instance`](#create_instance), [`create_net`](#create_net), [`create_net_bus`](#create_net_bus), [`create_net_parasitics`](#create_net_parasitics), [`create_pin`](#create_pin), [`create_port`](#create_port), [`create_port_bus`](#create_port_bus), [`create_rc_corner`](#create_rc_corner), [`create_schematic`](#create_schematic), [`current_schematic`](#current_schematic), [`delete_instance`](#delete_instance), [`delete_net`](#delete_net), [`delete_net_bus`](#delete_net_bus), [`delete_net_parasitics`](#delete_net_parasitics), [`delete_pin`](#delete_pin), [`delete_port`](#delete_port), [`delete_port_bus`](#delete_port_bus), [`delete_rc_corner`](#delete_rc_corner), [`delete_schematic`](#delete_schematic), [`get_instances`](#get_instances), [`get_net_buss`](#get_net_buss), [`get_net_parasitics`](#get_net_parasitics), [`get_nets`](#get_nets), [`get_pins`](#get_pins), [`get_port_buss`](#get_port_buss), [`get_ports`](#get_ports), [`get_rc_corners`](#get_rc_corners), [`get_schematics`](#get_schematics), [`link`](#link), [`read_spef`](#read_spef), [`read_verilog`](#read_verilog), [`schematic_close`](#schematic_close), [`schematic_hide`](#schematic_hide), [`schematic_objects`](#schematic_objects), [`schematic_open`](#schematic_open), [`schematic_read_liberty`](#schematic_read_liberty), [`schematic_selectable`](#schematic_selectable), [`schematic_show`](#schematic_show), [`schematic_show_clock`](#schematic_show_clock), [`schematic_show_fanin`](#schematic_show_fanin), [`schematic_show_fanout`](#schematic_show_fanout), [`schematic_show_path`](#schematic_show_path), [`schematic_visible`](#schematic_visible), [`schematic_write_svg`](#schematic_write_svg), [`update_instance`](#update_instance), [`update_net`](#update_net), [`update_net_bus`](#update_net_bus), [`update_net_parasitics`](#update_net_parasitics), [`update_pin`](#update_pin), [`update_port`](#update_port), [`update_port_bus`](#update_port_bus), [`update_rc_corner`](#update_rc_corner), [`update_schematic`](#update_schematic), [`write_spef`](#write_spef), [`write_verilog`](#write_verilog), [`write_verilog_stubs`](#write_verilog_stubs)
 
 ### create_instance
 
@@ -3024,6 +3024,30 @@ Shows what the given nets, pins or ports of the current schematic drive, across 
 | `<sources>` | `token...` | yes | The port:, pin: or net: tokens the clock starts at, e.g. port:clk |
 | `-through` | `token...` | no | design: tokens of cells with several inputs to go on through, such as clock gates |
 | `-each` | `flag` | no | Show each register as a symbol of its own |
+| `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_show_fanin
+
+`schematic_show_fanin <objects> [-levels <n>|all] [-add] [-help]`
+
+Shows the given objects of the current schematic and the cells and ports that drive them, across its hierarchy: an instance is traced from its inputs, a pin, net or port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<objects>` | `token...` | yes | A list of instance:, pin:, net: and port: tokens |
+| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty |
+| `-add` | `flag` | no | Keep what the view shows already |
+
+### schematic_show_fanout
+
+`schematic_show_fanout <objects> [-levels <n>|all] [-add] [-help]`
+
+Shows the given objects of the current schematic and the cells and ports they drive, across its hierarchy: an instance is traced from its outputs, an input pin through its cell, and another pin, a net or a port from its net. Stops at registers, latches and clock gates that schematic_read_liberty knows; without it, it goes on through them. An error, and nothing changes, when it reaches more than 5000 cells. Replaces what the view shows, unless -add is given.
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<objects>` | `token...` | yes | A list of instance:, pin:, net: and port: tokens |
+| `-levels` | `str` | no | How many cells deep: 1 (the default) or more, or all, up to registers and ports, which needs schematic_read_liberty |
 | `-add` | `flag` | no | Keep what the view shows already |
 
 ### schematic_show_path

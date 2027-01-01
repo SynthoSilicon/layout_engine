@@ -319,6 +319,18 @@ namespace
         }
         std::vector<SchematicObject> selected() { return provider.schematic_view().selected; }
         SchematicObject object(const std::string &name) const { return {instance(name).id, {}}; }
+        // The item in a row of the menu at `at`; `lines` are above it.
+        void choose(const ImVec2 &at, int row, int lines, bool titled = true)
+        {
+            move(at);
+            button(ImGuiMouseButton_Right, true);
+            button(ImGuiMouseButton_Right, false);
+            frame();
+            ASSERT_TRUE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+            const float line = ImGui::GetTextLineHeightWithSpacing();
+            click({at.x + 30, at.y + ImGui::GetStyle().WindowPadding.y + line * ((titled ? 1.3f : 0.3f) + static_cast<float>(row)) + 4.0f * static_cast<float>(lines)});
+            frame();
+        }
     };
 }
 
@@ -482,6 +494,66 @@ TEST_F(PanelTest, DrawsAndSelectsGates)
     session.write().set_schematic_layer_visible(SchematicLayer::PINS, true);
     click(middle("b"));
     EXPECT_EQ(selected(), std::vector{object("b")});
+}
+
+TEST_F(PanelTest, TheMenuTracesAndHides)
+{
+    show({"r0"});
+    frame();
+    const ImVec2 before = middle("r0");
+    choose(before, 1, 1);
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1"})); // n0's load
+    EXPECT_NEAR(middle("r0").x, before.x, 1);
+    EXPECT_TRUE(selected().empty()); // the click was the menu's
+    // Registers aren't known, so nothing is done.
+    choose(middle("r1"), 3, 1);
+    EXPECT_EQ(symbol_names(scene()), (Names{"r0", "r1"}));
+    click({790, 590}); // beside the menu, which closes it
+    choose(middle("r1"), 4, 2);
+    EXPECT_EQ(symbol_names(scene()), Names{"r0"});
+}
+
+// What is beside it stays where it is, as large as it was.
+TEST_F(PanelTest, HideKeepsTheZoomAndThePlace)
+{
+    show({"r0", "r1", "r2"});
+    frame();
+    move(middle("r2"));
+    ImGui::GetIO().AddMouseWheelEvent(0, 3);
+    frame();
+    const auto scale = [&] { return panel.to_screen(1, 0).x - panel.to_screen(0, 0).x; };
+    const float before = scale();
+    const ImVec2 r1 = middle("r1");
+    choose(middle("r2"), 4, 2);
+    ASSERT_EQ(symbol_names(scene()), (Names{"r0", "r1"}));
+    EXPECT_FLOAT_EQ(scale(), before);
+    EXPECT_NEAR(middle("r1").x, r1.x, 1);
+    EXPECT_NEAR(middle("r1").y, r1.y, 1);
+
+    // What is shown next is fitted, also after the last one is hidden.
+    const auto expect_fitted = [&]
+    {
+        show({"b", "r0", "r1"});
+        frame();
+        const SceneLevel &level = scene().levels.front();
+        EXPECT_NEAR((panel.to_screen(0, 0).x + panel.to_screen(level.layout.width, 0).x) / 2, 400, 1);
+        EXPECT_NE(scale(), before);
+    };
+    expect_fitted();
+    for (const char *name : {"b", "r0", "r1"})
+        choose(middle(name), 4, 2);
+    EXPECT_TRUE(provider.schematic_view().scene->levels.empty());
+    expect_fitted();
+}
+
+TEST_F(PanelTest, ARightDragZoomsWithoutAMenu)
+{
+    show({"r0", "r1"});
+    frame();
+    const float apart = middle("r1").x - middle("r0").x;
+    drag(ImGuiMouseButton_Right, {200, 200}, {500, 400});
+    EXPECT_FALSE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+    EXPECT_GT(middle("r1").x - middle("r0").x, apart);
 }
 
 // The mouse over things that go while it is there.

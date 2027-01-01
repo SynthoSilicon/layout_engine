@@ -59,6 +59,8 @@ namespace le::schematic
         /// act when 0, or a clock when it falls.
         std::set<std::string> active_low;
 
+        /// @brief A register, latch or clock gate.
+        bool has_state() const { return kind != Kind::GATES && kind != Kind::MUX; }
         /// @brief Whether a clock goes on through it.
         bool passes_clock() const { return kind == Kind::CLOCK_GATE; }
 

@@ -114,6 +114,30 @@ namespace le::gui
             return text;
         }
 
+        // The symbol beside another one: that whose middle is nearest to its.
+        std::optional<uint32_t> nearest_symbol(const SceneLevel &level, uint32_t symbol)
+        {
+            const auto middle = [&](uint32_t i)
+            {
+                const GridPoint &at = level.layout.nodes[i];
+                return std::pair(at.x + level.graph.nodes[i].width / 2.0, at.y + level.graph.nodes[i].rows);
+            };
+            const auto [x, y] = middle(symbol);
+            std::optional<uint32_t> nearest;
+            double least = 0;
+            for (uint32_t i = 0; i < level.symbols.size(); ++i)
+            {
+                const auto [other_x, other_y] = middle(i);
+                const double away = std::hypot(other_x - x, other_y - y);
+                if (i != symbol && (!nearest || away < least))
+                {
+                    nearest = i;
+                    least = away;
+                }
+            }
+            return nearest;
+        }
+
         // The net a pin, or a port's symbol, is on.
         std::optional<uint32_t> net_at(const SceneLevel &level, uint32_t symbol, uint32_t pin)
         {
@@ -139,8 +163,9 @@ namespace le::gui
         pan_y_ = (y0 + y1) / 2 - size_.y / scale_ / 2;
     }
 
-    // Fits a scene of other contents. One that came of a double-click keeps
-    // what was clicked in its place, and an edit of the netlist the view.
+    // Fits a scene of other contents. One that came of a double-click or the
+    // menu keeps something in its place, or at least the zoom when something
+    // was hidden, and an edit of the netlist keeps the view.
     void SchematicPanel::place_view(const GuiProvider::SchematicView &view)
     {
         if (view.scene->levels.empty())
@@ -158,7 +183,7 @@ namespace le::gui
             pan_x_ = kept->x - (keep_at_.x - origin_.x) / scale_;
             pan_y_ = kept->y - (keep_at_.y - origin_.y) / scale_;
         }
-        else if (other_contents || scale_ == 0)
+        else if ((other_contents && zoom_kept_for_ != view.contents_version) || scale_ == 0)
         {
             const schematic::GridLayout &all = view.scene->levels.front().layout;
             fit(-kMargin, -kMargin, all.width + kMargin, all.height + kMargin);
@@ -258,6 +283,79 @@ namespace le::gui
         };
     }
 
+    void SchematicPanel::open_menu(const Scene &scene, const SceneItem &item)
+    {
+        const SceneLevel &level = scene.levels[item.level];
+        menu_ = {};
+        menu_.objects = objects_of(scene, item);
+        uint32_t held = item.index;
+        if (item.kind == SceneItem::Kind::NET)
+        {
+            menu_.title = "net " + level.nets[item.index].name;
+            held = level.graph.nets[item.index].pins.front().node;
+        }
+        else
+        {
+            const SceneSymbol &symbol = level.symbols[item.index];
+            menu_.title = item.kind == SceneItem::Kind::PIN ? symbol.name + "/" + pin_label(symbol.pins[item.pin]) : symbol.name;
+            menu_.can_hide = item.kind == SceneItem::Kind::SYMBOL && (!symbol.port.valid() || level.occurrence.empty());
+        }
+        menu_.keep = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, held}).front();
+        menu_.at = to_screen(level.origin.x + level.layout.nodes[held].x, level.origin.y + level.layout.nodes[held].y);
+        if (menu_.can_hide)
+            if (const std::optional<uint32_t> nearest = nearest_symbol(level, item.index))
+            {
+                menu_.neighbour = objects_of(scene, {SceneItem::Kind::SYMBOL, item.level, *nearest}).front();
+                menu_.neighbour_at = to_screen(level.origin.x + level.layout.nodes[*nearest].x, level.origin.y + level.layout.nodes[*nearest].y);
+            }
+        ImGui::OpenPopup("schematic_menu");
+    }
+
+    void SchematicPanel::draw_menu(GuiProvider &provider, const GuiProvider::SchematicView &view)
+    {
+        if (!ImGui::BeginPopup("schematic_menu"))
+            return;
+        ImGui::TextDisabled("%s", menu_.title.c_str());
+        ImGui::Separator();
+        const auto trace = [&](const char *label, bool fanin, bool all)
+        {
+            if (!ImGui::MenuItem(label, nullptr, false, menu_.objects.size() == 1 && (!all || view.knows_registers)))
+            {
+                if (all && !view.knows_registers)
+                    ImGui::SetItemTooltip("Needs to know which cells are registers: schematic_read_liberty");
+                return;
+            }
+            waiting_ = [this, &provider, object = menu_.objects.front(), keep = menu_.keep, at = menu_.at, fanin, all]
+            {
+                const std::expected<bool, std::string> changed = provider.trace_in_schematic(object, fanin, all);
+                error_ = changed ? "" : changed.error();
+                if (!changed || !*changed)
+                    return;
+                keep_ = keep;
+                keep_at_ = at;
+            };
+        };
+        trace("Show what drives it", true, false);
+        trace("Show what it drives", false, false);
+        trace("Show its fanin up to registers", true, true);
+        trace("Show its fanout up to registers", false, true);
+        if (menu_.can_hide)
+        {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Hide"))
+                waiting_ = [this, &provider, objects = menu_.objects, neighbour = menu_.neighbour, at = menu_.neighbour_at]
+                {
+                    const uint64_t version = provider.hide_in_schematic(objects);
+                    if (version == 0)
+                        return;
+                    keep_ = neighbour;
+                    keep_at_ = at;
+                    zoom_kept_for_ = version;
+                };
+        }
+        ImGui::EndPopup();
+    }
+
     void SchematicPanel::handle_keys(GuiProvider &provider, const GuiProvider::SchematicView &view)
     {
         const ImGuiIO &io = ImGui::GetIO();
@@ -314,6 +412,7 @@ namespace le::gui
             const bool left = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
             if (left || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             {
+                error_.clear();
                 drag_ = left ? Drag::SELECT : Drag::ZOOM;
                 drag_start_ = io.MousePos;
             }
@@ -332,6 +431,8 @@ namespace le::gui
             {
                 if (is_drag)
                     fit(x0, y0, x1, y1);
+                else if (const std::optional<SceneItem> item = item_under_mouse(view))
+                    open_menu(*view.scene, *item);
                 return;
             }
             std::vector<SceneItem> items;
@@ -570,6 +671,7 @@ namespace le::gui
         const bool hovered = ImGui::IsItemHovered();
         place_view(view);
         handle_input(provider, view, hovered);
+        draw_menu(provider, view);
 
         ImDrawList &list = *ImGui::GetWindowDrawList();
         const ImVec2 end(origin_.x + size_.x, origin_.y + size_.y);
@@ -584,6 +686,8 @@ namespace le::gui
         }
         if (view.placing)
             list.AddText(ImVec2(origin_.x + 8, origin_.y + 8), kSelected, "placing cells...");
+        else if (!error_.empty())
+            list.AddText(ImVec2(origin_.x + 8, origin_.y + 8), kNetLeadsOn, error_.c_str());
         list.PopClipRect();
         if (under)
             ImGui::SetItemTooltip("%s", describe(*view.scene, *under).c_str());

@@ -159,6 +159,7 @@ check "and undone" {instance:r0 instance:r1} [schematic_objects]
 check "selected again" {instance:r0 pin:r0/D instance:r1} [get_selection]
 deselect_all
 
+check_error "registers not known" {schematic_show_fanin instance:r1 -levels all} "schematic_show_fanin: which cells are registers*"
 # Cells drawn from their functions, and a clock that goes on through the gates
 # known to be some.
 schematic_show_clock port:clk
@@ -172,6 +173,23 @@ schematic_read_liberty [list $lib_path]
 check "gates drawn" 1 [regexp {<circle|Z" fill="#fdf6e3"} [picture]]
 schematic_show_clock port:clk
 check "the clock goes on" 1 [expr {"instance:u/b" in [schematic_objects]}]
+
+# What drives an object, and what it drives.
+schematic_show_fanin pin:r1/D
+check "one level" {instance:r0 instance:r1} [schematic_objects]
+schematic_show_fanout port:clk -levels all
+check "up to registers and gates" {instance:b instance:g instance:r0 instance:r1 instance:r2 port:clk} [schematic_objects]
+schematic_show_fanin instance:r0 -add -levels 1
+check "added" 1 [expr {"port:d" in [schematic_objects]}]
+schematic_show_fanout pin:r2/Q -levels all
+check "into a block" 1 [expr {"instance:u/r0" in [schematic_objects]}]
+schematic_show_fanin instance:u
+check "of a block" {instance:g instance:r2 instance:u} [schematic_objects]
+set kept [schematic_objects]
+check_error "no levels" {schematic_show_fanout net:c -levels 0} "schematic_show_fanout: *-levels*"
+check_error "nothing to start from" {schematic_show_fanout {}} "*expected one list*"
+check_error "a design to start from" {schematic_show_fanout design:top} "*design:top*is not*"
+check "kept after errors" $kept [schematic_objects]
 
 check_error "a file that can't be written" {schematic_write_svg /nowhere/x.svg} "*can't write*"
 puts "all schematic view checks passed"

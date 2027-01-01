@@ -177,6 +177,9 @@ const char *migrate_db_cmd(const char *in_path, const char *out_path);
 int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add);
 int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
 int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
+/// @brief With what drives the objects, or is driven by them, `levels` cells
+/// deep; 0 for all.
+int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 /// @brief Opens blocks in place, or closes them.
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);

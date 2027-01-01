@@ -1,6 +1,7 @@
 #include "routes.hpp"
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -158,6 +159,128 @@ namespace le::schematic
             if (count > group_over)
                 contents.group(net.occurrence, std::move(of_design));
         }
+    }
+
+    std::expected<void, std::string> show_fan(const Root &root, const FlatConnectivity &connectivity, Contents &contents, std::span<const SchematicObject> from,
+                                              const FanOptions &options)
+    {
+        using Index = FlatConnectivity::Index;
+        if (options.levels == 0 && (!options.logic || options.logic->empty()))
+            return std::unexpected("which cells are registers isn't known: read their Liberty files, or give a number of levels");
+        // Whether a pin is on the side of its cell that the trace leaves by.
+        const auto is_far = [&](const FlatConnectivity::Pin &pin)
+        {
+            if (pin.removed || is_supply(pin.use))
+                return false;
+            return pin.direction == SignalDirection::INOUT || is_output(pin.direction) != options.fanin;
+        };
+        const auto stops = [&](const FlatConnectivity::Leaf &leaf)
+        {
+            const DesignData *design = options.logic ? root.get_design(leaf.design) : nullptr;
+            if (!design)
+                return false;
+            const auto logic = options.logic->find(design->name);
+            return logic != options.logic->end() && logic->second.has_state();
+        };
+
+        Contents traced = contents;
+        std::set<Index> reached_nets, reached_leaves;
+        std::vector<Index> nets, next;
+        const auto go_on = [&](Index net, std::vector<Index> &to)
+        {
+            if (net != FlatConnectivity::none && !connectivity.nets()[net].supply && reached_nets.insert(net).second)
+                to.push_back(net);
+        };
+        const auto leave = [&](Index leaf, std::vector<Index> &to)
+        {
+            const FlatConnectivity::Leaf &cell = connectivity.leaves()[leaf];
+            for (const FlatConnectivity::Pin &pin : connectivity.pins().subspan(cell.first_pin, cell.pin_count))
+                if (is_far(pin))
+                    go_on(pin.net, to);
+        };
+        const auto show = [&](Index leaf)
+        {
+            show_alone(traced, connectivity.leaf_occurrence(leaf));
+            return reached_leaves.insert(leaf).second;
+        };
+
+        for (const SchematicObject &object : from)
+        {
+            if (!exists(root, object))
+                return std::unexpected("an object to start from is gone");
+            if (const auto *instance = std::get_if<InstanceId>(&object.id))
+            {
+                const Index leaf = connectivity.leaf({*instance, object.occurrence});
+                if (leaf != FlatConnectivity::none)
+                {
+                    show(leaf);
+                    leave(leaf, nets);
+                    continue;
+                }
+                // A block, whose pins have the direction of its ports.
+                traced.add(OccurrenceOf<InstanceId>{*instance, object.occurrence});
+                const SchematicId below = inside(root, *instance);
+                for (const PinId pin : root.get_instance_pins(*instance))
+                    if (const PortData *port = root.get_port(root.get_port_by_name(below, root.get_pin(pin)->name)); port && (!port->use || !is_supply(*port->use)))
+                        if (port->direction == SignalDirection::INOUT || is_output(port->direction) != options.fanin)
+                            go_on(connectivity.net({root.get_pin(pin)->net, object.occurrence}), nets);
+            }
+            else if (const auto *pin = std::get_if<PinId>(&object.id))
+            {
+                const PinData &data = *root.get_pin(*pin);
+                traced.add(OccurrenceOf<InstanceId>{data.instance, object.occurrence});
+                const Index at = connectivity.pin({*pin, object.occurrence});
+                // One that the trace enters its cell by goes on through it.
+                if (at != FlatConnectivity::none && !is_far(connectivity.pins()[at]))
+                {
+                    const Index leaf = connectivity.pins()[at].leaf;
+                    show(leaf);
+                    if (!stops(connectivity.leaves()[leaf]))
+                        leave(leaf, nets);
+                }
+                else
+                {
+                    if (at != FlatConnectivity::none)
+                        show(connectivity.pins()[at].leaf);
+                    go_on(connectivity.net({data.net, object.occurrence}), nets);
+                }
+            }
+            else if (const auto *port = std::get_if<PortId>(&object.id))
+            {
+                if (object.occurrence.empty())
+                    traced.add(*port);
+                go_on(connectivity.net({port_net(root, *port), object.occurrence}), nets);
+            }
+            else
+                go_on(connectivity.net({std::get<NetId>(object.id), object.occurrence}), nets);
+        }
+
+        for (std::size_t level = 0; !nets.empty() && (options.levels == 0 || level < options.levels); ++level)
+        {
+            next.clear();
+            for (const Index net : nets)
+            {
+                for (const Index at : connectivity.net_ports(net))
+                    if (const FlatConnectivity::Port &port = connectivity.ports()[at]; port.direction == SignalDirection::INOUT || is_output(port.direction) != options.fanin)
+                        traced.add(port.port);
+                for (const Index at : connectivity.net_pins(net))
+                {
+                    const FlatConnectivity::Pin &pin = connectivity.pins()[at];
+                    // Entered from the other side than it is left by.
+                    if (pin.removed || is_supply(pin.use) || (pin.direction != SignalDirection::INOUT && is_output(pin.direction) != options.fanin))
+                        continue;
+                    if (!show(pin.leaf))
+                        continue;
+                    if (reached_leaves.size() > options.most)
+                        return std::unexpected(std::format("it reaches more than {} cells: give fewer levels", options.most));
+                    if (!stops(connectivity.leaves()[pin.leaf]))
+                        leave(pin.leaf, next);
+                }
+            }
+            std::swap(nets, next);
+        }
+        contents = std::move(traced);
+        return {};
     }
 
     void show_clock(const Root &root, const FlatConnectivity &connectivity, Contents &contents, std::span<const FlatConnectivity::Index> nets,
