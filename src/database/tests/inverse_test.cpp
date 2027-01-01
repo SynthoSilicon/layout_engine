@@ -74,7 +74,7 @@ TEST(Inverse, CreateAddsAndUpdateMoves)
     EXPECT_EQ(n.pins(n.a), (std::vector{p2, loose}));
 
     EXPECT_EQ(sorted(n.root.get_design_instances(n.cell)), (std::vector{n.u1, n.u2}));
-    ASSERT_TRUE(n.root.update_instance(n.u2, SchematicId{}, n.top, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+    ASSERT_TRUE(n.root.update_instance(n.u2, SchematicId{}, n.top, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     EXPECT_EQ(n.root.get_design_instances(n.cell), (std::vector{n.u1}));
     EXPECT_EQ(n.root.get_design_instances(n.top), (std::vector{n.u2}));
 }

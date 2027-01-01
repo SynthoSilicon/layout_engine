@@ -299,7 +299,7 @@ TEST(SchematicLayoutLinker, ARecursiveHierarchyIsReportedInsteadOfRecursingForev
     // Renaming u_b renames what is named below it.
     const InstanceId u_b = root.get_instance_by_name(sa, "u_b");
     ASSERT_TRUE(root.update_instance(u_b, SchematicId{}, std::nullopt, std::optional<std::string>("v_b"), std::nullopt, std::nullopt,
-                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt));
+                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt));
     const auto ignore = [](auto, const auto &, const auto &) {};
     const RenamePlan plan = plan_instance_rename(root, u_b, "v_b");
     EXPECT_TRUE(plan.clashes.empty());

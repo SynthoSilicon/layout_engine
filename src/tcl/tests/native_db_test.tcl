@@ -6,6 +6,7 @@
 # argv: <path to le_tcl shared module> <path to le_tcl_procs.tcl>
 #       <path to gate_netlist_clean.v fixture>
 #   or: load <le_tcl module> <le_tcl_procs.tcl> <.led file> <expected nets>
+#       <names of the dont_touch and size_only instances>
 
 proc check {what expected actual} {
     if {$expected ne $actual} {
@@ -16,11 +17,15 @@ proc check {what expected actual} {
 }
 
 if {[lindex $argv 0] eq "load"} {
-    lassign $argv - module_path procs_path db_path expected_nets
+    lassign $argv - module_path procs_path db_path expected_nets marked
     load $module_path le_tcl
     source $procs_path
     check "read_db -no_session return code" 0 [read_db -no_session $db_path]
     check "net count after read_db" $expected_nets [llength [get_nets -of [get_schematics -of [get_designs top]]]]
+    current_schematic [get_schematics -of [get_designs top]]
+    check "marked instances after read_db" $marked [lmap property {.dont_touch .size_only} {
+        get_properties [get_instances -filter "$property == true"] .name
+    }]
     check "second read_db into the now non-empty session fails" 1 [expr {[read_db $db_path] != 0}]
     exit 0
 }
@@ -37,6 +42,13 @@ source $procs_path
 check "read_verilog return code" 0 [read_verilog -netlist -library sv_lib $sv_path]
 set nets [llength [get_nets -of [get_schematics -of [get_designs top]]]]
 puts "ok: top has $nets nets"
+current_schematic [get_schematics -of [get_designs top]]
+lassign [get_instances] first second
+update_instance $first -dont_touch true
+update_instance $second -size_only true
+check "a length still needs a technology" 1 [catch {update_instance $first -location {1 2}} message]
+check "its message" 1 [string match "*no Technology has been read yet*" $message]
+set marked [list [get_properties $first .name] [get_properties $second .name]]
 
 # [pid]: tests run in parallel, and other build trees may run this one too.
 set tmp_dir [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] native_db_test_[pid]]
@@ -82,7 +94,7 @@ check "migrate_db ~/... ~/..." 1 [string match "migrated *" [migrate_db ~/tilde.
 file delete -force $::env(HOME)
 set ::env(HOME) $real_home
 
-set output [exec [info nameofexecutable] [info script] load $module_path $procs_path $db_path $nets]
+set output [exec [info nameofexecutable] [info script] load $module_path $procs_path $db_path $nets $marked]
 puts $output
 file delete -force $tmp_dir
 puts "all native db checks passed"

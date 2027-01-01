@@ -4,7 +4,7 @@ schema = Schema(
     name="layout_engine",
     description="Layout Engine Database Schema",
     namespace="le",
-    version="0.63.0",
+    version="0.64.0",
     classes=[
         Klass(
             name="Technology",
@@ -2484,6 +2484,20 @@ schema = Schema(
                     type="str",
                     example="WIDTH=8",
                     is_list=True,
+                ),
+                Field(
+                    name="dont_touch",
+                    description="Whether optimization must leave this instance as it is: neither removed nor exchanged for another cell, with everything inside it unchanged too",
+                    type="bool",
+                    example=True,
+                    default=False,
+                ),
+                Field(
+                    name="size_only",
+                    description="Whether optimization may only exchange this instance for another size of the same cell, and never remove it; an instance that is dont_touch too isn't exchanged either",
+                    type="bool",
+                    example=True,
+                    default=False,
                 ),
             ],
         ),

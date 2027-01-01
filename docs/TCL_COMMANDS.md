@@ -2550,7 +2550,7 @@ Writes the layout -layout (the current layout if omitted) as a DEF file.
 
 ### create_instance
 
-`create_instance -schematic <token> [-reference_design <token>] -name <str> [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-help]`
+`create_instance -schematic <token> [-reference_design <token>] -name <str> [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-dont_touch <bool>] [-size_only <bool>] [-help]`
 
 Creates a Instance and returns its token. Instance: An instance of another design, or a placeholder for source code that could not be fully read
 
@@ -2565,6 +2565,8 @@ Creates a Instance and returns its token. Instance: An instance of another desig
 | `-source_file` | `str` | no | The file rtl_text came from, if known |
 | `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available |
 | `-parameters` | `str...` | no | The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults |
+| `-dont_touch` | `bool` | no | Whether optimization must leave this instance as it is: neither removed nor exchanged for another cell, with everything inside it unchanged too (created as false when left out) |
+| `-size_only` | `bool` | no | Whether optimization may only exchange this instance for another size of the same cell, and never remove it; an instance that is dont_touch too isn't exchanged either (created as false when left out) |
 
 ### create_net
 
@@ -3104,7 +3106,7 @@ Places and wires what the schematic view shows, and writes it as an SVG file, wh
 
 ### update_instance
 
-`update_instance <id> [-schematic <token>] [-reference_design <token>] [-name <str>] [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-help]`
+`update_instance <id> [-schematic <token>] [-reference_design <token>] [-name <str>] [-reference_name <str>] [-location <Point>] [-rtl_text <str>] [-source_file <str>] [-diagnostic_summary <str>] [-parameters <str...>] [-dont_touch <bool>] [-size_only <bool>] [-help]`
 
 Changes the given fields of an instance; omitted flags leave a field unchanged.
 
@@ -3119,6 +3121,8 @@ Changes the given fields of an instance; omitted flags leave a field unchanged.
 | `-source_file` | `str` | no | The file rtl_text came from, if known; an empty value clears it |
 | `-diagnostic_summary` | `str` | no | A short explanation of why this instance's source could not be fully read, if available; an empty value clears it |
 | `-parameters` | `str...` | no | The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults; an empty value clears them |
+| `-dont_touch` | `bool` | no | Whether optimization must leave this instance as it is: neither removed nor exchanged for another cell, with everything inside it unchanged too |
+| `-size_only` | `bool` | no | Whether optimization may only exchange this instance for another size of the same cell, and never remove it; an instance that is dont_touch too isn't exchanged either |
 
 ### update_net
 

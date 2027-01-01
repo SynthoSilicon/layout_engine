@@ -1695,7 +1695,7 @@ namespace le::edit
 
         const InstanceData before = *existing;
         if (!root.update_instance(instance_id, SchematicId{}, std::nullopt, std::optional<std::string>(new_name), std::nullopt, std::nullopt,
-                                  std::nullopt, std::nullopt, std::nullopt, std::nullopt))
+                                  std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt))
         {
             step.fail();
             return std::unexpected("a sibling Instance with this name already exists");
