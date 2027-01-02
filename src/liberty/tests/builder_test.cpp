@@ -394,7 +394,39 @@ TEST(LibertyBuilder, WireLoadsAndKFactors)
     EXPECT_EQ(lib.wire_load_selections[0].max_areas, (std::vector<double>{100, 1000}));
 }
 
-// What isn't read is counted per parent/name; power groups are dropped.
+TEST(LibertyBuilder, ThresholdVoltageGroupsAndLeakage)
+{
+    // The unit comes last: what was read before it is still in it.
+    BuildResult result = build(R"(library (v) {
+  default_threshold_voltage_group : svt;
+  default_cell_leakage_power : 7;
+  cell (GIVEN) { threshold_voltage_group : "hvt"; cell_leakage_power : 1.5;
+    leakage_power () { when : "A"; value : 100; } }
+  cell (STATES) {
+    leakage_power () { when : "A"; value : 2; }
+    leakage_power () { when : "!A"; value : 4; related_pg_pin : VDD; } }
+  cell (NEITHER) { area : 1; }
+  leakage_power_unit : "1pW";
+})");
+    ASSERT_TRUE(result.errors.empty()) << result.errors[0].text;
+    const auto &lib = result.libraries.at(0);
+    EXPECT_EQ(lib.data.default_threshold_voltage_group, "svt");
+    EXPECT_DOUBLE_EQ(lib.data.default_cell_leakage_power.value(), 7e-12);
+    EXPECT_TRUE(lib.data.unsupported_attributes.empty());
+    EXPECT_EQ(lib.cells.at(0).data.threshold_voltage_group, "hvt");
+    EXPECT_DOUBLE_EQ(lib.cells.at(0).data.leakage_power.value(), 1.5e-12);
+    EXPECT_EQ(lib.cells.at(1).data.threshold_voltage_group, "svt");
+    EXPECT_DOUBLE_EQ(lib.cells.at(1).data.leakage_power.value(), 3e-12);
+    EXPECT_DOUBLE_EQ(lib.cells.at(2).data.leakage_power.value(), 7e-12);
+
+    const BuildResult without = build("library (w) { cell (X) { area : 1; } }");
+    EXPECT_EQ(without.libraries.at(0).cells.at(0).data.threshold_voltage_group, "");
+    EXPECT_FALSE(without.libraries.at(0).cells.at(0).data.leakage_power);
+    EXPECT_EQ(error_ids(build_text("library (w) { cell (X) { cell_leakage_power : lots; leakage_power () { value : some; } } }", "t.lib")),
+              (std::vector<std::string>{"LIB-012", "LIB-012"}));
+}
+
+// What isn't read is counted per parent/name; internal power groups are dropped.
 TEST(LibertyBuilder, UnsupportedAttributesAreCounted)
 {
     BuildResult result = build(library(R"(
@@ -411,8 +443,7 @@ TEST(LibertyBuilder, UnsupportedAttributesAreCounted)
     std::map<std::string, int> counts;
     for (std::size_t i = 0; i < lib.unsupported_attributes.size(); ++i)
         counts[lib.unsupported_attributes[i]] = lib.unsupported_counts[i];
-    EXPECT_EQ(counts, (std::map<std::string, int>{{"cell/cell_leakage_power", 2},
-                                                  {"cell/test_cell", 1},
+    EXPECT_EQ(counts, (std::map<std::string, int>{{"cell/test_cell", 1},
                                                   {"library/power_lut_template", 1},
                                                   {"library/revision", 1},
                                                   {"lu_table_template/routing_width", 1},
@@ -585,6 +616,17 @@ TEST(LibertyCompiled, AnObjectEditedInPlaceIsSeen)
     const auto after = f.compiled();
     EXPECT_NE(after, before);
     EXPECT_DOUBLE_EQ(after->library("t")->cell("B")->arcs[0].tables[0].lookup({}), 1e-9);
+}
+
+TEST(LibertyCompiled, ACellsThresholdGroupAndLeakageAreSeen)
+{
+    TwoLibraries f;
+    EXPECT_EQ(f.compiled()->library("t")->cell("B")->threshold_voltage_group, "");
+    const le::LibertyCellId cell = f.compiled()->library("t")->cell("B")->id;
+    ASSERT_TRUE(f.session.write().update_liberty_cell(cell, {.threshold_voltage_group = "hvt"}));
+    EXPECT_EQ(f.compiled()->library("t")->cell("B")->threshold_voltage_group, "hvt");
+    ASSERT_TRUE(f.session.write().update_liberty_cell(cell, {.leakage_power = 2e-9}));
+    EXPECT_EQ(f.compiled()->library("t")->cell("B")->leakage_power, 2e-9);
 }
 
 TEST(LibertyCompiled, ALibrarysOwnFieldEditedIsSeen)

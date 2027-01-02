@@ -408,6 +408,9 @@ namespace le::liberty
                 int line = 0;
             };
             std::vector<PgExpression> pg_expressions;
+            // Its leakage_power groups' values, in the library's units.
+            double leakage_sum = 0;
+            int leakage_count = 0;
         };
 
         // Shares equal arrays: one SharedArray per distinct content.
@@ -455,6 +458,7 @@ namespace le::liberty
             sequential,
             mode_definition,
             mode_value,
+            leakage_power,
             skip,
         };
 
@@ -717,7 +721,7 @@ namespace le::liberty
 
             Ctx skip_group(std::string_view parent, std::string_view name)
             {
-                // Power groups are parsed and dropped; everything else LibraryBuild
+                // Other power groups are parsed and dropped; everything else LibraryBuild
                 // has no field for is counted.
                 if (name != "internal_power" && name != "leakage_power")
                     unsupported(parent, name);
@@ -749,6 +753,7 @@ namespace le::liberty
                 case Ctx::sequential: return "sequential";
                 case Ctx::mode_definition: return "mode_definition";
                 case Ctx::mode_value: return "mode_value";
+                case Ctx::leakage_power: return "leakage_power";
                 default: return "";
                 }
             }
@@ -942,6 +947,8 @@ namespace le::liberty
                 }
                 if (name == "ocv_derate")
                     return start_ocv_derate(arg0, loc);
+                if (name == "leakage_power")
+                    return Ctx::leakage_power;
                 if (name == "mode_definition")
                 {
                     ModeSpec mode;
@@ -1108,6 +1115,15 @@ namespace le::liberty
                         unsupported("mode_value", name);
                     break;
                 }
+                case Ctx::leakage_power:
+                    // One for each state (when) or supply: only their average is kept.
+                    if (name == "value")
+                        if (auto n = number(values[0], line, "leakage_power's value"))
+                        {
+                            cell_.leakage_sum += *n;
+                            ++cell_.leakage_count;
+                        }
+                    break;
                 default: break;
                 }
             }
@@ -1224,6 +1240,10 @@ namespace le::liberty
                     set_optional(pending_.output_pin_cap, 1);
                 else if (name == "default_inout_pin_cap")
                     set_optional(pending_.inout_pin_cap, 1);
+                else if (name == "default_cell_leakage_power")
+                    set_optional(data.default_cell_leakage_power, 1); // scaled when the library ends
+                else if (name == "default_threshold_voltage_group")
+                    data.default_threshold_voltage_group = trim(v);
                 else if (name == "default_max_fanout")
                     set_optional(data.default_max_fanout, 1);
                 else if (name == "default_fanout_load")
@@ -1379,6 +1399,13 @@ namespace le::liberty
                 }
                 else if (name == "cell_footprint")
                     data.footprint = trim(v);
+                else if (name == "threshold_voltage_group")
+                    data.threshold_voltage_group = trim(v);
+                else if (name == "cell_leakage_power")
+                {
+                    if (auto n = number(v, line, name))
+                        data.leakage_power = *n; // scaled when the library ends
+                }
                 else if (name == "clock_gating_integrated_cell")
                     data.clock_gating = trim(v);
                 else if (name == "ocv_derate_group" || name == "ocv_derate_distance_group")
@@ -1856,6 +1883,8 @@ namespace le::liberty
                 expressions_.clear();
                 reported_.clear();
                 CellBuild &build = cell_.build;
+                if (!build.data.leakage_power && cell_.leakage_count > 0)
+                    build.data.leakage_power = cell_.leakage_sum / cell_.leakage_count;
 
                 // Buses and bundles: their bits or members, then their own
                 // attributes, then those of the pin groups inside them.
@@ -3165,6 +3194,17 @@ namespace le::liberty
                 for (const VoltageUse &use : voltage_uses_)
                     if (!voltage(use.name))
                         error(unknown_name_id, use.line, std::format("{} {} isn't in the library's voltage_map", use.where, use.name));
+                if (data.default_cell_leakage_power)
+                    *data.default_cell_leakage_power *= data.power_unit;
+                for (CellBuild &cell : library.cells)
+                {
+                    if (cell.data.threshold_voltage_group.empty())
+                        cell.data.threshold_voltage_group = data.default_threshold_voltage_group;
+                    if (cell.data.leakage_power)
+                        *cell.data.leakage_power *= data.power_unit;
+                    else
+                        cell.data.leakage_power = data.default_cell_leakage_power;
+                }
                 for (CellBuild &cell : library.cells)
                     for (LibertyPgPinData &pg : cell.pg_pins)
                         if (const LibertyVoltageData *v = voltage(pg.voltage_name))
