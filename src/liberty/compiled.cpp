@@ -400,6 +400,8 @@ namespace le::liberty
             cell.name = cell_data->name;
             cell.area = cell_data->area;
             cell.dont_use = cell_data->dont_use;
+            cell.threshold_voltage_group = cell_data->threshold_voltage_group;
+            cell.leakage_power = cell_data->leakage_power;
             cell.register_class = cell_data->register_class;
             cell.is_clock_gate = !cell_data->clock_gating.empty();
             cell.is_level_shifter = cell_data->is_level_shifter;

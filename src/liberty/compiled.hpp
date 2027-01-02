@@ -265,6 +265,10 @@ namespace le::liberty
         std::string name;
         double area = 0;
         bool dont_use = false;
+        /// @brief Its threshold_voltage_group or the library's default; empty for neither.
+        std::string threshold_voltage_group;
+        /// @brief In watts; empty when the library doesn't say.
+        std::optional<double> leakage_power;
         LibertyRegisterClass register_class{};
         bool is_clock_gate = false;
         /// @brief Its AOCV and LVF distance derate groups, as indices into

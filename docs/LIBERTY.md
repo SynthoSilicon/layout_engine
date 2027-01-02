@@ -12,7 +12,7 @@ liberty_report liberty_library:slow
 ```
 
 - **What is read:** NLDM and CCS timing, CCS and older noise data, LVF and AOCV
-  variation, and multi-voltage attributes. Power tables are left out.
+  variation, and multi-voltage attributes. Power tables are left out; leakage is one number for each cell.
   `liberty_report -unsupported` lists what else a library has that isn't read.
 - **Errors:** every file is read before anything is made, so an error in one
   makes nothing, and all files' errors are reported together.
@@ -83,9 +83,11 @@ get_properties liberty_cell:slow/DFFR_X1 .sequentials.next_state
 | `default_max_transition` | time | Empty when not given |
 | `default_max_capacitance`, `default_input_pin_cap`, `default_output_pin_cap`, `default_inout_pin_cap` | capacitance | Empty when not given |
 | `default_max_fanout`, `default_fanout_load` | number | Empty when not given |
+| `default_threshold_voltage_group` | string | The threshold voltage group of cells that name none; empty when not given |
+| `default_cell_leakage_power` | power | Empty when not given |
 | `default_wire_load`, `default_wire_load_mode`, `default_wire_load_selection`, `default_operating_conditions` | string | |
 | `k_factor_names`, `k_factor_values` | lists | Every `k_*` attribute, in file order, and its value (stored, not applied) |
-| `unsupported_attributes`, `unsupported_counts` | lists | Each group or attribute Layout Engine doesn't read, as `parent/name` (`cell/test_cell`, `pin/driver_type`), and how often it was seen. Power groups (`internal_power`, `leakage_power`) are dropped, not counted |
+| `unsupported_attributes`, `unsupported_counts` | lists | Each group or attribute Layout Engine doesn't read, as `parent/name` (`cell/test_cell`, `pin/driver_type`), and how often it was seen. Internal power groups (`internal_power`) are dropped, not counted |
 | `default_ocv_derate_group`, `default_ocv_derate_distance_group` | string | The `ocv_derate` groups of cells that name none (AOCV, and the distance derate of LVF sigma) |
 | `ocv_arc_depth` | number | Each arc's AOCV depth unless its cell or timing group gives one; 1 when not given |
 | `skipped` | list | Kinds of data left out when it was read: `ccs` when read with CCS skipped (no output current, receiver capacitance or driver waveforms), `noise` when read with noise skipped (no CCS noise stages, noise immunity, propagated noise, steady-state current or resistance, hyperbolic noise or CCB references) |
@@ -101,6 +103,8 @@ its own variables and indexes.
 | `area` | number | |
 | `dont_use`, `dont_touch`, `is_macro`, `is_pad` | bool | `dont_use`, `dont_touch`, `is_macro_cell`, `pad_cell` |
 | `footprint` | string | `cell_footprint` |
+| `threshold_voltage_group` | string | Its own, else the library's default; empty for neither |
+| `leakage_power` | power | `cell_leakage_power`, else the average of its `leakage_power` groups (whatever their `when` or supply), else the library's default; empty for none of them |
 | `register_class` | `NONE`, `FLIP_FLOP`, `MASTER_SLAVE`, `LATCH`, `FLIP_FLOP_BANK`, `LATCH_BANK`, `STATETABLE` | From its first `ff`, `latch`, `ff_bank` or `latch_bank` group (`MASTER_SLAVE` when the ff has `clocked_on_also`); `STATETABLE` when it has only a statetable |
 | `clock_gating` | string | `clock_gating_integrated_cell` (`latch_posedge`, …); empty when not a clock gate |
 | `ocv_derate_group`, `ocv_derate_distance_group` | string | The `ocv_derate` groups it uses: one of its own `ocv_derates`, else the library's; empty for the library's default |
