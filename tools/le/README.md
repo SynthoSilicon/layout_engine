@@ -53,7 +53,7 @@ le shell                               # builds if needed, then runs le_shell
 | Command | What it does |
 |---|---|
 | `le init [dir] [--name N] [--layout-engine-path P \| --layout-engine-rev R [--layout-engine-github OWNER/REPO]] [--license L [--copyright NAME]]` | Creates `le_project.toml`, asking for this `le`'s Layout Engine minor series (e.g. `">=0.3, <0.4"`), a local checkout with `--layout-engine-path`, or an unreleased commit or branch with `--layout-engine-rev` (see Signatures), in `SynthoSilicon/layout_engine` or the fork `--layout-engine-github` names. `--license` writes a `LICENSE` (below). |
-| `le add <name> --github OWNER/REPO (--tag T \| --rev R \| --version RANGE) --publisher P` | Adds a GitHub extension to `le_project.toml`. A range picks the highest matching signed `vX.Y.Z` tag. `--allow-unsigned` accepts it unsigned (development only). |
+| `le add <name> --github OWNER/REPO [--subdir DIR] (--tag T \| --rev R \| --version RANGE) --publisher P` | Adds a GitHub extension to `le_project.toml`. A range picks the highest matching signed `vX.Y.Z` tag. `--subdir` names the extension's directory when it isn't at the repository's root. `--allow-unsigned` accepts it unsigned (development only). |
 | `le add <name> --path DIR` | Adds a local extension (never signed or locked), checking its manifest. |
 | `le remove <name>` | Removes one, refusing if another extension depends on it. |
 | `le trust <publisher> <key \| @file>` | Trusts an SSH public key to sign that publisher's releases. |
