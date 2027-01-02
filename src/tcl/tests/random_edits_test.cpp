@@ -565,7 +565,10 @@ namespace
             }
             case 6:
             case 7:
-                what = "rename an instance to " + instance_name + done(view.update_instance(instance, {.name = instance_name}));
+                if (chance(30))
+                    what = "mark an instance" + done(view.update_instance(instance, {.dont_touch = chance(50), .size_only = chance(50)}));
+                else
+                    what = "rename an instance to " + instance_name + done(view.update_instance(instance, {.name = instance_name}));
                 break;
             case 8:
             {

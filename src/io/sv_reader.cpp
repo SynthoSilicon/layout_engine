@@ -2542,7 +2542,7 @@ namespace le
             if (design_id.valid())
             {
                 root.update_instance(id, SchematicId{}, std::optional<DesignId>(design_id), std::nullopt,
-                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                                     std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
                 ++resolved;
             }
         }

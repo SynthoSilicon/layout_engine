@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <set>
 
 // The golden-file corpus: every
 // schema version's sample .led files, checked in under
@@ -139,7 +140,15 @@ namespace le::persistence
                      EXPECT_EQ(a->direction, SignalDirection::INPUT);
                  }},
                 {"netlist",
-                 [](Root &root) { ASSERT_EQ(SVReader().read_netlist({std::string(IO_TEST_FIXTURES_DIR) + "/gate_netlist_clean.v"}, root, "sv_lib"), 0); },
+                 [](Root &root) {
+                     ASSERT_EQ(SVReader().read_netlist({std::string(IO_TEST_FIXTURES_DIR) + "/gate_netlist_clean.v"}, root, "sv_lib"), 0);
+                     const SchematicId top = schematic_of(root, "top");
+                     InstanceData *and0 = root.get_instance(root.get_instance_by_name(top, "u_and0"));
+                     InstanceData *and1 = root.get_instance(root.get_instance_by_name(top, "u_and1"));
+                     ASSERT_TRUE(and0 && and1);
+                     and0->dont_touch = true;
+                     and1->size_only = true;
+                 },
                  [](const Root &root) {
                      const SchematicId top = schematic_of(root, "top");
                      ASSERT_TRUE(top.valid());
@@ -270,6 +279,31 @@ namespace le::persistence
             }
         }
         EXPECT_GE(files, 4);
+    }
+
+    TEST(GoldenFiles, InstancesAreUnmarkedInFilesOlderThanTheMarks)
+    {
+        const auto marked = [](const std::string &version)
+        {
+            Root root;
+            const LoadReport report = load_native(root, (kGoldenDir / version / "netlist.c1.led").string());
+            EXPECT_TRUE(report.ok()) << report.error;
+            std::set<std::string> names;
+            size_t instances = 0;
+            for (const InstanceId id : root.get_schematic_instances(schematic_of(root, "top")))
+            {
+                const InstanceData *instance = root.get_instance(id);
+                ++instances;
+                if (instance->dont_touch)
+                    names.insert(instance->name + " dont_touch");
+                if (instance->size_only)
+                    names.insert(instance->name + " size_only");
+            }
+            EXPECT_GT(instances, 2u);
+            return names;
+        };
+        EXPECT_EQ(marked("0.63.0"), std::set<std::string>{});
+        EXPECT_EQ(marked("0.64.0"), (std::set<std::string>{"u_and0 dont_touch", "u_and1 size_only"}));
     }
 }
 

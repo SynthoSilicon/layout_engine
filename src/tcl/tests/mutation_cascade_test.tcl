@@ -112,4 +112,30 @@ check "omitted -parameters are unchanged" {W=8 {M="a b"}} [get_properties [updat
 check "update_instance -parameters {} clears them" {} [get_properties [update_instance $inst_a -parameters {}] .parameters]
 check "update_instance -parameters rejects one with no value" 1 [catch {update_instance $inst_a -parameters W}]
 
+# The marks for optimization: set, undone, redone, and left alone by other edits.
+check "an instance starts unmarked" {false false} [list [get_properties $inst_a .dont_touch] [get_properties $inst_a .size_only]]
+check "update_instance -dont_touch" {true false} \
+    [list [get_properties [update_instance $inst_a -dont_touch true] .dont_touch] [get_properties $inst_a .size_only]]
+check "update_instance -size_only" {true true} \
+    [list [get_properties [update_instance $inst_a -size_only 1] .size_only] [get_properties $inst_a .dont_touch]]
+check "omitted marks are unchanged" {true true} \
+    [list [get_properties [update_instance $inst_a -reference_name B] .dont_touch] [get_properties $inst_a .size_only]]
+check "a rename keeps the marks" true [get_properties [update_instance $inst_a -name a_marked] .dont_touch]
+set inst_a [update_instance instance:a_marked -name a_renamed]
+check "filtering on .dont_touch" $inst_a [get_instances -filter {.dont_touch == true}]
+check "filtering on .size_only" $inst_a [get_instances -filter {.size_only}]
+check "update_instance -dont_touch false" {false true} \
+    [list [get_properties [update_instance $inst_a -dont_touch false] .dont_touch] [get_properties $inst_a .size_only]]
+foreach value {maybe {}} {
+    check "update_instance -dont_touch {$value} is an error" 1 [catch {update_instance $inst_a -dont_touch $value} message]
+    check "its message" "update_instance: -dont_touch expects true or false, got \"$value\"" $message
+}
+check "a marked instance can still be edited and deleted" 0 \
+    [delete_instance [create_instance -name kept -reference_design $leaf_design -dont_touch true]]
+le_repl_eval "update_instance $inst_a -dont_touch true -size_only false"
+foreach {step marks} {undo {false true} redo {true false}} {
+    le_repl_eval $step
+    check "$step of the marks" $marks [list [get_properties $inst_a .dont_touch] [get_properties $inst_a .size_only]]
+}
+
 puts "ok: mutation cascade TCL wiring round trip"

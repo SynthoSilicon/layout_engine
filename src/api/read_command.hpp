@@ -29,7 +29,7 @@ namespace le::api_detail
                 ok &= root.update_design(id, LibraryId{}, std::optional<DesignId>(DesignId{}), std::nullopt);
             for (const auto &[id, design] : record_.linked)
                 ok &= root.update_instance(id, SchematicId{}, std::optional<DesignId>(DesignId{}), std::nullopt, std::nullopt,
-                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
             retired_ = root.retire_created(record_.created);
             swap_technologies(root);
             return ok;
@@ -44,7 +44,7 @@ namespace le::api_detail
             retired_.reset();
             for (const auto &[id, design] : record_.linked)
                 ok &= root.update_instance(id, SchematicId{}, std::optional<DesignId>(design), std::nullopt, std::nullopt,
-                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                                           std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
             for (const auto &[id, design] : record_.based)
                 ok &= root.update_design(id, LibraryId{}, std::optional<DesignId>(design), std::nullopt);
             return ok;

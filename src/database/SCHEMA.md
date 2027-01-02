@@ -60,6 +60,8 @@ block is named with its block (`g[0].u`, `b.w`; an unnamed block is
 `genblk1`, ...). An instance array becomes its `Instance`s (`u[1]`,
 `u[0]`), each with its own bits; built-in gates are left out with a warning.
 `Instance.parameters` keeps the parameter values an instance is given.
+`Instance.dont_touch` and `Instance.size_only` tell optimization what it may do
+with an instance; nothing in the core acts on them, so any edit is still allowed.
 `-rtl` is syntax-only (no elaboration - a parameter-driven
 port width isn't evaluated) and tolerant: a module whose header isn't
 ANSI-style or has its own diagnostic becomes a single opaque `Instance`

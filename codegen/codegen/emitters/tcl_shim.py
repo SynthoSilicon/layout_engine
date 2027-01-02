@@ -8,17 +8,23 @@ from codegen.schema import SMALL_UINT_MAX, UNIT_TYPES
 
 
 
-def _lengths_given(dbu_fields) -> str:
+def _lengths_given(dbu_fields, mode: str) -> str:
     """
-    The rest of the "no Technology" condition: when every length field is a
-    list of numbers (NetParasitics.node_x), only a non-empty one needs the
-    scale, so a class whose lengths are optional extras can be made before
-    a Technology is read. Empty (always needed) otherwise.
+    The rest of the "no Technology" condition: whether a length is given at
+    all, so that an object can be made, and its other fields changed, before a
+    Technology is read. Empty (always needed) when a length is required, or is
+    in a list of structs.
     """
-    if not all(f.scalar_list_kind() == "number" for f in dbu_fields):
-        return ""
-    counts = " || ".join(f"{f.scalar_list_c_param_names()[1]} > 0" for f in dbu_fields)
-    return f" && ({counts})"
+    given = []
+    for f in dbu_fields:
+        if f.scalar_list_kind() == "number":
+            given.append(f"{f.scalar_list_c_param_names()[1]} > 0")
+        elif f.list_compound_kind() is None and f.create_needs_has_flag(mode):
+            given.append(f"has_{f.name}")
+        else:
+            return ""
+    return f" && ({' || '.join(given)})"
+
 
 def _fail(message: str, args: str = "") -> List[str]:
     """The statement returning `message` (a std::format string over
@@ -137,7 +143,7 @@ def create_native_body(klass) -> str:
             add_fail("database_units_microns must be positive (needed for micron-to-dbu conversion)")
         else:
             add("const std::optional<double> dbu_per_um = units_dbu_per_um(view);")
-            add(f"if (!dbu_per_um{_lengths_given(dbu_fields)})")
+            add(f"if (!dbu_per_um{_lengths_given(dbu_fields, 'create')})")
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")
@@ -249,7 +255,7 @@ def update_native_body(klass) -> str:
             add_fail("database_units_microns must be positive (needed for micron-to-dbu conversion)")
         else:
             add("const std::optional<double> dbu_per_um = units_dbu_per_um(view);")
-            add(f"if (!dbu_per_um{_lengths_given(dbu_fields)})")
+            add(f"if (!dbu_per_um{_lengths_given(dbu_fields, 'update')})")
             add("{")
             add_fail("no Technology has been read yet (needed for micron-to-dbu conversion)")
         add("}")

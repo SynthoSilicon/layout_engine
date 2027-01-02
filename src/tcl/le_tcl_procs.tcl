@@ -266,6 +266,18 @@ proc _clearable_flag {arguments flag value} {
     return [expr {[_flag_given $arguments $flag] ? 2 : 0}]
 }
 
+# A bool field's update arguments: whether `flag` is given, and its value. An
+# empty value is an error, as a bool field can't be cleared.
+proc _bool_flag {command arguments flag value} {
+    if {![_flag_given $arguments $flag]} {
+        return {0 0}
+    }
+    if {![string is boolean -strict $value]} {
+        error "$command: $flag expects true or false, got \"$value\""
+    }
+    return [list 1 [expr {$value ? 1 : 0}]]
+}
+
 proc _flag_given {arguments flag} {
     foreach {given value} $arguments {
         if {$given eq $flag} {
@@ -4069,7 +4081,7 @@ proc update_instance {id args} {
     if {[llength $args] == 0} {
         error "update_instance: at least one -flag is required"
     }
-    array set opts [_parse_options update_instance {-schematic {} -reference_design {} -name {} -reference_name {} -location {} -rtl_text {} -source_file {} -diagnostic_summary {} -parameters {}} $args]
+    array set opts [_parse_options update_instance {-schematic {} -reference_design {} -name {} -reference_name {} -location {} -rtl_text {} -source_file {} -diagnostic_summary {} -parameters {} -dont_touch {} -size_only {}} $args]
 
     if {[llength $args] == 2 && $opts(-name) ne {}} {
         set new_id [rename_instance_cmd $id $opts(-name)]
@@ -4091,12 +4103,13 @@ proc update_instance {id args} {
         [_clearable_flag $args -reference_name $opts(-reference_name)] $opts(-reference_name) $has_location $location_x_um $location_y_um \
         [_clearable_flag $args -rtl_text $opts(-rtl_text)] $opts(-rtl_text) [_clearable_flag $args -source_file $opts(-source_file)] $opts(-source_file) \
         [_clearable_flag $args -diagnostic_summary $opts(-diagnostic_summary)] $opts(-diagnostic_summary) \
-        [_flag_given $args -parameters] $opts(-parameters)]
+        [_flag_given $args -parameters] $opts(-parameters) \
+        {*}[_bool_flag update_instance $args -dont_touch $opts(-dont_touch)] {*}[_bool_flag update_instance $args -size_only $opts(-size_only)]]
     if {$new_id eq {}} {
         error [last_error_cmd]
     }
     return $new_id
 }
-register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-parameters <str...>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known; an empty value clears it}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance; an empty value clears it}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it}}} {-source_file {type str required 0 description {The file rtl_text came from, if known; an empty value clears it}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available; an empty value clears it}}} {-parameters {type str... required 0 description {The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults; an empty value clears them}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
+register_command_help update_instance "update_instance <id> \[-schematic <token>\] \[-reference_design <token>\] \[-name <str>\] \[-reference_name <str>\] \[-location <Point>\] \[-rtl_text <str>\] \[-source_file <str>\] \[-diagnostic_summary <str>\] \[-parameters <str...>\] \[-dont_touch <bool>\] \[-size_only <bool>\] \[-help\] - An instance of another design, or a placeholder for source code that could not be fully read" "Changes the given fields of an instance; omitted flags leave a field unchanged." {{-schematic {type token required 0 description {Move it to this schematic (token)}}} {-reference_design {type token required 0 description {The design it's an instance of, once resolved - never set for a placeholder instance}}} {-name {type str required 0 description {The instance's name - unique within its schematic}}} {-reference_name {type str required 0 description {The name of the referenced design, if known; an empty value clears it}}} {-location {type Point required 0 description {The location of the lower-left corner of this instance; an empty value clears it}}} {-rtl_text {type str required 0 description {The original source text, if this instance is a placeholder for source code that could not be fully read; an empty value clears it}}} {-source_file {type str required 0 description {The file rtl_text came from, if known; an empty value clears it}}} {-diagnostic_summary {type str required 0 description {A short explanation of why this instance's source could not be fully read, if available; an empty value clears it}}} {-parameters {type str... required 0 description {The parameter values this instance is given, each as NAME=value with the value written as in Verilog - of a module that was read, only those that differ from its defaults; an empty value clears them}}} {-dont_touch {type bool required 0 description {Whether optimization must leave this instance as it is: neither removed nor exchanged for another cell, with everything inside it unchanged too}}} {-size_only {type bool required 0 description {Whether optimization may only exchange this instance for another size of the same cell, and never remove it; an instance that is dont_touch too isn't exchanged either}}} {-help {type flag required 0 description {Show this usage message and return immediately}}}}
 
 _trace_rollback_commands core

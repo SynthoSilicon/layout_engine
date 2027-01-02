@@ -1774,6 +1774,11 @@ The first version.
   `Instance.parameters` (`NAME=value` each) and `Schematic.left_out` (what
   the read didn't keep). `read_verilog` makes a `NetBus` for a module's
   internal vectors too, not only for its ports.
+- Marks for optimization (added in 0.3, without a version bump, as above):
+  `Instance.dont_touch` and `Instance.size_only`. Layout Engine's own edits
+  don't refuse a marked instance: an extension that optimizes must leave a
+  `dont_touch` one, and everything inside it, as it is, and may only exchange
+  a `size_only` one for another size of the same cell.
 - Clearing an optional reference (changed in 0.3, without a version bump):
   `update_<type>` given an invalid id for an optional reference clears it
   instead of refusing it; Tcl's `update_<type> -<field> {}` does the same

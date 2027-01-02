@@ -59,17 +59,21 @@ class TestOptionalLengths(unittest.TestCase):
     def test_a_class_whose_lengths_are_lists_needs_a_technology_only_for_one_given(self):
         from codegen.emitters import tcl_shim
 
-        def body(fields):
+        def body(fields, emit=tcl_shim.create_native_body):
             top = Klass(name="Top", description="Top", fields=[Field(name="things", description="T", type="Thing", is_list=True, is_child=True)])
             thing = Klass(name="Thing", description="Thing", fields=[Field(name="top", description="Top", type="Top", parent="things")] + fields)
             schema = Schema(name="t", description="", namespace="le", version="1.0.0", classes=[top, thing])
             schema.link()
-            return tcl_shim.create_native_body(thing)
+            return emit(thing)
 
         xs = Field(name="xs", description="Xs", type="dbu", is_list=True, shared_array=True, example=1)
         self.assertIn("if (!dbu_per_um && (xs_value_count > 0))", body([xs]))
         width = Field(name="width", description="W", type="dbu", example=1)
         self.assertIn("if (!dbu_per_um)\n", body([Field(name="xs", description="Xs", type="dbu", is_list=True, example=1), width]))
+        # An optional length is only needed when given, and no update needs one.
+        extra = Field(name="extra", description="E", type="dbu", example=1, is_optional=True)
+        self.assertIn("if (!dbu_per_um && (xs_value_count > 0 || has_extra))", body([xs, extra]))
+        self.assertIn("if (!dbu_per_um && (has_width || has_extra))", body([width, extra], tcl_shim.update_native_body))
 
 
 class TestHelpLabel(unittest.TestCase):
