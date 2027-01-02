@@ -44,55 +44,45 @@ namespace le::gui
             return false;
         }
 
-        // Whether `design` should show under the current filter - its
-        // own name, or (so a search like "layout" surfaces every design
-        // that has one) one of its real leaf labels. Empty filter always
-        // matches, same as contains_ignore_case's own "no needle" case.
-        bool design_matches_filter(const GuiProvider::DesignEntry &design, const char *filter, bool has_abstract, bool has_layout)
+        // The views of `design` whose kind is checked.
+        ViewKinds listed_views(const GuiProvider::DesignEntry &design, const ViewKinds &checked)
         {
-            if (filter[0] == '\0')
-            {
-                return true;
-            }
-            if (contains_ignore_case(design.name, filter))
-            {
-                return true;
-            }
-            if (has_abstract && contains_ignore_case("Abstract", filter))
-            {
-                return true;
-            }
-            if (has_layout && contains_ignore_case("Layout", filter))
-            {
-                return true;
-            }
-            if (design.has_schematic && contains_ignore_case("Schematic", filter))
-            {
-                return true;
-            }
-            return false;
+            return {.layout = design.has_layout && checked.layout,
+                    .schematic = design.has_schematic && checked.schematic,
+                    .abstract = design.has_abstract && checked.abstract};
         }
 
-        // One Design row - a tree node (if it has at least one real leaf
-        // to show) or a plain leaf itself otherwise - any
-        // of "Abstract"/"Layout"/"Schematic" (one leaf per view the Design
-        // actually has). Clicking the design
+        // A checkbox of the row above the filter, on the next line when the
+        // window is too narrow for it.
+        void draw_kind_checkbox(const char *label, const char *tooltip, bool &checked, bool first)
+        {
+            const ImGuiStyle &style = ImGui::GetStyle();
+            if (!first)
+            {
+                const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label).x;
+                ImGui::SameLine();
+                if (ImGui::GetContentRegionAvail().x < width)
+                    ImGui::NewLine();
+            }
+            // Its own ID scope: a library in the tree below may have its name.
+            ImGui::PushID("kinds");
+            ImGui::Checkbox(label, &checked);
+            ImGui::PopID();
+            ImGui::SetItemTooltip("%s", tooltip);
+        }
+
+        // One Design row: a tree node with a leaf for each of `views`.
+        // Clicking the design
         // row itself only expands/collapses its own view list - opening
         // a view is unambiguous only for its own leaves
         // below, each its own click target.
-        void draw_design_node(GuiProvider &provider, const GuiProvider::DesignEntry &design, bool has_abstract, bool has_layout)
+        void draw_design_node(GuiProvider &provider, const GuiProvider::DesignEntry &design, const ViewKinds &views)
         {
-            if (!has_abstract && !has_layout && !design.has_schematic)
-            {
-                ImGui::TreeNodeEx(design.name.c_str(), ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
-                return;
-            }
-
             if (!ImGui::TreeNode(design.name.c_str()))
             {
                 return;
             }
-            if (has_abstract)
+            if (views.abstract)
             {
                 ImGui::TreeNodeEx("Abstract", ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
                 if (ImGui::IsItemClicked())
@@ -100,7 +90,7 @@ namespace le::gui
                     provider.open_design_abstract(design.id);
                 }
             }
-            if (has_layout)
+            if (views.layout)
             {
                 ImGui::TreeNodeEx("Layout", ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
                 if (ImGui::IsItemClicked())
@@ -108,7 +98,7 @@ namespace le::gui
                     provider.open_design_layout(design.id);
                 }
             }
-            if (design.has_schematic)
+            if (views.schematic)
             {
                 ImGui::TreeNodeEx("Schematic", ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
                 if (ImGui::IsItemClicked())
@@ -120,28 +110,29 @@ namespace le::gui
         }
     }
 
-    bool design_shown_in_browser(const GuiProvider::DesignEntry &design, const char *filter, bool show_designs_without_views)
+    bool design_shown_in_browser(const GuiProvider::DesignEntry &design, const char *filter, const ViewKinds &checked)
     {
-        if (!design.has_abstract && !design.has_layout && !show_designs_without_views)
+        const ViewKinds views = listed_views(design, checked);
+        if (!views.layout && !views.schematic && !views.abstract)
             return false;
-        return design_matches_filter(design, filter, design.has_abstract, design.has_layout);
+        return contains_ignore_case(design.name, filter) ||
+               (views.layout && contains_ignore_case("Layout", filter)) ||
+               (views.schematic && contains_ignore_case("Schematic", filter)) ||
+               (views.abstract && contains_ignore_case("Abstract", filter));
     }
 
-    void draw_library_browser(GuiProvider &provider)
+    void LibraryBrowser::draw(GuiProvider &provider)
     {
-        static char filter_buf[256] = "";
-        // Off by default: a netlist read leaves a Design per module, most
-        // with only a Schematic, which would bury the others.
-        static bool show_designs_without_views = false;
-        ImGui::Checkbox("Show designs without physical views", &show_designs_without_views);
-        ImGui::SetItemTooltip("Designs with neither an Abstract nor a Layout, e.g. modules read only from a netlist");
+        draw_kind_checkbox("Layout", "List the designs' layouts", checked_.layout, true);
+        draw_kind_checkbox("Schematic", "List the designs' schematics", checked_.schematic, false);
+        draw_kind_checkbox("Abstract", "List the designs' abstracts", checked_.abstract, false);
         ImGui::SetNextItemWidth(-1.0f);
         // Libraries start collapsed.
         // Editing the filter opens every library still shown (so its
         // matches are visible) or, once cleared, collapses them again -
         // only on the frame the text changes, so a library can still be
         // collapsed/expanded by hand while a filter is active.
-        const bool filter_changed = ImGui::InputTextWithHint("##library_browser_filter", "filter", filter_buf, sizeof(filter_buf));
+        const bool filter_changed = ImGui::InputTextWithHint("##library_browser_filter", "filter", filter_.data(), filter_.size());
 
         const std::vector<GuiProvider::LibraryEntry> &libraries = provider.libraries();
         if (libraries.empty())
@@ -152,21 +143,21 @@ namespace le::gui
 
         for (const GuiProvider::LibraryEntry &library : libraries)
         {
-            const bool library_name_matches = contains_ignore_case(library.name, filter_buf);
+            const bool library_name_matches = contains_ignore_case(library.name, filter_.data());
 
             // A library is shown if its own name matches, or at least
             // one of its designs does (an ancestor stays reachable
             // whenever any descendant still matches, even if the
             // ancestor's own title doesn't).
             const bool library_visible = library_name_matches || std::ranges::any_of(library.designs, [&](const GuiProvider::DesignEntry &design)
-                                                                                     { return design_shown_in_browser(design, filter_buf, show_designs_without_views); });
+                                                                                     { return design_shown_in_browser(design, filter_.data(), checked_); });
             if (!library_visible)
             {
                 continue;
             }
 
             if (filter_changed)
-                ImGui::SetNextItemOpen(filter_buf[0] != '\0', ImGuiCond_Always);
+                ImGui::SetNextItemOpen(filter_[0] != '\0', ImGuiCond_Always);
             if (!ImGui::TreeNode(library.name.c_str()))
             {
                 continue;
@@ -175,18 +166,11 @@ namespace le::gui
             {
                 // The library itself matching its own name (not a
                 // descendant match) still shows every one of its
-                // designs unfiltered - only a library shown *because* a
+                // designs with a checked view - only a library shown *because* a
                 // descendant matched needs its own designs individually
                 // filtered.
-                if (!design.has_abstract && !design.has_layout && !show_designs_without_views)
-                {
-                    continue;
-                }
-                if (!library_name_matches && !design_matches_filter(design, filter_buf, design.has_abstract, design.has_layout))
-                {
-                    continue;
-                }
-                draw_design_node(provider, design, design.has_abstract, design.has_layout);
+                if (design_shown_in_browser(design, library_name_matches ? "" : filter_.data(), checked_))
+                    draw_design_node(provider, design, listed_views(design, checked_));
             }
             ImGui::TreePop();
         }
