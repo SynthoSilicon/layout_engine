@@ -1548,10 +1548,11 @@ struct LeHandle
             return placement_type_values_;
         }
 
-        // The loaded Liberty libraries, compiled: again only after the change
-        // log has an entry of one of their classes, and then only the
-        // libraries it can be about. Immutable, so one held stays as it is.
-        // Read under a shared lock, so it has a mutex of its own.
+        // The loaded Liberty libraries, compiled: again only after an object of
+        // one of their classes changed, and then only the libraries it can be
+        // about, or all if the change log no longer covers the change.
+        // Immutable, so one held stays as it is. Read under a shared lock, so
+        // it has a mutex of its own.
         std::shared_ptr<const le::liberty::CompiledLibraries> liberty_libraries() const;
 
         // The connectivity of `top` with `options`' leaf Designs, built on

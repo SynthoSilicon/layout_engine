@@ -103,6 +103,8 @@ without a version bump, or a version without its migration.
 - `Root::change_log()` is a fixed ring recording every generated
   create/update/delete with its owner(s), so consumers update incrementally.
   Bulk operations (every read, `link`) saturate it: "everything changed".
+  `changed_since(klass, sequence)` still answers for a class when the ring has
+  wrapped: ask it before starting over on a failed `covers`.
 - Every create field needs an `example` differing from the value it has when
   left out; codegen fails without one (`codegen/codegen/edit_op_tests.py`)
   and generates create/update/delete/undo/redo tests from them
