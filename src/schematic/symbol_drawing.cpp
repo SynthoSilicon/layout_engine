@@ -289,6 +289,23 @@ namespace le::schematic
         return symbol;
     }
 
+    GateSymbol draw_tree(const std::string &input, bool inverted, int outputs, int first_row, int label, int width)
+    {
+        const CellLogic buffer{.gates = {.shape = Gate::Shape::BUFFER, .inverted = inverted, .inputs = {{.shape = Gate::Shape::PIN, .inputs = {}, .pin = input}}, .pin = {}}};
+        const int row = first_row + std::max(0, outputs - 1) / 2;
+        GateSymbol symbol = draw_gates(buffer, input, row);
+        symbol.rows = {{input, row}};
+        symbol.end_row = first_row + std::max(1, outputs);
+        const double from = symbol.width;
+        symbol.width = std::max(width, symbol.width + (label > 0 || outputs > 1) + label);
+        const auto y = [&](int output) { return static_cast<double>(kRowPitch * (first_row + output)); };
+        if (outputs > 1)
+            symbol.drawing.outlines.push_back({{{from, y(0)}, {from, y(outputs - 1)}}, false});
+        for (int i = 0; i < outputs; ++i)
+            symbol.drawing.outlines.push_back({{{from, y(i)}, {static_cast<double>(symbol.width), y(i)}}, false});
+        return symbol;
+    }
+
     SymbolDrawing draw_state_box(const CellLogic &logic, const std::vector<BoxPin> &pins, int width, int rows)
     {
         constexpr double kNotch = 0.9;

@@ -646,12 +646,53 @@ TEST_F(BusPanelTest, TheMenuBesideTheObjectsCollapsesAndExpands)
     EXPECT_EQ(scene().levels.front().symbols.size(), 4u);
     choose(corner, 2, 0, false);
     EXPECT_EQ(scene().levels.front().symbols.size(), 3u);
-    choose(corner, 4, 1, false);
+    choose(corner, 5, 1, false);
     EXPECT_FALSE(session.read().schematic_contents().joins_buses());
     EXPECT_EQ(scene().levels.front().symbols.size(), 4u);
-    choose(corner, 3, 0, false);
+    choose(corner, 4, 0, false);
     EXPECT_TRUE(session.read().schematic_contents().joins_buses());
     EXPECT_EQ(scene().levels.front().symbols.size(), 3u);
+}
+
+// b0 -> b1, b2 -> r1, r2: one wire for both nets of the registers' clocks.
+TEST_F(BusPanelTest, ATreesWireIsAllOfItsNets)
+{
+    const InstanceId b0 = instance("b0").id, r1 = instance("r1").id, r2 = instance("r2").id;
+    const NetId between = net("between"), b_out = net("b_out");
+    {
+        WriteView view = session.write();
+        const DesignId buf = view.root().get_instance(b0)->reference_design;
+        const InstanceId b2 = view.create_instance({.schematic = top, .name = "b2", .reference_design = buf}).value();
+        ASSERT_TRUE(view.create_pin({.instance = b2, .name = "A", .net = between}).has_value());
+        const NetId leaf = view.create_net({.schematic = top, .name = "leaf"}).value();
+        ASSERT_TRUE(view.create_pin({.instance = b2, .name = "Z", .net = leaf}).has_value());
+        ASSERT_TRUE(view.update_pin(view.root().get_pin_by_name(r1, "CK"), {.net = b_out}).has_value());
+        ASSERT_TRUE(view.update_pin(view.root().get_pin_by_name(r2, "CK"), {.net = leaf}).has_value());
+        CellLogicLibrary logic;
+        ASSERT_TRUE(read_cell_logic(SCHEMATIC_FIXTURES_DIR "/clock_tree.lib", logic).has_value());
+        view.set_cell_logic(logic);
+    }
+    show({"b0", "b1", "b2", "r1", "r2"});
+    provider.collapse_schematic({.buses = true, .registers = false, .buffers = false});
+    frame();
+    const ImVec2 corner{14, 14};
+    choose(corner, 3, 0, false);
+    ASSERT_EQ(scene().levels.front().symbols.size(), 2u);
+    const std::vector<SceneNet> &nets = scene().levels.front().nets;
+    const auto wire = std::ranges::find_if(nets, &SceneNet::of_tree);
+    ASSERT_NE(wire, nets.end());
+    const std::string name = wire->name;
+    click(on_net(name));
+    EXPECT_EQ(selected().size(), 2u);
+    // Followed and traced back there is nothing more to show, and the tree
+    // stays one.
+    double_click(on_net(name));
+    EXPECT_EQ(scene().levels.front().symbols.size(), 2u);
+    choose(on_net(name), 0, 1);
+    EXPECT_EQ(scene().levels.front().symbols.size(), 2u);
+    // Each again, by a double-click on the tree.
+    double_click(middle("b0 .."));
+    EXPECT_EQ(scene().levels.front().symbols.size(), 4u); // the registers stay one
 }
 
 TEST_F(BusPanelTest, ABusIsAllOfItsBits)

@@ -1,7 +1,7 @@
 // Times building and laying out a schematic, and draws it.
 //
 //   schematic_profile [--top NAME] [--open] [--around INSTANCE --count N |
-//                     --show FILE] [--group PIN] [--collapse] [--svg FILE] FILE.v|FILE.lef|FILE.lib ...
+//                     --show FILE] [--group PIN] [--collapse] [--trees] [--svg FILE] FILE.v|FILE.lef|FILE.lib ...
 //
 // --top: the module, else one nothing instantiates. --open: opens the blocks
 // directly in it. --around: only that instance and the nearest N - 1 by
@@ -9,7 +9,7 @@
 // each route of them ending with an empty line; the first route is the path, in
 // one row and red. Else everything.
 // --group: the cells shown that have a pin of that name, such as CK, on one net
-// are one symbol.
+// are one symbol. --trees: collapses buffer trees.
 
 #include "../collapse.hpp"
 #include "../routes.hpp"
@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     spdlog::set_level(spdlog::level::off); // its own errors are below
     std::string top_name, around, show, group, svg_file;
     std::size_t count = 40;
-    bool open = false, collapsed = false;
+    bool open = false, collapsed = false, trees = false;
     CellLogicLibrary logic;
     std::vector<std::string> verilog;
     Root root;
@@ -61,6 +61,8 @@ int main(int argc, char **argv)
             open = true;
         else if (arg == "--collapse")
             collapsed = true;
+        else if (arg == "--trees")
+            trees = true;
         else if (arg.ends_with(".lib") || arg.ends_with(".lib.gz"))
         {
             if (const auto read = read_cell_logic(arg, logic); !read)
@@ -174,6 +176,12 @@ int main(int argc, char **argv)
 
     if (collapsed)
         collapse(root, logic, contents);
+    if (trees)
+    {
+        const auto from = std::chrono::steady_clock::now();
+        collapse(root, logic, contents, {.buses = false, .registers = false, .buffers = false, .trees = true});
+        std::printf("trees_ms=%.1f\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+    }
 
     const auto start = std::chrono::steady_clock::now();
     const Scene scene = build_scene(root, contents, {.logic = &logic});

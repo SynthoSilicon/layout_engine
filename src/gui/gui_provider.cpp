@@ -488,11 +488,15 @@ namespace le::gui
     {
         // About as many as can be looked at one by one.
         constexpr size_t kGroupOver = 12;
-        return change_schematic([&](const Root &root, schematic::Contents &contents)
-                                {
-                                    for (const OccurrenceOf<NetId> &net : nets)
-                                        schematic::show_net(root, contents, net, kGroupOver);
-                                });
+        WriteView view(handle_);
+        schematic::Contents contents = view.schematic_contents();
+        for (const OccurrenceOf<NetId> &net : nets)
+            schematic::show_net(view.root(), contents, net, kGroupOver);
+        schematic::keep_trees(view.root(), view.cell_logic(), view.schematic_contents(), contents);
+        if (contents == view.schematic_contents())
+            return false;
+        view.set_schematic_contents(std::move(contents));
+        return true;
     }
 
     std::expected<bool, std::string> GuiProvider::trace_in_schematic(const std::vector<SchematicObject> &objects, bool fanin, bool all)

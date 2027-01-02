@@ -1,6 +1,7 @@
 #include "../collapse.hpp"
 
 #include "../bit_names.hpp"
+#include "flat_connectivity.hpp"
 #include "../pick.hpp"
 #include "../routes.hpp"
 #include "../scene.hpp"
@@ -108,11 +109,17 @@ namespace
                     }
                     continue;
                 }
+                // A tree's outputs may have a signal in common.
+                std::map<NetId, std::uint32_t> of_tree;
                 for (const ScenePin &pin : symbol.pins)
                 {
                     const std::optional<std::uint32_t> net = on(pin);
                     if (!net)
                         continue;
+                    if (symbol.is_tree && pin.side == Side::RIGHT)
+                        for (const NetId bit : bits_of(*net))
+                            if (const auto [it, added] = of_tree.emplace(bit, *net); !added)
+                                parent[find({*net, bit})] = find({it->second, bit});
                     std::vector<NetId> nets;
                     if (!symbol.ports.empty())
                         for (const PortId port : symbol.ports)
@@ -867,5 +874,603 @@ TEST(SchematicCollapse, NothingIsLostFromRandomNetlists)
         EXPECT_EQ(shown, contents.size()) << "seed " << seed;
         contents.ungroup_all();
         EXPECT_TRUE(design.scene(contents) == before) << "seed " << seed;
+    }
+}
+
+namespace
+{
+    constexpr CollapseOptions kTrees{.buses = false, .registers = false, .buffers = false, .trees = true};
+
+    // Buffers by name, `i…` an inverter, and the loads of a clock.
+    struct ClockTree : Design
+    {
+        DesignId gate = cell("GATE", {"CK", "EN"});
+        std::map<std::string, InstanceId> at;
+
+        ClockTree()
+        {
+            port(top, "clk", SignalDirection::INPUT);
+            logic["GATE"] = {.kind = CellLogic::Kind::CLOCK_GATE, .output = "Z", .clock = "CK"};
+        }
+        void add(const std::string &name, const std::string &from, const std::string &to)
+        {
+            at[name] = place(top, name.starts_with("i") ? inv : buf, name, {{"A", from.c_str()}, {"Z", to.c_str()}});
+        }
+        void clocked(const std::string &name, const std::string &clock, bool is_strong = false)
+        {
+            at[name] = flop(name, name + "_d", name + "_q", clock.c_str(), "rst", is_strong);
+        }
+        void gated(const std::string &name, const std::string &from, const std::string &to)
+        {
+            at[name] = place(top, gate, name, {{"CK", from.c_str()}, {"EN", "en"}, {"Z", to.c_str()}});
+        }
+        // Each group's names, in order.
+        std::set<std::string> groups(const Contents &contents) const
+        {
+            std::set<std::string> found;
+            for (const std::set<InstanceId> &group : contents.groups({}))
+            {
+                std::set<std::string> names;
+                for (const InstanceId cell : group)
+                    names.insert(root.get_instance(cell)->name);
+                std::string text;
+                for (const std::string &name : names)
+                    text += (text.empty() ? "" : " ") + name;
+                found.insert(text);
+            }
+            return found;
+        }
+        const SceneSymbol &of(const Scene &scene, const std::string &cell) const
+        {
+            static const SceneSymbol none;
+            for (const SceneSymbol &symbol : scene.levels[0].symbols)
+                if (symbol.instance == at.at(cell) || std::ranges::contains(symbol.members, at.at(cell)))
+                    return symbol;
+            ADD_FAILURE() << "no symbol of " << cell;
+            return none;
+        }
+        // From one cell's symbol to another's: how many nets the wire is.
+        std::size_t wire(const Scene &scene, const std::string &from, const std::string &to) const
+        {
+            const SceneLevel &level = scene.levels[0];
+            const auto node = [&](const std::string &cell) { return static_cast<std::uint32_t>(&of(scene, cell) - level.symbols.data()); };
+            const std::uint32_t a = node(from), b = node(to);
+            std::size_t found = 0, wires = 0;
+            for (std::size_t n = 0; n < level.nets.size(); ++n)
+            {
+                const auto has = [&](std::uint32_t at, Side side) { return std::ranges::any_of(level.graph.nets[n].pins, [&](const GridPin &pin) { return pin.node == at && pin.side == side; }); };
+                if (!has(a, Side::RIGHT) || !has(b, Side::LEFT))
+                    continue;
+                found = std::max<std::size_t>(1, level.nets[n].bits.size());
+                ++wires;
+            }
+            EXPECT_LE(wires, 1u) << from << " to " << to;
+            return found;
+        }
+    };
+}
+
+TEST(SchematicTrees, ATreeIsOneBufferWithAnOutputForEachGroupOfLoads)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    tree.add("b3", "n2", "n3"); // one level deeper
+    for (const char *net : {"n1", "n2", "n3"})
+        for (int i = 0; i < 3; ++i)
+            tree.clocked("r" + std::string(net) + std::to_string(i), net);
+    tree.clocked("s1", "n1", true);
+    tree.clocked("s2", "n3", true);
+    tree.gated("g1", "n3", "gn");
+    tree.add("b4", "gn", "g0");
+    tree.add("b5", "g0", "g1");
+    tree.clocked("t1", "g1");
+    Contents contents = tree.all();
+    // As show_clock groups them: one net's cells of one Design.
+    contents.group({}, {tree.at["rn10"], tree.at["rn11"], tree.at["rn12"]});
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1 b2 b3", "b4 b5", "rn10 rn11 rn12 rn20 rn21 rn22 rn30 rn31 rn32", "s1 s2"}));
+
+    const Scene scene = tree.scene(contents);
+    const SceneSymbol &clock = tree.of(scene, "b0");
+    EXPECT_TRUE(clock.is_tree);
+    EXPECT_EQ(clock.reference, "4 buffers, 2 to 3 levels");
+    ASSERT_EQ(clock.pins.size(), 4u); // in, DFF, DFF_BIG, the gate
+    EXPECT_EQ(std::ranges::count(clock.pins, Side::RIGHT, &ScenePin::side), 3);
+    EXPECT_TRUE(clock.drawing.has_value());
+    EXPECT_EQ(tree.wire(scene, "b0", "rn10"), 3u);
+    EXPECT_EQ(tree.wire(scene, "b0", "s1"), 2u);
+    EXPECT_EQ(tree.wire(scene, "b0", "g1"), 1u);
+    EXPECT_EQ(tree.of(scene, "rn10").reference, "9 DFF");
+    EXPECT_EQ(std::ranges::count(tree.of(scene, "rn10").pins, "CK", &ScenePin::name), 1);
+    // After the gate is a chain, a tree of its own.
+    EXPECT_TRUE(tree.of(scene, "b4").is_chain);
+    EXPECT_EQ(tree.wire(scene, "b4", "t1"), 1u);
+    EXPECT_NE(svg(scene).find(">3 nets<"), std::string::npos);
+
+    // The wire stands for each of its nets, and is no bus.
+    const SceneLevel &level = scene.levels[0];
+    const auto wire = std::ranges::find_if(level.nets, [](const SceneNet &net) { return net.bits.size() == 3; });
+    ASSERT_NE(wire, level.nets.end());
+    EXPECT_TRUE(wire->of_tree);
+    EXPECT_EQ(net_label(*wire), "3 nets");
+    std::set<std::string> names;
+    for (const SchematicObject &object : objects_of(scene, {SceneItem::Kind::NET, 0, static_cast<std::uint32_t>(wire - level.nets.begin())}))
+        names.insert(tree.root.get_net(std::get<NetId>(object.id))->name);
+    EXPECT_EQ(names, (std::set<std::string>{"n1", "n2", "n3"}));
+
+    // Again is the same, and taken apart as well.
+    const Contents once = contents;
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_TRUE(contents == once);
+    contents.ungroup({tree.at["b2"], {}});
+    EXPECT_FALSE(tree.of(tree.scene(contents), "b0").is_tree);
+}
+
+TEST(SchematicTrees, LoadsOnTheSameNetsShareAnOutput)
+{
+    ClockTree tree;
+    for (const char *name : {"b0", "b1"})
+        tree.add(name, name == std::string("b0") ? "clk" : "n0", name == std::string("b0") ? "n0" : "n1");
+    tree.add("b2", "n0", "n2");
+    tree.gated("g1", "n1", "x1");
+    tree.gated("g2", "n1", "x2");
+    tree.gated("g3", "n2", "x3");
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    const Scene scene = tree.scene(contents);
+    EXPECT_EQ(tree.of(scene, "b0").pins.size(), 3u);
+    for (const char *gate : {"g1", "g2", "g3"})
+        EXPECT_EQ(tree.wire(scene, "b0", gate), 1u) << gate;
+}
+
+TEST(SchematicTrees, AnOddNumberOfInvertersLeavesOneDrawn)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("i1", "n0", "n1"); // odd: registers
+    tree.add("i2", "n0", "n2"); // odd: registers
+    tree.add("b3", "n0", "n3"); // even
+    tree.add("i4", "n0", "n4");
+    tree.add("i5", "n4", "n5"); // even, two levels further
+    for (const char *net : {"n1", "n2", "n3", "n5"})
+        tree.clocked(std::string("r") + net, net);
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b3 i4 i5", "i1 i2", "rn1 rn2", "rn3 rn5"}));
+    const Scene scene = tree.scene(contents);
+    EXPECT_EQ(tree.of(scene, "b0").reference, "4 buffers, 1 to 3 levels"); // n0 leads out, to i1 and i2
+    EXPECT_EQ(tree.of(scene, "i1").reference, "2 inverters");
+    EXPECT_TRUE(tree.of(scene, "i1").is_tree);
+    EXPECT_EQ(tree.wire(scene, "b0", "i1"), 1u);
+    EXPECT_EQ(tree.wire(scene, "b0", "rn3"), 2u);
+    EXPECT_EQ(tree.wire(scene, "i1", "rn1"), 2u);
+    EXPECT_EQ(tree.wire(scene, "b0", "rn1"), 0u);
+    ASSERT_TRUE(tree.of(scene, "i1").drawing);
+    EXPECT_EQ(scene.drawings[*tree.of(scene, "i1").drawing].bubbles.size(), 1u);
+    EXPECT_TRUE(scene.drawings[*tree.of(scene, "b0").drawing].bubbles.empty());
+}
+
+TEST(SchematicTrees, WithAllBranchesOddTheFirstInverterIsDrawn)
+{
+    ClockTree tree;
+    tree.add("i0", "clk", "n0");
+    for (int i = 1; i < 4; ++i)
+    {
+        const std::string n = std::to_string(i);
+        tree.add("b" + n, "n0", "n" + n);
+        tree.add("i" + n, "n" + n, "m" + n);
+        tree.add("j" + n, "m" + n, "k" + n);
+        tree.add("i9" + n, "k" + n, "l" + n);
+        tree.clocked("r" + n, "l" + n);
+    }
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b1 b2 b3 i1 i2 i3 i91 i92 i93 j1 j2 j3", "r1 r2 r3"}));
+    EXPECT_EQ(tree.of(tree.scene(contents), "b1").reference, "12 buffers, 4 levels");
+}
+
+// Behind the inverters that are drawn, the buffers of all branches are one.
+TEST(SchematicTrees, WhatFollowsSeveralInvertersIsOneTree)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.clocked("even", "n0");
+    for (int i = 1; i < 4; ++i)
+    {
+        const std::string n = std::to_string(i);
+        tree.add("b" + n, "n0", "n" + n);
+        tree.add("i" + n, "n" + n, "m" + n);
+        tree.add("c" + n, "m" + n, "k" + n);
+        tree.clocked("r" + n, "k" + n);
+    }
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1 b2 b3", "i1 i2 i3", "c1 c2 c3", "r1 r2 r3"}));
+    const Scene scene = tree.scene(contents);
+    EXPECT_TRUE(tree.of(scene, "c1").is_tree);
+    EXPECT_EQ(tree.wire(scene, "b0", "i1"), 3u);
+    EXPECT_EQ(tree.wire(scene, "i1", "c1"), 3u);
+    EXPECT_EQ(tree.wire(scene, "c1", "r1"), 3u);
+    EXPECT_EQ(tree.wire(scene, "b0", "even"), 1u);
+}
+
+// An inverter on the clock itself and one in the tree are fed by two symbols.
+TEST(SchematicTrees, InvertersBesideAndBehindATreeStayApart)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.clocked("even", "n1");
+    tree.add("i1", "clk", "m1");
+    tree.add("i2", "clk", "m2");
+    tree.add("i3", "n1", "m3");
+    tree.add("i4", "n0", "m4");
+    for (const char *net : {"m1", "m2", "m3", "m4"})
+        tree.clocked(std::string("r") + net, net);
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1", "i1 i2", "i3 i4", "rm1 rm2", "rm3 rm4"}));
+    const Scene scene = tree.scene(contents);
+    EXPECT_EQ(tree.wire(scene, "b0", "i3"), 2u);
+    EXPECT_EQ(tree.wire(scene, "i1", "rm1"), 2u);
+    EXPECT_EQ(tree.wire(scene, "i3", "rm3"), 2u);
+}
+
+TEST(SchematicTrees, APathThroughATreeStaysOut)
+{
+    ClockTree tree;
+    for (int i = 0; i < 3; ++i)
+    {
+        const std::string from = i == 0 ? "clk" : "p" + std::to_string(i - 1), n = std::to_string(i);
+        tree.add("p" + n, from, "p" + n);
+        for (const char *side : {"x", "y"})
+        {
+            tree.add(side + n, from, side + n + "a");
+            tree.add(side + n + "_", side + n + "a", side + n + "b");
+            tree.clocked("r" + (side + n), side + n + "b");
+        }
+    }
+    tree.clocked("end", "p2");
+    Contents contents = tree.all();
+    std::vector<OccurrenceOf<PinId>> path;
+    for (const char *cell : {"p0", "p1", "p2"})
+        for (const char *pin : {"A", "Z"})
+            path.push_back({tree.root.get_pin_by_name(tree.at[cell], pin), {}});
+    path.push_back({tree.root.get_pin_by_name(tree.at["end"], "CK"), {}});
+    contents.set_path(path);
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"x0 x0_ y0 y0_", "x1 x1_ y1 y1_", "x2 x2_ y2 y2_", "rx0 ry0", "rx1 ry1", "rx2 ry2"}));
+    const Scene scene = tree.scene(contents);
+    EXPECT_EQ(tree.of(scene, "p1").kind, SymbolKind::CELL);
+    EXPECT_EQ(tree.wire(scene, "p0", "p1"), 1u);
+    EXPECT_EQ(tree.wire(scene, "p0", "x1"), 1u);
+    EXPECT_EQ(std::ranges::count_if(scene.levels[0].nets, [](const SceneNet &net) { return !net.on_path.empty(); }), 3);
+
+    // A path shown later takes its cells out; what is left is no tree.
+    contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_TRUE(tree.of(tree.scene(contents), "p1").is_tree);
+    std::vector<PathPoint> points(path.begin(), path.end());
+    show_path(tree.root, contents, points);
+    const Scene after = tree.scene(contents);
+    EXPECT_FALSE(tree.of(after, "x1").is_tree);
+    EXPECT_GE(tree.wire(after, "p0", "p1"), 1u);
+}
+
+TEST(SchematicTrees, WhatIsNotShownIsCounted)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    tree.add("b3", "n0", "n3");
+    for (const char *net : {"n1", "n2", "n3"})
+        for (int i = 0; i < 2; ++i)
+            tree.clocked("r" + std::string(net) + std::to_string(i), net);
+    Contents contents = tree.all();
+    for (const char *hidden : {"rn11", "rn20", "rn21", "rn30", "rn31"})
+        contents.remove({tree.at[hidden], {}});
+    collapse(tree.root, tree.logic, contents, kTrees);
+    const Scene scene = tree.scene(contents);
+    ASSERT_EQ(tree.of(scene, "b0").pins.size(), 3u);
+    std::set<std::string> labels;
+    for (const SceneNet &net : scene.levels[0].nets)
+        labels.insert(net_label(net));
+    EXPECT_TRUE(labels.contains("+1"));
+    EXPECT_TRUE(labels.contains("2 nets +4"));
+}
+
+TEST(SchematicTrees, LoopsAndDriversSideBySide)
+{
+    ClockTree tree;
+    // Two that drive one net, one level down.
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n1");
+    tree.clocked("r1", "n1");
+    // A ring, and one with a way in.
+    tree.add("i3", "x0", "x1");
+    tree.add("i4", "x1", "x0");
+    tree.port(tree.top, "in", SignalDirection::INPUT);
+    tree.add("b5", "in", "y0");
+    tree.add("b6", "y0", "y1");
+    tree.add("b7", "y1", "y0");
+    // Two nets that lead to one.
+    tree.add("b8", "in2", "z0");
+    tree.add("b9", "in3", "z0");
+    tree.add("c0", "z0", "z1");
+    tree.add("c1", "z0", "z2");
+    // One that drives nothing is a load.
+    tree.at["idle"] = tree.place(tree.top, tree.inv, "idle", {{"A", "n1"}});
+    tree.root.create_pin(PinData{.instance = tree.at["idle"], .name = "Z"});
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_TRUE(tree.groups(contents).contains("b0 b1 b2"));
+    for (const char *alone : {"i3", "b5", "b6", "b7", "idle"})
+        EXPECT_TRUE(std::ranges::none_of(contents.groups({}), [&](const auto &group) { return group.contains(tree.at[alone]); })) << alone;
+    std::set<InstanceId> seen;
+    for (const std::set<InstanceId> &group : contents.groups({}))
+        for (const InstanceId cell : group)
+            EXPECT_TRUE(seen.insert(cell).second) << tree.root.get_instance(cell)->name;
+    EXPECT_TRUE(tree.of(tree.scene(contents), "b0").is_tree);
+}
+
+// A wire that something else drives too shows both.
+TEST(SchematicTrees, ANetWithAnotherDriverIsAWireOfItsOwn)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    tree.add("b3", "n0", "n3");
+    tree.gated("g", "other", "n1");
+    for (const char *net : {"n1", "n2", "n3"})
+        tree.clocked(std::string("r") + net, net);
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1 b2 b3", "rn1 rn2 rn3"}));
+    const Scene scene = tree.scene(contents);
+    const SceneSymbol &registers = tree.of(scene, "rn1");
+    EXPECT_EQ(std::ranges::count(registers.pins, "CK", &ScenePin::name), 2);
+    EXPECT_EQ(tree.of(scene, "b0").pins.size(), 3u);
+    EXPECT_EQ(tree.wire(scene, "g", "rn1"), 1u);
+    const SceneNet &shared = net_of(scene.levels[0], "n1");
+    EXPECT_EQ(scene.levels[0].graph.nets[static_cast<std::size_t>(&shared - scene.levels[0].nets.data())].pins.size(), 3u);
+}
+
+TEST(SchematicTrees, EndAtTheEdgeOfAnOpenBlock)
+{
+    ClockTree tree;
+    const auto [inner, below] = tree.module("INNER");
+    tree.port(below, "ck", SignalDirection::INPUT);
+    tree.port(below, "co", SignalDirection::OUTPUT);
+    for (const auto &[name, from, to] : {std::tuple("e0", "ck", "w0"), std::tuple("e1", "w0", "w1"), std::tuple("e2", "w0", "co")})
+        tree.place(below, tree.buf, name, {{"A", from}, {"Z", to}});
+    tree.place(below, tree.reg, "q1", {{"D", "d1"}, {"CK", "w1"}, {"Z", "o1"}});
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    tree.clocked("r1", "n1");
+    tree.at["block"] = tree.place(tree.top, inner, "block", {{"ck", "n2"}, {"co", "after"}});
+    tree.add("b3", "after", "a1");
+    tree.add("b4", "after", "a2");
+    tree.clocked("r2", "a1");
+    tree.clocked("r3", "a2");
+    Contents contents = tree.all();
+    ASSERT_TRUE(contents.open(tree.root, {tree.at["block"], {}}));
+    collapse(tree.root, tree.logic, contents, kTrees);
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1 b2", "b3 b4", "r2 r3"}));
+    const Scene scene = tree.scene(contents);
+    ASSERT_EQ(scene.levels.size(), 2u);
+    EXPECT_EQ(std::ranges::count_if(scene.levels[1].symbols, &SceneSymbol::is_tree), 1);
+    EXPECT_EQ(tree.wire(scene, "b0", "block"), 1u);
+    EXPECT_EQ(tree.wire(scene, "block", "b3"), 1u);
+}
+
+TEST(SchematicTrees, WithRegistersABusStaysOneSymbol)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    for (int i = 0; i < 4; ++i)
+        tree.clocked(bit("bus", i), i < 2 ? "n1" : "n2");
+    tree.clocked("r1", "n1");
+    tree.clocked("r2", "n2");
+    Contents contents = tree.all();
+    collapse(tree.root, tree.logic, contents, {.trees = true});
+    EXPECT_EQ(tree.groups(contents), (std::set<std::string>{"b0 b1 b2", "bus[0] bus[1] bus[2] bus[3]", "r1 r2"}));
+    const Scene scene = tree.scene(contents);
+    EXPECT_EQ(tree.of(scene, "b0").pins.size(), 2u); // both are on the same two nets
+    EXPECT_EQ(tree.wire(scene, "b0", "bus[0]"), 2u);
+    EXPECT_EQ(tree.wire(scene, "b0", "r1"), 2u);
+}
+
+// Whatever is collapsed: every cell once, groups that are trees alone have
+// several nets on a wire, and no inversion is hidden or made up.
+TEST(SchematicTrees, NothingIsLostFromRandomTrees)
+{
+    for (unsigned seed = 0; seed < 30; ++seed)
+    {
+        std::mt19937 random(seed);
+        const auto any = [&](std::size_t below) { return random() % below; };
+        ClockTree tree;
+        std::vector<std::string> nets{"clk", "clk2"};
+        for (int i = 0; i < 24; ++i)
+        {
+            const std::string from = nets[any(nets.size())], to = "n" + std::to_string(i);
+            if (any(10) == 0)
+                tree.gated("g" + std::to_string(i), from, to);
+            else
+                tree.add((any(3) == 0 ? "i" : "b") + std::to_string(i), from, seed % 2 == 1 && any(15) == 0 ? nets[any(nets.size())] : to);
+            nets.push_back(to);
+        }
+        for (int i = 0; i < 20; ++i)
+            tree.clocked(any(2) == 0 ? "r_" + std::to_string(i) + "_" : "s" + std::to_string(i) + "x", nets[any(nets.size())], any(3) == 0);
+        Contents contents = tree.all();
+        for (int i = 0; i < 4; ++i)
+            contents.remove({std::next(tree.at.begin(), static_cast<std::ptrdiff_t>(any(tree.at.size())))->second, {}});
+        const Scene before = tree.scene(contents);
+        collapse(tree.root, tree.logic, contents, {.buses = any(2) == 0, .registers = any(2) == 0, .buffers = any(2) == 0, .trees = true});
+        const Scene scene = tree.scene(contents);
+        std::size_t shown = 0;
+        for (const SceneSymbol &each : scene.levels[0].symbols)
+            shown += each.kind == SymbolKind::BUS_TAP ? 0 : std::max({each.members.size(), each.ports.size(), std::size_t{1}});
+        EXPECT_EQ(shown, contents.size()) << "seed " << seed;
+
+        // What each load's clock comes from, and whether it is inverted, by
+        // following the symbols and by following the cells.
+        const SceneLevel &level = scene.levels[0];
+        const auto single = [&](const SceneSymbol &symbol) -> bool { return symbol.is_tree || symbol.is_chain || (symbol.instance.valid() && symbol.members.empty() && (symbol.reference == "BUF" || symbol.reference == "INV")); };
+        const auto trace = [&](const SceneLevel &in, std::uint32_t node, int row)
+        {
+            std::set<std::pair<std::string, bool>> ends;
+            std::set<std::tuple<std::uint32_t, int, bool>> seen;
+            std::vector<std::tuple<std::uint32_t, int, bool>> next{{node, row, false}};
+            while (!next.empty())
+            {
+                const auto [at, at_row, inverted] = next.back();
+                next.pop_back();
+                if (!seen.emplace(at, at_row, inverted).second)
+                    continue;
+                for (std::size_t n = 0; n < in.nets.size(); ++n)
+                {
+                    const auto &pins = in.graph.nets[n].pins;
+                    if (std::ranges::find(pins, GridPin{at, Side::LEFT, at_row}) == pins.end())
+                        continue;
+                    for (const GridPin &pin : pins)
+                    {
+                        if (pin.side != Side::RIGHT)
+                            continue;
+                        const SceneSymbol &driver = in.symbols[pin.node];
+                        const Scene &whole = &in == &level ? scene : before;
+                        if (single(driver))
+                            next.emplace_back(pin.node, driver.pins.front().side == Side::LEFT ? driver.pins.front().row : driver.pins.back().row,
+                                              inverted != (driver.drawing && whole.drawings[*driver.drawing].bubbles.size() == 1));
+                        else
+                            ends.emplace(driver.name, inverted);
+                    }
+                }
+            }
+            return ends;
+        };
+        // Nets with several drivers may leave a group of buffers that is a box.
+        const bool has_box = std::ranges::any_of(level.symbols, [&](const SceneSymbol &symbol)
+                                                 {
+                                                     if (symbol.kind != SymbolKind::GROUP || symbol.is_tree || symbol.is_chain)
+                                                         return false;
+                                                     const DesignId design = tree.root.get_instance(symbol.instance)->reference_design;
+                                                     return design == tree.buf || design == tree.inv;
+                                                 });
+        EXPECT_TRUE(seed % 2 == 1 || !has_box) << "seed " << seed;
+        if (!has_box)
+            for (std::uint32_t i = 0; i < level.symbols.size(); ++i)
+            {
+                const SceneSymbol &symbol = level.symbols[i];
+                if (symbol.port.valid() || single(symbol) || symbol.kind == SymbolKind::BUS_TAP)
+                    continue;
+                std::set<std::pair<std::string, bool>> is, was;
+                for (const ScenePin &pin : symbol.pins)
+                    if (pin.name == "CK")
+                        is.merge(trace(level, i, pin.row));
+                const std::vector<InstanceId> cells = symbol.members.empty() ? std::vector{symbol.instance} : symbol.members;
+                const SceneLevel &old = before.levels[0];
+                for (std::uint32_t o = 0; o < old.symbols.size(); ++o)
+                    if (std::ranges::contains(cells, old.symbols[o].instance))
+                        for (const ScenePin &pin : old.symbols[o].pins)
+                            if (pin.name == "CK")
+                                was.merge(trace(old, o, pin.row));
+                EXPECT_EQ(is, was) << "seed " << seed << " " << symbol.name;
+            }
+        contents.ungroup_all();
+        contents.set_joins_buses(false);
+        EXPECT_TRUE(tree.scene(contents) == before) << "seed " << seed;
+    }
+}
+
+// What drives one of the tree's loads is the tree.
+TEST(SchematicTrees, ATraceLeavesATreeWhole)
+{
+    ClockTree tree;
+    tree.add("b0", "clk", "n0");
+    tree.add("b1", "n0", "n1");
+    tree.add("b2", "n0", "n2");
+    tree.gated("g1", "n1", "x1");
+    tree.clocked("r2", "n2");
+    tree.clocked("r3", "n2");
+    Contents contents = tree.all();
+    contents.remove({tree.at["r3"], {}});
+    collapse(tree.root, tree.logic, contents, kTrees);
+    const auto connectivity = FlatConnectivity::build(tree.root, tree.root.get_schematic(tree.top)->design);
+    ASSERT_TRUE(connectivity);
+    const std::vector<SchematicObject> from{{tree.at["g1"], {}}};
+    Contents traced = contents;
+    ASSERT_TRUE(show_fan(tree.root, **connectivity, traced, from, {.fanin = true, .logic = &tree.logic}));
+    EXPECT_TRUE(traced == contents);
+    Contents followed = contents;
+    show_net(tree.root, followed, {tree.net(tree.top, "n2"), {}});
+    EXPECT_FALSE(tree.groups(followed).contains("b0 b1 b2"));
+    keep_trees(tree.root, tree.logic, contents, followed);
+    EXPECT_TRUE(followed.shows({tree.at["r3"], {}}));
+    EXPECT_TRUE(tree.of(tree.scene(followed), "b0").is_tree);
+}
+
+// Groups are as they were, the netlist isn't: each drawing finds anew what is
+// still a tree.
+TEST(SchematicTrees, EditsAfterCollapsingAreDrawn)
+{
+    for (unsigned seed = 0; seed < 30; ++seed)
+    {
+        std::mt19937 random(seed);
+        const auto any = [&](std::size_t below) { return random() % below; };
+        ClockTree tree;
+        std::vector<std::string> nets{"clk"};
+        for (int i = 0; i < 14; ++i)
+        {
+            nets.push_back("n" + std::to_string(i));
+            tree.add((any(3) == 0 ? "i" : "b") + std::to_string(i), nets[any(nets.size() - 1)], nets.back());
+        }
+        for (int i = 0; i < 8; ++i)
+            tree.clocked("r_" + std::to_string(i) + "_", nets[any(nets.size())]);
+        for (int i = 0; i < 3; ++i)
+            tree.port(tree.top, "out" + std::to_string(i), SignalDirection::OUTPUT);
+        Contents contents = tree.all();
+        collapse(tree.root, tree.logic, contents, {.trees = true});
+        for (int edit = 0; edit < 6; ++edit)
+        {
+            const InstanceId cell = std::next(tree.at.begin(), static_cast<std::ptrdiff_t>(any(tree.at.size())))->second;
+            const NetId net = tree.net(tree.top, nets[any(nets.size())]);
+            switch (any(5))
+            {
+            case 0:
+                tree.root.delete_instance(cell);
+                break;
+            case 1: // another net, or none
+                if (const auto &pins = tree.root.get_instance_pins(cell); !pins.empty())
+                    tree.root.update_pin(*pins.begin(), cell, any(3) == 0 ? NetId{} : net, {}, {}, {});
+                break;
+            case 2:
+                tree.root.create_net(NetData{.schematic = tree.top, .name = "joined" + std::to_string(edit), .joined_to = net});
+                break;
+            case 3:
+                tree.root.update_net(net, tree.top, {}, {}, {}, {}, {}, {}, {}, LogicValue::ZERO);
+                break;
+            case 4:
+                tree.root.update_port(tree.root.get_port_by_name(tree.top, "out" + std::to_string(any(3))), tree.top, {}, net, {}, {}, {}, {});
+                break;
+            }
+            SCOPED_TRACE("seed " + std::to_string(seed) + " edit " + std::to_string(edit));
+            tree.scene(contents);
+        }
+        // Collapsed again, its trees are those of a view that never was. What
+        // is in a loop now stays in the group it is in.
+        Contents fresh = tree.all();
+        collapse(tree.root, tree.logic, contents, kTrees);
+        collapse(tree.root, tree.logic, fresh, kTrees);
+        tree.scene(contents);
+        for (const std::set<InstanceId> &group : fresh.groups({}))
+            EXPECT_TRUE(std::ranges::contains(contents.groups({}), group)) << "seed " << seed;
     }
 }

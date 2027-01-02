@@ -98,7 +98,7 @@ namespace le::gui
             if (item.kind == SceneItem::Kind::NET)
             {
                 const SceneNet &net = level.nets[item.index];
-                return "net " + net.name + (net.bits.empty() ? "" : "\n" + std::to_string(net.bits.size()) + " bits") + (net.pins_not_shown > 0 ? "\n" + std::to_string(net.pins_not_shown) + " pins not shown" : "") +
+                return "net " + net.name + (net.bits.empty() ? "" : "\n" + std::to_string(net.bits.size()) + (net.of_tree ? " nets" : " bits")) + (net.pins_not_shown > 0 ? "\n" + std::to_string(net.pins_not_shown) + " pins not shown" : "") +
                        (net.leads_on ? "\ndouble-click to show the rest" : "");
             }
             const SceneSymbol &symbol = level.symbols[item.index];
@@ -315,7 +315,7 @@ namespace le::gui
         if (item.kind == SceneItem::Kind::NET)
         {
             menu_.title = "net " + level.nets[item.index].name;
-            menu_.is_bus = !level.nets[item.index].bits.empty();
+            menu_.is_bus = !level.nets[item.index].bits.empty() && !level.nets[item.index].of_tree;
             held = symbol_at(level, item.index);
         }
         else
@@ -330,7 +330,7 @@ namespace le::gui
                 if (net)
                 {
                     menu_.objects = objects_of(scene, {SceneItem::Kind::NET, item.level, *net});
-                    menu_.is_bus = !level.nets[*net].bits.empty();
+                    menu_.is_bus = !level.nets[*net].bits.empty() && !level.nets[*net].of_tree;
                 }
             }
             menu_.is_bus |= !symbol.ports.empty() || (item.kind == SceneItem::Kind::PIN && !symbol.pins[item.pin].bits.empty());
@@ -408,7 +408,7 @@ namespace le::gui
     {
         const auto collapse = [&](const char *label, const schematic::CollapseOptions &options)
         {
-            const bool needs_logic = options.registers || options.buffers;
+            const bool needs_logic = options.registers || options.buffers || options.trees;
             if (ImGui::MenuItem(label, nullptr, false, !needs_logic || view.knows_registers))
                 waiting_ = [&provider, options] { provider.collapse_schematic(options); };
             else if (needs_logic && !view.knows_registers)
@@ -417,6 +417,7 @@ namespace le::gui
         collapse("Collapse buses", {.buses = true, .registers = false, .buffers = false});
         collapse("Collapse registers", {.buses = false, .registers = true, .buffers = false});
         collapse("Collapse buffer chains", {.buses = false, .registers = false, .buffers = true});
+        collapse("Collapse buffer trees", {.buses = false, .registers = false, .buffers = false, .trees = true});
         collapse("Collapse all", {});
         ImGui::Separator();
         if (ImGui::MenuItem("Expand all"))
@@ -709,11 +710,8 @@ namespace le::gui
                 for (const schematic::SymbolDrawing::Text &name : taps.names)
                     if (const ImVec2 at = to_screen(ox + name.at.x, oy + name.at.y); on_screen(ImVec2(at.x - 20 * text_px, at.y), ImVec2(at.x + 20 * text_px, at.y)))
                         text(ox + name.at.x, oy + name.at.y, static_cast<float>(name.align), color, name.words);
-                // At its driver: how many bits it is, how many pins aren't
-                // shown, and its name.
-                std::string words = net.bits.empty() ? "" : "/" + std::to_string(net.bits.size());
-                if (net.pins_not_shown > 0)
-                    words += (words.empty() ? "+" : " +") + std::to_string(net.pins_not_shown);
+                // At its driver, with its name.
+                std::string words = net_label(net);
                 if (shown(view, SchematicLayer::NET_NAMES))
                     words += (words.empty() ? "" : " ") + net.name;
                 if (words.empty())
@@ -721,10 +719,10 @@ namespace le::gui
                 for (const schematic::GridPin &pin : level.graph.nets[n].pins)
                     if (pin.side == Side::RIGHT && level.symbols[pin.node].kind != SymbolKind::BUS_TAP)
                     {
-                        const double px = ox + level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2);
-                        const double py = oy + level.layout.nodes[pin.node].y + kRowPitch * pin.row - 0.8;
-                        if (const ImVec2 at = to_screen(px, py); on_screen(at, ImVec2(at.x + 20 * text_px, at.y)))
-                            text(px, py, 0.0f, color, words);
+                        const schematic::SymbolDrawing::Text label = net_label_at(level, pin, words);
+                        const double px = ox + label.at.x, py = oy + label.at.y;
+                        if (const ImVec2 at = to_screen(px, py); on_screen(ImVec2(at.x - 20 * text_px, at.y), ImVec2(at.x + 20 * text_px, at.y)))
+                            text(px, py, static_cast<float>(label.align), color, label.words);
                     }
             }
         }
