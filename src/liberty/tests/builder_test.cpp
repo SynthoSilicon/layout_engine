@@ -683,3 +683,45 @@ TEST(LibertyCompiled, OtherEditsDoNotCompileThemAgain)
     ASSERT_TRUE(f.session.write().create_library({.name = "designs"}));
     EXPECT_EQ(f.compiled(), before);
 }
+
+namespace
+{
+    // More changes than the change log holds, none of them of a library.
+    void change_much_else(le::WriteView &view)
+    {
+        const std::uint64_t start = view.root().change_log().end_sequence();
+        const auto designs = view.create_library({.name = "designs"});
+        ASSERT_TRUE(designs);
+        for (std::uint64_t i = 0; i <= le::ChangeLog::kCapacity; ++i)
+            ASSERT_TRUE(view.update_library(*designs, {.name = i % 2 ? "designs" : "others"}));
+        ASSERT_FALSE(view.root().change_log().covers(start));
+    }
+}
+
+TEST(LibertyCompiled, MoreOtherEditsThanTheLogHoldsDoNotCompileThemAgain)
+{
+    TwoLibraries f;
+    const auto before = f.compiled();
+    {
+        le::WriteView view = f.session.write();
+        change_much_else(view);
+    }
+    EXPECT_EQ(f.compiled(), before);
+    // And they are still followed from there.
+    ASSERT_TRUE(f.session.write().update_liberty_library(f.t, {.nom_voltage = 0.65}));
+    const auto after = f.compiled();
+    EXPECT_DOUBLE_EQ(after->library("t")->data().nom_voltage, 0.65);
+}
+
+// A library's change is seen though the log has lost it behind other edits.
+TEST(LibertyCompiled, AChangeTheLogHasLostIsSeen)
+{
+    TwoLibraries f;
+    (void)f.compiled();
+    {
+        le::WriteView view = f.session.write();
+        ASSERT_TRUE(view.update_liberty_library(f.t, {.nom_voltage = 0.65}));
+        change_much_else(view);
+    }
+    EXPECT_DOUBLE_EQ(f.compiled()->library("t")->data().nom_voltage, 0.65);
+}

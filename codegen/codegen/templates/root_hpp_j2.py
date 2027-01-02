@@ -772,7 +772,8 @@ namespace {{schema.namespace}} {
     /// later asks covers(that) before reading for_each_since(that); if
     /// the ring wrapped past it (a bulk load logs millions of entries) or
     /// saturate() was called, covers() is false and the consumer must
-    /// treat everything as changed. Allocated on first use.
+    /// treat everything as changed, unless changed_since() says that the
+    /// classes it reads weren't. Allocated on first use.
     class ChangeLog {
     public:
         static constexpr uint64_t kCapacity = 1u << 16;
@@ -781,6 +782,13 @@ namespace {{schema.namespace}} {
 
         bool covers(uint64_t since) const {
             return since >= barrier_ && since <= end_ && end_ - since <= kCapacity;
+        }
+
+        /// @brief Whether an object of `klass` may have changed since that
+        /// sequence number. Known however many changes there were since, so
+        /// also when covers() is false; always true across a saturate().
+        bool changed_since(ChangeKlass klass, uint64_t since) const {
+            return since < barrier_ || since > end_ || last_[static_cast<size_t>(klass)] > since;
         }
 
         template <typename Fn>
@@ -794,6 +802,7 @@ namespace {{schema.namespace}} {
                 ring_.resize(kCapacity);
             ring_[end_ % kCapacity] = entry;
             ++end_;
+            last_[static_cast<size_t>(entry.klass)] = end_;
         }
 
         /// @brief Invalidate every earlier sequence number: covers() is
@@ -805,6 +814,8 @@ namespace {{schema.namespace}} {
 
     private:
         std::vector<ChangeLogEntry> ring_;
+        // By ChangeKlass: end_sequence() just after its latest entry, 0 without one.
+        std::array<uint64_t, static_cast<size_t>(ChangeKlass::None) + 1> last_{};
         uint64_t end_ = 0;
         uint64_t barrier_ = 0;
     };

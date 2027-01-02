@@ -669,20 +669,165 @@ TEST(Icons, ExtIconIsAnItemThatDrawsTheIcon)
     ImGui::DestroyContext();
 }
 
-// The Browser hides a design with no Abstract or Layout unless asked to
-// show it; the filter still applies either way.
-TEST(LibraryBrowser, ADesignWithoutPhysicalViewsShowsOnlyWhenAskedFor)
+namespace
 {
-    const le::gui::GuiProvider::DesignEntry schematic_only{.id = {}, .name = "fifo", .has_abstract = false, .has_layout = false};
-    le::gui::GuiProvider::DesignEntry cell = schematic_only;
-    cell.name = "INV_X1";
-    cell.has_abstract = true;
+    using le::gui::design_shown_in_browser;
+    using le::gui::ViewKinds;
+    constexpr ViewKinds kNoKinds{.layout = false, .schematic = false, .abstract = false};
+    constexpr ViewKinds kOnlyLayout{.layout = true, .schematic = false, .abstract = false};
+    constexpr ViewKinds kOnlySchematic{.layout = false, .schematic = true, .abstract = false};
+    constexpr ViewKinds kOnlyAbstract{.layout = false, .schematic = false, .abstract = true};
+}
 
-    EXPECT_FALSE(le::gui::design_shown_in_browser(schematic_only, "", false));
-    EXPECT_TRUE(le::gui::design_shown_in_browser(schematic_only, "", true));
-    EXPECT_FALSE(le::gui::design_shown_in_browser(schematic_only, "inv", true)) << "filtered out by name";
-    EXPECT_TRUE(le::gui::design_shown_in_browser(cell, "", false));
-    EXPECT_TRUE(le::gui::design_shown_in_browser(cell, "abstract", false)) << "matched by its view";
+TEST(LibraryBrowser, ListsDesignsWithAViewOfACheckedKind)
+{
+    const le::gui::GuiProvider::DesignEntry layout{.id = {}, .name = "chip", .has_layout = true};
+    const le::gui::GuiProvider::DesignEntry schematic{.id = {}, .name = "fifo", .has_schematic = true};
+    const le::gui::GuiProvider::DesignEntry abstract{.id = {}, .name = "INV_X1", .has_abstract = true};
+    const le::gui::GuiProvider::DesignEntry both{.id = {}, .name = "core", .has_layout = true, .has_schematic = true};
+    const le::gui::GuiProvider::DesignEntry none{.id = {}, .name = "empty"};
+
+    for (const auto *design : {&layout, &schematic, &abstract, &both})
+    {
+        EXPECT_TRUE(design_shown_in_browser(*design, "", ViewKinds{})) << design->name;
+        EXPECT_FALSE(design_shown_in_browser(*design, "", kNoKinds)) << design->name;
+        EXPECT_EQ(design_shown_in_browser(*design, "", kOnlyLayout), design->has_layout) << design->name;
+        EXPECT_EQ(design_shown_in_browser(*design, "", kOnlySchematic), design->has_schematic) << design->name;
+        EXPECT_EQ(design_shown_in_browser(*design, "", kOnlyAbstract), design->has_abstract) << design->name;
+    }
+    EXPECT_FALSE(design_shown_in_browser(none, "", ViewKinds{}));
+}
+
+TEST(LibraryBrowser, TheFilterMatchesNamesAndCheckedKinds)
+{
+    const le::gui::GuiProvider::DesignEntry design{.id = {}, .name = "fifo", .has_layout = true, .has_schematic = true};
+
+    EXPECT_TRUE(design_shown_in_browser(design, "FIF", ViewKinds{}));
+    EXPECT_FALSE(design_shown_in_browser(design, "inv", ViewKinds{}));
+    EXPECT_FALSE(design_shown_in_browser(design, "fifo", kOnlyAbstract));
+    EXPECT_TRUE(design_shown_in_browser(design, "layout", ViewKinds{}));
+    EXPECT_TRUE(design_shown_in_browser(design, "schem", ViewKinds{}));
+    EXPECT_FALSE(design_shown_in_browser(design, "abstract", ViewKinds{})) << "it has none";
+    EXPECT_FALSE(design_shown_in_browser(design, "layout", kOnlySchematic)) << "not a checked kind";
+    EXPECT_TRUE(design_shown_in_browser(design, "layout", kOnlyLayout));
+}
+
+namespace
+{
+    // The Browser at the screen's corner, over a library named as a kind of
+    // view, with a design that has an Abstract and a Layout.
+    struct BrowserTest : ::testing::Test
+    {
+        HeadlessImGui imgui;
+        Session session;
+        le::gui::GuiProvider provider{session.handle};
+        le::gui::LibraryBrowser browser;
+        float width = 400;
+
+        BrowserTest()
+        {
+            le::WriteView view = session.session.write();
+            const auto library = view.create_library(le::LibraryData{.name = "Layout"});
+            const auto design = view.create_design(le::DesignData{.library = *library, .name = "chip"});
+            EXPECT_TRUE(design.has_value());
+            EXPECT_TRUE(view.create_abstract(le::AbstractData{.design = *design}).has_value());
+            EXPECT_TRUE(view.create_layout(le::LayoutData{.design = *design}).has_value());
+        }
+
+        // A frame's text, one item on a line.
+        std::string draw()
+        {
+            std::string text;
+            imgui.frame([&]
+                        {
+                ImGui::SetNextWindowPos({0, 0});
+                ImGui::SetNextWindowSize({width, 500});
+                ImGui::Begin("Browser", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+                ImGui::LogToBuffer(0); // opens no tree node itself
+                browser.draw(provider);
+                text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+                ImGui::End(); });
+            return text;
+        }
+        void click(float x, float y)
+        {
+            ImGuiIO &io = ImGui::GetIO();
+            io.AddMousePosEvent(x, y);
+            draw();
+            io.AddMouseButtonEvent(0, true);
+            draw();
+            io.AddMouseButtonEvent(0, false);
+            draw();
+        }
+        // The box of the checkbox after those named `before`.
+        void click_box(const std::vector<const char *> &before)
+        {
+            const ImGuiStyle &style = ImGui::GetStyle();
+            const float box = ImGui::GetFontSize() + 2 * style.FramePadding.y;
+            float x = style.WindowPadding.x + box / 2;
+            for (const char *label : before)
+                x += box + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label).x + style.ItemSpacing.x;
+            click(x, style.WindowPadding.y + box / 2);
+        }
+        static bool has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+    };
+}
+
+TEST_F(BrowserTest, UncheckingAKindHidesItsViews)
+{
+    draw();
+    std::string text = draw();
+    EXPECT_TRUE(has(text, "[x] Layout")) << text;
+    EXPECT_TRUE(has(text, "[x] Schematic")) << text;
+    EXPECT_TRUE(has(text, "[x] Abstract")) << text;
+    EXPECT_FALSE(has(text, "chip")) << "libraries start closed\n" << text;
+
+    // Open the library, then the design.
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float line = ImGui::GetFontSize() + style.ItemSpacing.y;
+    const float tree = style.WindowPadding.y + 2 * (ImGui::GetFontSize() + 2 * style.FramePadding.y + style.ItemSpacing.y);
+    click(60, tree + line / 2);
+    text = draw();
+    ASSERT_TRUE(has(text, "chip")) << text;
+    EXPECT_TRUE(has(text, "[x] Layout")) << "the library of that name is another item\n" << text;
+    click(80, tree + line * 1.5f);
+    const std::string open = draw();
+    const auto views = [](const std::string &all)
+    { return all.find("chip") == std::string::npos ? std::string("no design") : all.substr(all.find("chip")); };
+    ASSERT_TRUE(has(views(open), "Layout")) << open;
+    ASSERT_TRUE(has(views(open), "Abstract")) << open;
+    EXPECT_FALSE(has(views(open), "Schematic")) << open;
+
+    click_box({});
+    text = draw();
+    EXPECT_TRUE(has(text, "[ ] Layout")) << text;
+    EXPECT_FALSE(has(views(text), "Layout")) << text;
+    EXPECT_TRUE(has(views(text), "Abstract")) << text;
+
+    click_box({"Layout", "Schematic"});
+    text = draw();
+    EXPECT_TRUE(has(text, "[ ] Abstract")) << text;
+    EXPECT_EQ(views(text), "no design") << text;
+
+    click_box({});
+    click_box({"Layout", "Schematic"});
+    EXPECT_EQ(draw(), open);
+}
+
+TEST_F(BrowserTest, ANarrowWindowPutsTheCheckboxesOnMoreLines)
+{
+    draw();
+    const auto height = [&]
+    {
+        draw();
+        return ImGui::FindWindowByName("Browser")->ContentSize.y;
+    };
+    const float wide = height();
+    width = 100;
+    draw();
+    const float box_line = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.y + ImGui::GetStyle().ItemSpacing.y;
+    EXPECT_FLOAT_EQ(height(), wide + 2 * box_line);
 }
 
 // A layer or purpose name, put into a queued Tcl command, stays one word

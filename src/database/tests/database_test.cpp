@@ -814,6 +814,32 @@ TEST(DatabaseChangeLog, SaturatingOrWrappingStopsCoveringEarlierSequences)
     EXPECT_TRUE(root.change_log().covers(root.change_log().end_sequence() - 10));
 }
 
+TEST(DatabaseChangeLog, AClasssLatestChangeIsKnownAfterTheLogWraps)
+{
+    Root root;
+    const uint64_t start = root.change_log().end_sequence();
+    EXPECT_FALSE(root.change_log().changed_since(ChangeKlass::Library, start));
+    const LibraryId library = root.create_library({.name = "lib"});
+    const uint64_t made = root.change_log().end_sequence();
+    EXPECT_TRUE(root.change_log().changed_since(ChangeKlass::Library, start));
+    EXPECT_FALSE(root.change_log().changed_since(ChangeKlass::Library, made));
+    EXPECT_FALSE(root.change_log().changed_since(ChangeKlass::Design, start));
+    for (uint64_t i = 0; i <= ChangeLog::kCapacity; ++i)
+        root.log_bulk_change(ChangeKlass::Design);
+    ASSERT_FALSE(root.change_log().covers(made));
+    EXPECT_TRUE(root.change_log().changed_since(ChangeKlass::Library, start));
+    EXPECT_FALSE(root.change_log().changed_since(ChangeKlass::Library, made));
+    EXPECT_TRUE(root.change_log().changed_since(ChangeKlass::Design, made));
+    root.note_library_changed(library);
+    EXPECT_TRUE(root.change_log().changed_since(ChangeKlass::Library, made));
+
+    // After saturate() any class may have changed.
+    const uint64_t before = root.change_log().end_sequence();
+    root.saturate_change_log();
+    EXPECT_TRUE(root.change_log().changed_since(ChangeKlass::Library, before));
+    EXPECT_FALSE(root.change_log().changed_since(ChangeKlass::Library, root.change_log().end_sequence()));
+}
+
 TEST(DatabaseChangeLog, ClearingAPoolSaturates)
 {
     Root root;
