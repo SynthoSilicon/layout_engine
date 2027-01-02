@@ -264,7 +264,11 @@ namespace le::gui
         // forward_keyboard_input on it.
         // `extension_takes_left`: an extension mode is current, so the left
         // button is ExtensionModeInput's, not a core gesture.
-        bool forward_mouse_input(GuiProvider &provider, ActiveGesture &gesture, float scale_x, float scale_y, bool &escape_consumed, bool extension_takes_left)
+        // `blocked`: the session is busy. Presses and releases are kept for
+        // when it is free, as made on the picture `shown`; the position and
+        // the wheel are not.
+        bool forward_mouse_input(GuiProvider &provider, ActiveGesture &gesture, float scale_x, float scale_y, bool &escape_consumed, bool extension_takes_left,
+                                 bool blocked, const ViewState &shown)
         {
             const bool hovered = ImGui::IsItemHovered();
             const ImVec2 origin = ImGui::GetItemRectMin();
@@ -273,26 +277,43 @@ namespace le::gui
             const int32_t py = static_cast<int32_t>((mouse_pos.y - origin.y) * scale_y);
 
             static bool was_hovered = false;
-            if (hovered)
+            if (!blocked)
             {
-                provider.set_mouse_position(px, py);
+                if (hovered)
+                    provider.set_mouse_position(px, py);
+                else if (was_hovered)
+                    provider.clear_mouse_position();
+                was_hovered = hovered;
             }
-            else if (was_hovered)
-            {
-                provider.clear_mouse_position();
-            }
-            was_hovered = hovered;
 
-            if (gesture == ActiveGesture::kNone && hovered)
+            using MouseEvent = GuiProvider::MouseEvent;
+            const auto send = [&](MouseEvent::Kind kind)
+            {
+                if (blocked)
+                    return provider.keep_mouse_event({kind, px, py, ImGui::GetIO().KeyShift, shown});
+                switch (kind)
+                {
+                case MouseEvent::Kind::DOWN:
+                    return provider.mouse_down(px, py);
+                case MouseEvent::Kind::ZOOM_DOWN:
+                    return provider.zoom_drag_down(px, py);
+                case MouseEvent::Kind::UP:
+                    return provider.mouse_up(px, py);
+                case MouseEvent::Kind::CANCEL:
+                    return provider.cancel_drag();
+                }
+            };
+
+            if (gesture == ActiveGesture::kNone && hovered && !(blocked && provider.command_waits_for_mouse()))
             {
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !extension_takes_left)
                 {
-                    provider.mouse_down(px, py);
+                    send(MouseEvent::Kind::DOWN);
                     gesture = ActiveGesture::kSelect;
                 }
                 else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
-                    provider.zoom_drag_down(px, py);
+                    send(MouseEvent::Kind::ZOOM_DOWN);
                     gesture = ActiveGesture::kZoomDrag;
                 }
             }
@@ -308,13 +329,13 @@ namespace le::gui
                 const ImGuiMouseButton button = gesture == ActiveGesture::kSelect ? ImGuiMouseButton_Left : ImGuiMouseButton_Right;
                 if (ImGui::IsMouseReleased(button))
                 {
-                    provider.mouse_up(px, py);
+                    send(MouseEvent::Kind::UP);
                     gesture = ActiveGesture::kNone;
                 }
                 else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || !ImGui::IsMouseDown(button))
                 {
                     escape_consumed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-                    provider.cancel_drag();
+                    send(MouseEvent::Kind::CANCEL);
                     gesture = ActiveGesture::kNone;
                 }
             }
@@ -326,7 +347,7 @@ namespace le::gui
             // gesture delivers many ticks in quick succession.
             constexpr float kZoomStepPerWheelTick = 0.15f;
             const float wheel = ImGui::GetIO().MouseWheel;
-            if (hovered && wheel != 0.0f)
+            if (hovered && !blocked && wheel != 0.0f)
             {
                 provider.zoom(wheel * kZoomStepPerWheelTick, px, py);
             }
@@ -801,6 +822,7 @@ namespace le::gui
 
         ImTextureID texture{};
         ImVec2 view_position;
+        ViewState shown; // what the texture shows and where
         uint64_t displayed_generation = 0;
         bool have_content = false;
         // ImGui::GetTime() when the running Tcl command (or render) was first
@@ -868,8 +890,11 @@ namespace le::gui
 
         // Input isn't forwarded to the handle while a command runs
         // either: a click would otherwise select or Move
-        // mid-command, inside that command's undo step.
-        const bool input_blocked = is_rendering || is_command_running;
+        // mid-command, inside that command's undo step. Presses and
+        // releases are kept until the session is free; on the frame that
+        // delivers them nothing more is forwarded, as they may have set off
+        // a render.
+        const bool input_blocked = provider.deliver_mouse_events() || is_rendering || is_command_running;
 
         // Set once the layout
         // view's own hover state is known (forward_mouse_input,
@@ -1098,6 +1123,7 @@ namespace le::gui
             if (mailbox.generation != displayed_generation && !mailbox.pixels.empty())
             {
                 texture = upload(mailbox);
+                shown = mailbox.view;
                 displayed_generation = mailbox.generation;
                 have_content = true;
             }
@@ -1161,14 +1187,11 @@ namespace le::gui
                                                              });
                 escape_consumed = escape_consumed || extension_input.escape_consumed;
             }
-            if (input_blocked)
+            over_layout_content = forward_mouse_input(provider, gesture, scale_x, scale_y, escape_consumed, extension_input.takes_left_button,
+                                                      input_blocked, shown);
+            if (!input_blocked)
             {
-                over_layout_content = ImGui::IsItemHovered();
-            }
-            else
-            {
-                layout_view_hovered = forward_mouse_input(provider, gesture, scale_x, scale_y, escape_consumed, extension_input.takes_left_button);
-                over_layout_content = layout_view_hovered;
+                layout_view_hovered = over_layout_content;
 
                 // With Resize armed, a resize cursor over a
                 // selected shape's
@@ -1366,6 +1389,7 @@ namespace le::gui
         width = frame.width;
         height = frame.height;
         row_bytes = static_cast<int64_t>(frame.row_bytes);
+        view = frame.view;
         ++generation;
     }
 

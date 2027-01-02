@@ -433,17 +433,8 @@ namespace
         return mask;
     }
 
-    // Below this many pixels of down-to-up movement, mouse_up treats a
-    // gesture as a click rather than a drag-select - small enough that an
-    // intended click with a little hand tremor still registers as one,
-    // large enough that a real rubber-band drag never gets misread as a
-    // click. Not exposed/configurable - an implementation detail of the
-    // click-vs-drag decision, not a persistent LeHandle concern.
-    constexpr int32_t kClickDragThresholdPx = 4;
-
     // Fixed step sizes for the keyboard-triggered canvas-navigation
-    // commands (key_down's Key::ZOOM/Key::FIT/Key::PAN_*) - not
-    // exposed/configurable, same reasoning as kClickDragThresholdPx.
+    // commands (key_down's Key::ZOOM/Key::FIT/Key::PAN_*).
     constexpr double kKeyZoomFactor = 0.3;
     constexpr int32_t kKeyFitPaddingPx = 10;
     constexpr double kKeyPanFactor = 0.25;

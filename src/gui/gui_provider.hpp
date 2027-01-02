@@ -374,6 +374,34 @@ namespace le::gui
         // loop. Each takes the session's lock exclusively, so le_gui.cpp
         // skips them while a render runs.
         void set_mouse_position(int x, int y);
+        // A press or release on the design view.
+        struct MouseEvent
+        {
+            enum class Kind
+            {
+                DOWN,
+                ZOOM_DOWN,
+                UP,
+                CANCEL, // Escape, or the button was released elsewhere
+            };
+            Kind kind;
+            int x = 0; // pixels of the picture `shown`
+            int y = 0;
+            bool shift = false;
+            ViewState shown{};
+        };
+        /// @brief Keeps one made while the session is busy. Until it is
+        /// delivered, commands the window queues wait behind it.
+        void keep_mouse_event(const MouseEvent &event);
+        /// @brief Whether a command waits behind the kept events: what is
+        /// pressed after that isn't kept, as it may be meant for the
+        /// command's result.
+        bool command_waits_for_mouse() const { return !waiting_commands_.empty(); }
+        /// @brief Forwards the kept events, if the session is free, to where
+        /// the points they were made on are in the view now. One made in
+        /// another mode or design than the present one is dropped. Returns
+        /// whether there were any.
+        bool deliver_mouse_events();
         void clear_mouse_position();
         void mouse_down(int x, int y);
         void mouse_up(int x, int y);
@@ -414,6 +442,23 @@ namespace le::gui
         uint64_t change_schematic(const std::function<void(const Root &, schematic::Contents &)> &change);
 
         LeHandle *handle_;
+        struct KeptMouseEvent
+        {
+            MouseEvent event;
+            InteractionMode mode;
+            std::string extension_mode;
+        };
+        std::vector<KeptMouseEvent> waiting_mouse_;
+        std::vector<std::string> waiting_commands_;
+        // Where a release at pixel (x, y) is forwarded to: beside its press
+        // if the two make a click, which stays one however far the view has
+        // zoomed in since, else to `elsewhere`.
+        std::array<int, 2> release_point(int x, int y, std::array<int, 2> elsewhere) const;
+        // The last press: where it was made, and where that is in the view it
+        // was forwarded to.
+        std::array<int, 2> pressed_at_{};
+        std::array<int, 2> pressed_forwarded_to_{};
+        bool shift_held_ = false; // as the session was last told
         SchematicView schematic_;
         std::optional<SceneKey> schematic_key_; // of schematic_.scene
         std::future<PlacedScene> schematic_placing_;

@@ -11,6 +11,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -78,6 +79,10 @@ namespace le::gui::test
         /// @brief Presses and releases a key, with modifiers as ImGuiMod_Ctrl.
         void press(ImGuiKey key, ImGuiKeyChord modifiers = 0);
 
+        /// @brief Does `steps` as if a render took all that time: the picture
+        /// stays and queued commands wait. Then lets the window settle.
+        void during_render(const std::function<void()> &steps);
+
         /// @brief Where a point of the design, in microns, is on the screen.
         ImVec2 on_design(double x_um, double y_um);
 
@@ -92,5 +97,6 @@ namespace le::gui::test
         ImGuiContext *context_ = nullptr;
         std::unique_ptr<MainWindow> window_;
         std::shared_ptr<const void> last_render_;
+        bool rendering_ = false; // during_render
     };
 }

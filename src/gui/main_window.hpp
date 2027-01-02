@@ -27,6 +27,7 @@ namespace le::gui
         int width = 0;
         int height = 0;
         int64_t row_bytes = 0;
+        ViewState view;          // what they show and where
         uint64_t generation = 0; // goes up with each render, so an unchanged one isn't uploaded again
 
         /// @brief Takes a render's pixels, under `mutex`; an empty one is ignored.

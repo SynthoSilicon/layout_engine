@@ -24,6 +24,11 @@ namespace le
         EXTENSION = 3,
     };
 
+    /// @brief A button released less than this many pixels from where it was
+    /// pressed is a click, else a drag: more than a hand trembles, less than
+    /// any drag meant as one.
+    constexpr int32_t kClickDragThresholdPx = 4;
+
     /// @brief A key the design view reacts to. Ctrl and Shift are
     /// modifiers, tracked while held; the others act on key_down, each for
     /// its own modifier combinations only.

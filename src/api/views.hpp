@@ -873,6 +873,8 @@ namespace le
         size_t row_bytes = 0;
         /// @brief Owns the pixels `data` points into.
         std::shared_ptr<const void> pixels;
+        /// @brief What it shows and where.
+        ViewState view;
 
         bool empty() const { return data == nullptr; }
     };

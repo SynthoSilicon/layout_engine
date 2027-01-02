@@ -4,6 +4,7 @@
 
 #include "views.hpp"
 #include "api_internal.hpp"
+#include "edit_ops.hpp"
 #include "le_handle.hpp"
 #include "lock_check.hpp"
 #include "../pipelines/view_render_pipeline.hpp"
@@ -99,6 +100,7 @@ namespace le
             .height = buffer.height,
             .row_bytes = buffer.row_bytes,
             .pixels = std::move(output.frame),
+            .view = edit::view_state(*handle_),
         };
     }
 }

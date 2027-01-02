@@ -149,6 +149,8 @@ namespace le::gui::test
     bool WindowDriver::run_queued_commands()
     {
         bool ran = false;
+        if (rendering_)
+            return false;
         while (const std::optional<std::string> command = session_.requests().take_next_tcl_command())
         {
             ran = true;
@@ -162,6 +164,8 @@ namespace le::gui::test
     // What le_gui.cpp's render thread does, between two frames.
     bool WindowDriver::render_if_needed()
     {
+        if (rendering_)
+            return false;
         LeHandle *const handle = session_.handle();
         {
             const std::lock_guard<std::mutex> lock(handle->render_needed_mutex_);
@@ -349,6 +353,14 @@ namespace le::gui::test
         click_at(tab().GetCenter());
         if (panel->DockNode->VisibleWindow != panel)
             fail("the tab of " + title + " doesn't bring it to the front");
+    }
+
+    void WindowDriver::during_render(const std::function<void()> &steps)
+    {
+        rendering_ = session_.handle()->is_rendering_ = true;
+        steps();
+        rendering_ = session_.handle()->is_rendering_ = false;
+        settle();
     }
 
     ImVec2 WindowDriver::on_design(double x_um, double y_um)

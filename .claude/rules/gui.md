@@ -36,6 +36,10 @@ paths:
   panels, design view and its input, close dialog) with Dear ImGui alone;
   `le_gui.cpp` gives it the GLFW window, the OpenGL texture and the render
   thread. Keep GLFW and OpenGL out of it.
+- The design view's presses and releases made while a render or a command runs
+  wait in `GuiProvider` (`keep_mouse_event`) and are forwarded to the design
+  point they were on in the picture shown (`RenderedFrame::view`). Commands the
+  window queues go through `run_tcl_command`, which keeps them behind those.
 - Tests: `gui_tests` draws single panels. `gui_window_tests` draws the whole
   window without a screen: its `WindowDriver` finds a widget by the text it
   shows, scrolls to it, clicks it with real mouse events, and runs the Tcl

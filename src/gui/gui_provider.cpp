@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <format>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace le::gui
@@ -29,6 +31,27 @@ namespace le::gui
             rows.clear();
             for (const std::string &value : view.object_filter_values(filter))
                 rows.push_back(GuiProvider::FilterRow{value, view.object_filter_visible(filter, value), view.object_filter_selectable(filter, value)});
+        }
+    }
+
+    namespace
+    {
+        // Where the design point that pixel (x, y) showed in `shown` is in
+        // `now`; the same pixel when nothing has moved.
+        std::array<int, 2> pixel_in(const ViewState &shown, const ViewState &now, int x, int y)
+        {
+            const auto unflipped = [](const ViewState &view, double px, double py)
+            {
+                return std::array<double, 2>{view.flip == ViewFlip::HORIZONTAL ? view.width_px - px : px,
+                                             view.flip == ViewFlip::VERTICAL ? view.height_px - py : py};
+            };
+            const auto [from_x, from_y] = unflipped(shown, x, y);
+            const double right = static_cast<double>(shown.visible_area.ll.x - now.visible_area.ll.x) + from_x / shown.scale;
+            const double up = static_cast<double>(shown.visible_area.ll.y - now.visible_area.ll.y) + (shown.height_px - from_y) / shown.scale;
+            const auto [to_x, to_y] = unflipped(now, right * now.scale, now.height_px - up * now.scale);
+            // Far enough out to be off any view, near enough to be squared.
+            const auto pixel = [](double at) { return static_cast<int>(std::lround(std::clamp(at, -30000.0, 30000.0))); };
+            return {pixel(to_x), pixel(to_y)};
         }
     }
 
@@ -775,12 +798,72 @@ namespace le::gui
 
     void GuiProvider::run_tcl_command(const std::string &script)
     {
-        SessionRequests(handle_).enqueue_tcl_command(script);
+        if (waiting_mouse_.empty())
+            SessionRequests(handle_).enqueue_tcl_command(script);
+        else
+            waiting_commands_.push_back(script);
+    }
+
+    void GuiProvider::keep_mouse_event(const MouseEvent &event) { waiting_mouse_.push_back({event, state_.mode, state_.extension_mode}); }
+
+    bool GuiProvider::deliver_mouse_events()
+    {
+        if (waiting_mouse_.empty() || state_.is_rendering || state_.is_command_running)
+            return false;
+        {
+            WriteView view(handle_);
+            const auto hold_shift = [&](bool held)
+            {
+                if (held)
+                    view.key_down(Key::SHIFT);
+                else
+                    view.key_up(Key::SHIFT);
+            };
+            for (const KeptMouseEvent &kept : waiting_mouse_)
+            {
+                const MouseEvent &event = kept.event;
+                const ViewState now = view.view(); // a zoom among them changes it
+                const bool as_shown = now.abstract == event.shown.abstract && now.layout == event.shown.layout && state_.mode == kept.mode &&
+                                      state_.extension_mode == kept.extension_mode;
+                const bool is_press = event.kind == MouseEvent::Kind::DOWN || event.kind == MouseEvent::Kind::ZOOM_DOWN;
+                if (!as_shown || event.kind == MouseEvent::Kind::CANCEL)
+                {
+                    if (!is_press)
+                        view.cancel_drag();
+                    continue;
+                }
+                std::array<int, 2> at = pixel_in(event.shown, now, event.x, event.y);
+                if (is_press)
+                {
+                    pressed_at_ = {event.x, event.y};
+                    pressed_forwarded_to_ = at;
+                }
+                else
+                    at = release_point(event.x, event.y, at);
+                hold_shift(event.shift);
+                view.set_mouse_position(at[0], at[1]);
+                if (event.kind == MouseEvent::Kind::DOWN)
+                    view.mouse_down(at[0], at[1]);
+                else if (event.kind == MouseEvent::Kind::ZOOM_DOWN)
+                    view.zoom_drag_down(at[0], at[1]);
+                else
+                    view.mouse_up(at[0], at[1]);
+            }
+            hold_shift(shift_held_);
+        }
+        waiting_mouse_.clear();
+        for (const std::string &command : std::exchange(waiting_commands_, {}))
+            SessionRequests(handle_).enqueue_tcl_command(command);
+        return true;
     }
 
     void GuiProvider::set_mouse_position(int x, int y) { WriteView(handle_).set_mouse_position(x, y); }
     void GuiProvider::clear_mouse_position() { WriteView(handle_).clear_mouse_position(); }
-    void GuiProvider::mouse_down(int x, int y) { WriteView(handle_).mouse_down(x, y); }
+    void GuiProvider::mouse_down(int x, int y)
+    {
+        pressed_at_ = pressed_forwarded_to_ = {x, y};
+        WriteView(handle_).mouse_down(x, y);
+    }
 
     std::pair<Point, std::optional<PointUm>> GuiProvider::design_point(int x, int y)
     {
@@ -789,12 +872,42 @@ namespace le::gui
         const std::expected<Units, std::string> units = view.units();
         return {dbu, units ? std::optional<PointUm>(units->to_um(dbu)) : std::nullopt};
     }
-    void GuiProvider::mouse_up(int x, int y) { WriteView(handle_).mouse_up(x, y); }
+    void GuiProvider::mouse_up(int x, int y)
+    {
+        const auto [at_x, at_y] = release_point(x, y, {x, y});
+        WriteView view(handle_);
+        view.set_mouse_position(at_x, at_y);
+        view.mouse_up(at_x, at_y);
+    }
+    std::array<int, 2> GuiProvider::release_point(int x, int y, std::array<int, 2> elsewhere) const
+    {
+        const int dx = x - pressed_at_[0];
+        const int dy = y - pressed_at_[1];
+        if (dx * dx + dy * dy >= kClickDragThresholdPx * kClickDragThresholdPx)
+            return elsewhere;
+        return {pressed_forwarded_to_[0] + dx, pressed_forwarded_to_[1] + dy};
+    }
     void GuiProvider::cancel_drag() { WriteView(handle_).cancel_drag(); }
     void GuiProvider::zoom(double factor, int x, int y) { WriteView(handle_).zoom(factor, x, y); }
-    void GuiProvider::zoom_drag_down(int x, int y) { WriteView(handle_).zoom_drag_down(x, y); }
-    void GuiProvider::key_down(Key key) { WriteView(handle_).key_down(key); }
-    void GuiProvider::key_up(Key key) { WriteView(handle_).key_up(key); }
-    void GuiProvider::clear_all_keys() { WriteView(handle_).clear_keys(); }
+    void GuiProvider::zoom_drag_down(int x, int y)
+    {
+        pressed_at_ = pressed_forwarded_to_ = {x, y};
+        WriteView(handle_).zoom_drag_down(x, y);
+    }
+    void GuiProvider::key_down(Key key)
+    {
+        shift_held_ = shift_held_ || key == Key::SHIFT;
+        WriteView(handle_).key_down(key);
+    }
+    void GuiProvider::key_up(Key key)
+    {
+        shift_held_ = shift_held_ && key != Key::SHIFT;
+        WriteView(handle_).key_up(key);
+    }
+    void GuiProvider::clear_all_keys()
+    {
+        shift_held_ = false;
+        WriteView(handle_).clear_keys();
+    }
     void GuiProvider::set_viewport_size(int width_px, int height_px) { WriteView(handle_).set_viewport_size(width_px, height_px); }
 }
