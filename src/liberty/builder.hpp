@@ -64,6 +64,7 @@ namespace le::liberty
         std::vector<ArcBuild> arcs;
         std::vector<LibertySequentialData> sequentials;
         std::vector<LibertyModeData> modes;
+        std::vector<LibertyGeneratedClockData> generated_clocks;
         /// @brief Its own ocv_derate groups.
         std::vector<OcvDerateBuild> ocv_derates;
     };
