@@ -21,6 +21,7 @@ le_project.toml: what a project wants. Read with tomllib; `add`, `remove` and
 
     [extensions]
     acme = { github = "acme/acme", version = ">=1.0, <2", publisher = "acme" }
+    tool = { github = "acme/tools", subdir = "tool", version = ">=1.0, <2", publisher = "acme" }
     mine = { path = "../mine" }
 
     [trust]
@@ -30,7 +31,7 @@ le_project.toml: what a project wants. Read with tomllib; `add`, `remove` and
 import re
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional
 
 PROJECT_FILE = "le_project.toml"
@@ -54,6 +55,7 @@ class Source:
     path: Optional[Path] = None
     publisher: Optional[str] = None
     allow_unsigned: bool = False
+    subdir: Optional[str] = None  # where in a GitHub repo the extension is, if not at its root
 
     def describe(self) -> str:
         if self.path is not None:
@@ -83,6 +85,8 @@ def _source(table: dict, where: str, root: Path, is_extension: bool) -> Source:
     if not isinstance(table, dict):
         raise ProjectError(f"{where} must be a table")
     known = {"github", "tag", "rev", "version", "path", "publisher", "allow_unsigned"}
+    if is_extension:
+        known.add("subdir")
     unknown = set(table) - known
     if unknown:
         raise ProjectError(f"{where}: unknown keys {sorted(unknown)}")
@@ -94,6 +98,7 @@ def _source(table: dict, where: str, root: Path, is_extension: bool) -> Source:
         path=(root / table["path"]).resolve() if "path" in table else None,
         publisher=table.get("publisher"),
         allow_unsigned=bool(table.get("allow_unsigned", False)),
+        subdir=table.get("subdir"),
     )
     if (source.github is None) == (source.path is None):
         raise ProjectError(f"{where}: give exactly one of github or path")
@@ -104,6 +109,14 @@ def _source(table: dict, where: str, root: Path, is_extension: bool) -> Source:
             raise ProjectError(f"{where}: a github source needs exactly one of tag, rev or version")
         if is_extension and source.publisher is None and not source.allow_unsigned:
             raise ProjectError(f"{where}: a github extension needs a publisher (whose key in [trust] signs it)")
+        if source.subdir is not None:
+            if not isinstance(source.subdir, str) or not source.subdir:
+                raise ProjectError(f"{where}: subdir must be a directory in the repository")
+            parts = PurePosixPath(source.subdir)
+            if parts.is_absolute() or ".." in parts.parts:
+                raise ProjectError(f"{where}: subdir must be inside the repository, got {source.subdir!r}")
+    elif source.subdir is not None:
+        raise ProjectError(f"{where}: a path source takes no subdir - put it in the path")
     elif source.tag or source.rev or source.version or source.publisher:
         raise ProjectError(f"{where}: a path source takes no tag, rev, version or publisher")
     return source

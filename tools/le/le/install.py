@@ -121,6 +121,10 @@ def _fetch_extension(state: Path, name: str, source: projectfile.Source, allowed
     repo_dir, commit, tag, signer = _resolve_github(name, source, allowed_signers, principal, locked)
     directory = state / "src" / name
     sources.export(repo_dir, commit, directory)
+    if source.subdir is not None:
+        directory = directory / source.subdir
+        if not directory.is_dir():
+            raise InstallError(f"{name}: {source.describe()} has no directory {source.subdir}")
     return Fetched(directory, lockfile.LockedSource(source=f"github:{source.github}", rev=commit, tag=tag, signer=signer,
                                                     unsigned=source.allow_unsigned))
 

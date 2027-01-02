@@ -116,6 +116,30 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(built["extension_dirs"], [self.project / ".le" / "src" / "base", local.resolve()])
         self.assertTrue((self.project / ".le" / "src" / "base" / "le_extension.toml").is_file())
 
+    def test_a_github_extension_in_a_subdirectory(self):
+        self.trust_acme()
+        work = self.root / "work" / "tools"
+        work.mkdir(parents=True)
+        helpers.run("git", "init", "-q", cwd=work)
+        helpers.write_script_extension(work / "ext" / "tool", "tool", "Tool")
+        helpers.git_commit_all(work, "v1.0.0")
+        helpers.git_tag(work, "v1.0.0", self.acme_key)
+        self.github.publish(work, "acme/tools")
+        pin = ("--github", "acme/tools", "--tag", "v1.0.0", "--publisher", "acme")
+        self.assertEqual(self.add("tool", "--subdir", "ext/tool", *pin), 0, self.last_error)
+        directory = self.project / ".le" / "src" / "tool" / "ext" / "tool"
+        self.assertEqual(self.recorder.calls[-1]["extension_dirs"], [directory])
+        self.assertEqual(lockfile.load(self.project).extension("tool").locked.tag, "v1.0.0")
+        self.assertEqual(self.le("install"), 0, self.last_error)  # from the lock, with the source already there
+        self.assertEqual(self.recorder.calls[-1]["extension_dirs"], [directory])
+
+        # Another subdir of the same commit is used at once; one the repository lacks is named.
+        self.assertEqual(self.add("tool", "--subdir", "elsewhere", *pin), 1)
+        self.assertIn("has no directory elsewhere", self.last_error)
+        self.assertEqual(self.add("tool", *pin), 1)  # no manifest at the repository's root
+        self.assertEqual(self.le("add", "tool", "--path", str(directory), "--subdir", "x"), 1)
+        self.assertIn("--subdir is for --github", self.last_error)
+
     def test_the_lock_is_replayed_and_a_moved_tag_is_refused(self):
         self.trust_acme()
         work = self.publish_extension("base", "Base", key=self.acme_key)

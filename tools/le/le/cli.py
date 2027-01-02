@@ -68,6 +68,8 @@ def cmd_init(args) -> int:
 def cmd_add(args) -> int:
     root = find_root(Path.cwd())
     if args.path:
+        if args.subdir:
+            raise CliError("--subdir is for --github: put it in --path")
         # Checked now, so a wrong path fails here rather than at the next build.
         manifest = installer.extension_manifest.load(Path(args.path).resolve())
         if manifest.name != args.name:
@@ -77,7 +79,7 @@ def cmd_add(args) -> int:
         if not (args.tag or args.rev or args.version):
             raise CliError("a --github source needs --tag, --rev or --version")
         pin = {"tag": args.tag} if args.tag else {"rev": args.rev} if args.rev else {"version": args.version}
-        entry = {"github": args.github, **pin}
+        entry = {"github": args.github, **({"subdir": args.subdir} if args.subdir else {}), **pin}
         if args.publisher:
             entry["publisher"] = args.publisher
         if args.allow_unsigned:
@@ -297,6 +299,7 @@ def parser() -> argparse.ArgumentParser:
     where = s.add_mutually_exclusive_group(required=True)
     where.add_argument("--github", metavar="OWNER/REPO")
     where.add_argument("--path", metavar="DIR")
+    s.add_argument("--subdir", metavar="DIR", help="the extension's directory in the GitHub repository, if it isn't at its root")
     pin = s.add_mutually_exclusive_group()
     pin.add_argument("--tag")
     pin.add_argument("--rev")

@@ -32,6 +32,10 @@ class TestProject(unittest.TestCase):
             'x = { github = "acme/x", tag = "v1", publisher = "acme" }': "no keys in [trust]",
             'x = { github = "nope", tag = "v1", publisher = "acme" }': "owner/repo",
             'x = { path = "p", tag = "v1" }': "takes no tag",
+            'x = { path = "p", subdir = "x" }': "takes no subdir",
+            'x = { github = "acme/x", rev = "main", allow_unsigned = true, subdir = "../x" }': "inside the repository",
+            'x = { github = "acme/x", rev = "main", allow_unsigned = true, subdir = "/x" }': "inside the repository",
+            'x = { github = "acme/x", rev = "main", allow_unsigned = true, subdir = "" }': "a directory in the repository",
             'x = { path = "p", github = "a/b", tag = "v1" }': "exactly one of github or path",
             'Bad = { path = "p" }': "snake_case",
         }
@@ -40,6 +44,12 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(projectfile.ProjectError, msg=entry) as raised:
                 projectfile.load(self.root)
             self.assertIn(message, str(raised.exception))
+
+    def test_layout_engine_takes_no_subdir(self):
+        self.write(projectfile.template("chip", {"path": "le", "subdir": "x"}))
+        with self.assertRaises(projectfile.ProjectError) as raised:
+            projectfile.load(self.root)
+        self.assertIn("unknown keys ['subdir']", str(raised.exception))
 
     def test_build_toolchain_is_a_boolean(self):
         path = self.root / projectfile.PROJECT_FILE
