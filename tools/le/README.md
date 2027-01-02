@@ -52,7 +52,7 @@ le shell                               # builds if needed, then runs le_shell
 
 | Command | What it does |
 |---|---|
-| `le init [dir] [--name N] [--layout-engine-path P \| --layout-engine-rev R [--layout-engine-github OWNER/REPO]] [--license L [--copyright NAME]]` | Creates `le_project.toml`, asking for this `le`'s Layout Engine minor series (e.g. `">=0.3, <0.4"`), a local checkout with `--layout-engine-path`, or an unreleased commit or branch with `--layout-engine-rev` (see Signatures), in `SynthoSilicon/layout_engine` or the fork `--layout-engine-github` names. `--license` writes a `LICENSE` (below). |
+| `le init [dir] [--name N] [--layout-engine-path P \| --layout-engine-rev R [--layout-engine-github OWNER/REPO]] [--license L [--copyright NAME]]` | Creates `le_project.toml`, asking for this `le`'s Layout Engine minor series (e.g. `">=0.4, <0.5"`), a local checkout with `--layout-engine-path`, or an unreleased commit or branch with `--layout-engine-rev` (see Signatures), in `SynthoSilicon/layout_engine` or the fork `--layout-engine-github` names. `--license` writes a `LICENSE` (below). |
 | `le add <name> --github OWNER/REPO [--subdir DIR] (--tag T \| --rev R \| --version RANGE) --publisher P` | Adds a GitHub extension to `le_project.toml`. A range picks the highest matching signed `vX.Y.Z` tag. `--subdir` names the extension's directory when it isn't at the repository's root. `--allow-unsigned` accepts it unsigned (development only). |
 | `le add <name> --path DIR` | Adds a local extension (never signed or locked), checking its manifest. |
 | `le remove <name>` | Removes one, refusing if another extension depends on it. |
@@ -86,7 +86,7 @@ be used under any license, without attribution
 (`examples/templates/README.md`).
 
 `install` and `update` first print the Layout Engine they resolved: its
-version, schema version and source (e.g. `le: layout_engine 0.3.0 (schema
+version, schema version and source (e.g. `le: layout_engine 0.4.0 (schema
 0.52.0) from path:/work/layout_engine`). With a `path` source, they warn
 when the project holds another Layout Engine checkout that the path passes
 over: a `layout_engine/` directory, or a `.gitmodules` entry whose path or

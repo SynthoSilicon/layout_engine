@@ -45,6 +45,10 @@ jobs:
             echo "::error::tag ${GITHUB_REF_NAME} doesn't match the project version ${project_version} in CMakeLists.txt"
             exit 1
           fi
+          if [[ ! -s "docs/releases/${project_version}.md" ]]; then
+            echo "::error::docs/releases/${project_version}.md, this release's notes, is missing"
+            exit 1
+          fi
 
       - uses: docker/setup-buildx-action@v3
 
@@ -117,6 +121,38 @@ jobs:
           echo "WHEEL_SIGNATURE_PATH=${WHEEL_PATH}.sig" >> "$GITHUB_ENV"
           echo "SDK_SIGNATURE_PATH=${SDK_PATH}.sig" >> "$GITHUB_ENV"
 
+      # The release page: what's new (docs/releases/), then what every release's
+      # files are. Its title is the page's own, so the notes' first line goes.
+      - name: Write the release notes
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/release_notes.md"
+          tail -n +2 "docs/releases/${GITHUB_REF_NAME#v}.md" > "${notes}"
+          cat >> "${notes}" <<'EOF'
+
+          ## Files
+
+          Portable Linux x86_64 build (glibc 2.28+, built against Rocky Linux 8).
+          Includes le_shell, le_tcl.so, le_tcl_procs.tcl, and bundled fonts.
+
+          `le`, the package manager, also installs with pip from the
+          `.whl` asset: `pip install <its download URL>`.
+
+          The `-sdk-` tarball is the prebuilt SDK `le install` builds
+          compiled extensions without a schema against (GCC 13); see
+          docs/EXTENSION_SDK.md.
+
+          Each `.sig` file is an SSH signature of its asset by the
+          Layout Engine release key - see docs/RELEASING.md to verify it.
+
+          **Runtime requirements**: a desktop Linux system with X11, Mesa
+          GL/EGL and Tcl/Tk installed - these can't be
+          bundled into the release (dynamic linking throughout). Any
+          reasonably current desktop distro already has them.
+          EOF
+          echo "NOTES_PATH=${notes}" >> "$GITHUB_ENV"
+
       # Only on an actual tag push - workflow_dispatch runs (used to
       # iterate on CI-only failures without creating throwaway
       # releases/tags, see docs/BUILD.md/the plan this workflow came from) fall
@@ -132,24 +168,10 @@ jobs:
             ${{ env.SDK_SIGNATURE_PATH }}
             ${{ env.WHEEL_PATH }}
             ${{ env.WHEEL_SIGNATURE_PATH }}
-          body: |
-            Portable Linux x86_64 build (glibc 2.28+, built against Rocky Linux 8).
-            Includes le_shell, le_tcl.so, le_tcl_procs.tcl, and bundled fonts.
-
-            `le`, the package manager, also installs with pip from the
-            `.whl` asset: `pip install <its download URL>`.
-
-            The `-sdk-` tarball is the prebuilt SDK `le install` builds
-            compiled extensions without a schema against (GCC 13); see
-            docs/EXTENSION_SDK.md.
-
-            Each `.sig` file is an SSH signature of its asset by the
-            Layout Engine release key - see docs/RELEASING.md to verify it.
-
-            **Runtime requirements**: a desktop Linux system with X11, Mesa
-            GL/EGL and Tcl/Tk installed - these can't be
-            bundled into the release (dynamic linking throughout). Any
-            reasonably current desktop distro already has them.
+          # The README calls Layout Engine an alpha: take this out when it no
+          # longer does.
+          prerelease: true
+          body_path: ${{ env.NOTES_PATH }}
 
       - name: Upload build artifact
         if: "!startsWith(github.ref, 'refs/tags/')"

@@ -14,7 +14,7 @@ description = "Template extension: markers in a layout, with Tcl commands, a GUI
 
 [compatibility]
 # The Layout Engine versions you support; the build refuses any other.
-layout_engine = ">=0.3, <0.4"
+layout_engine = ">=0.4, <0.5"
 # The SDK version you wrote against (LE_EXTENSION_API_VERSION).
 extension_api = 1
 

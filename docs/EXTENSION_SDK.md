@@ -3,7 +3,7 @@
 How to write an extension: your own C++, Tcl commands and data files, kept
 in your own repository and built into Layout Engine without editing it.
 
-**Extension API version: 1** (Layout Engine 0.3.x, the first with extension support). See the [changelog](#changelog).
+**Extension API version: 1** (Layout Engine 0.4.x; 0.3.0 was the first with extension support). See the [changelog](#changelog).
 
 Extensions are added to Layout Engine through a **project**: a directory
 whose `le_project.toml` names a Layout Engine and the extensions to build
@@ -170,7 +170,7 @@ prefix      = "MyExt"            # required
 description = "What it does"     # optional
 
 [compatibility]
-layout_engine = ">=0.3, <0.4"    # optional, recommended
+layout_engine = ">=0.4, <0.5"    # optional, recommended
 extension_api = 1                # required
 
 [dependencies]                   # optional
@@ -1550,7 +1550,7 @@ as new functions or new optional manifest keys, don't bump it.
 
 ## Changelog
 
-### API 1: Layout Engine 0.3
+### API 1: Layout Engine 0.3 and 0.4
 
 The first version.
 - `le_extension.toml` with `[extension]`, `[compatibility]`,
@@ -1837,22 +1837,22 @@ The first version.
   `has_current_access=True` (Technology, or an extension's class with no
   parent) lists every object instead of only the current one (or none);
   the current object still scopes its children's gets and short tokens.
-- `-of` with an unknown token (changed after 0.3.1, without a version bump):
+- `-of` with an unknown token (changed in 0.4, without a version bump):
   every `get_<type>s -of` fails when a token names no object instead of
   searching its default scope, as the generated `get_<type>s_cmd` does for
   a nonempty `of_` token.
-- `-of` with an empty list (changed after 0.3.1, without a version bump):
+- `-of` with an empty list (changed in 0.4, without a version bump):
   `get_<type>s -of {}` is an error instead of a search of the default
   scope, so `get_pins -of [get_instances nope]` fails. Check a list that
   may be empty before passing it, or leave `-of` out for the default scope.
-- Global routes (added after 0.3.1, without a version bump: it can't break
+- Global routes (added in 0.4, without a version bump: it can't break
   an extension): the core `GlobalRoute` class, which global routers write and
   RC estimators read, `<le/global_route.hpp>`'s `GlobalRouteBuilder` and
   `le::edit::check_global_route` (`docs/GLOBAL_ROUTES.md`).
-- Liberty files (added after 0.3.1, without a version bump: it can't break
+- Liberty files (added in 0.4, without a version bump: it can't break
   an extension): `<le/liberty.hpp>`'s streaming parser and its reader of
   Boolean functions. The prebuilt SDK now needs zlib's development files.
-- Liberty libraries (added after 0.3.1, without a version bump): the core
+- Liberty libraries (added in 0.4, without a version bump): the core
   `Liberty...` classes, `liberty_libraries()` on the views, `<le/liberty.hpp>`'s
   `build_files`, `load_libraries` and `CompiledLibraries`, and Tcl
   `read_liberty` and `liberty_report` (`docs/LIBERTY.md`). They replace the
@@ -1863,7 +1863,7 @@ The first version.
   `liberty::libraries(ctx, root)`, `LE_LIBERTY_TEST_DATA_DIR` for
   `liberty::test_data` in tests, and
   `read_liberty` for `liberty_read`.
-- The schematic view (added after 0.3.1, without a version bump: it can't
+- The schematic view (added in 0.4, without a version bump: it can't
   break an extension): `ReadView::schematic_contents()`,
   `WriteView::set_schematic_contents()`, and `<le/schematic.hpp>`'s
   `le::schematic::show_path` and `show_clock`, which fill it. Its window:
@@ -1872,9 +1872,9 @@ The first version.
   `le::SchematicObject` in `SelectedObject` and `SelectableObject`, so a
   selection can hold netlist objects. A `std::visit` of an entry needs a case
   for it.
-- `OverlayContext::current_layout()` (added after 0.3.1, without a version
+- `OverlayContext::current_layout()` (added in 0.4, without a version
   bump): the Layout on show, so an overlay draws only over its own.
-- Bools as `true` and `false` (changed after 0.3.1, without a version bump):
+- Bools as `true` and `false` (changed in 0.4, without a version bump):
   `get_properties`, `report_properties`, the Properties panel and every
   command returning a bool (`undo`, `redo`, `get_layer_visible`, an
   extension's own SWIG function) give `true`/`false` instead of `1`/`0`.
