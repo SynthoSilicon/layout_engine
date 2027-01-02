@@ -32,5 +32,14 @@ paths:
   keeps its `Scene`, made again when the database, the contents or the
   cells' functions change: at once up to 100 symbols, else on another thread. A click waits in the panel
   until the session is free (`session_is_busy`).
-- `panels.*`, the schematic panel and the extension GUI SDK run headless
-  (`gui_tests`); the render/input loop itself has no automated coverage.
+- `MainWindow` (`main_window.*`) draws a whole frame (menu bar, docking,
+  panels, design view and its input, close dialog) with Dear ImGui alone;
+  `le_gui.cpp` gives it the GLFW window, the OpenGL texture and the render
+  thread. Keep GLFW and OpenGL out of it.
+- Tests: `gui_tests` draws single panels. `gui_window_tests` draws the whole
+  window without a screen: its `WindowDriver` finds a widget by the text it
+  shows, scrolls to it, clicks it with real mouse events, and runs the Tcl
+  commands that queues. A new button, menu item or checkbox gets a test
+  there. Everything runs on one thread and time is counted in frames, so wait
+  with `settle()`, never by sleeping. Not covered: GLFW, OpenGL, the render
+  thread, system file dialogs.
