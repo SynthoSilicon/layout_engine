@@ -232,6 +232,10 @@ namespace le::liberty
         std::vector<std::string> propagating_ccbs;
         /// @brief Its when condition, as written (empty for none).
         std::string when;
+        /// @brief The mode it is for, as indices into its cell's modes and that
+        /// mode's values; -1 for an arc of every mode.
+        int mode = -1;
+        int mode_value = -1;
 
         /// @brief The arc's nominal table of `kind`, or null.
         const CompiledTable *table(LibertyTableKind kind) const;
@@ -257,6 +261,23 @@ namespace le::liberty
         std::optional<double> factor(bool rise, bool late, bool clock, double depth, double distance) const;
 
         friend bool operator==(const CompiledOcvDerate &, const CompiledOcvDerate &) = default;
+    };
+
+    /// @brief A mode_definition group: the cell is in one of its values at a time.
+    struct CompiledMode
+    {
+        struct Value
+        {
+            std::string name;
+            /// @brief When the cell is in it, as written (empty: the library doesn't say).
+            std::string when;
+
+            friend bool operator==(const Value &, const Value &) = default;
+        };
+        std::string name;
+        std::vector<Value> values;
+
+        friend bool operator==(const CompiledMode &, const CompiledMode &) = default;
     };
 
     struct CompiledCell
@@ -285,6 +306,7 @@ namespace le::liberty
         /// voltage; empty when it has no rail or the rail has no voltage.
         std::optional<double> rail_voltage(const CompiledPin &pin, bool power) const;
         std::vector<CompiledArc> arcs;
+        std::vector<CompiledMode> modes;
 
         /// @brief Index into pins, or -1.
         int pin(std::string_view name) const;

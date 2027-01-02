@@ -507,6 +507,14 @@ namespace le::liberty
                 auto it = by_id.find(key(pin));
                 return it == by_id.end() ? -1 : it->second;
             };
+            for (LibertyModeId mode_id : root.get_liberty_cell_modes(cell_id))
+                if (const LibertyModeData *mode = root.get_liberty_mode(mode_id))
+                {
+                    CompiledMode compiled{mode->name, {}};
+                    for (std::size_t i = 0; i < mode->values.size(); ++i)
+                        compiled.values.push_back({mode->values[i], i < mode->whens.size() ? mode->whens[i] : std::string()});
+                    cell.modes.push_back(std::move(compiled));
+                }
             for (LibertyArcId arc_id : root.get_liberty_cell_arcs(cell_id))
             {
                 const LibertyArcData *arc = root.get_liberty_arc(arc_id);
@@ -532,6 +540,13 @@ namespace le::liberty
                 compiled.active_output_ccbs = arc->active_output_ccbs;
                 compiled.propagating_ccbs = arc->propagating_ccbs;
                 compiled.when = arc->when;
+                // The builder gives a cell every mode its arcs name.
+                if (const auto mode = std::ranges::find(cell.modes, arc->mode_name, &CompiledMode::name); !arc->mode_name.empty() && mode != cell.modes.end())
+                    if (const auto value = std::ranges::find(mode->values, arc->mode_value, &CompiledMode::Value::name); value != mode->values.end())
+                    {
+                        compiled.mode = static_cast<int>(mode - cell.modes.begin());
+                        compiled.mode_value = static_cast<int>(value - mode->values.begin());
+                    }
                 cell.arcs.push_back(std::move(compiled));
             }
             library->cell_index_[cell.name] = static_cast<int>(library->cells_.size());
