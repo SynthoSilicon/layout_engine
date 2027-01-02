@@ -10,7 +10,7 @@ prefix = "Tally"
 description = "Template command extension: counts the current layout's placements"
 
 [compatibility]
-layout_engine = ">=0.3, <0.4"
+layout_engine = ">=0.4, <0.5"
 extension_api = 1
 
 [contents]

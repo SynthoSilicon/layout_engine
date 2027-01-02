@@ -111,6 +111,11 @@ def _resolve_github(name: str, source: projectfile.Source, allowed_signers: Opti
     return repo_dir, commit, tag, signer
 
 
+def extension_directory(state: Path, name: str, source: projectfile.Source) -> Path:
+    """Where an extension's files are: in place for a path source, else in its repository's copy under .le/src."""
+    return source.path if source.path is not None else state / "src" / name / (source.subdir or "")
+
+
 def _fetch_extension(state: Path, name: str, source: projectfile.Source, allowed_signers: Optional[Path],
                      principal: Optional[str], locked: Optional[lockfile.LockedSource]) -> Fetched:
     """Makes an extension available under .le/src/<name> (or in place, for a path)."""
@@ -119,8 +124,10 @@ def _fetch_extension(state: Path, name: str, source: projectfile.Source, allowed
             raise InstallError(f"{name}: {source.path} isn't a directory")
         return Fetched(source.path, lockfile.LockedSource(source=f"path:{source.path}"))
     repo_dir, commit, tag, signer = _resolve_github(name, source, allowed_signers, principal, locked)
-    directory = state / "src" / name
-    sources.export(repo_dir, commit, directory)
+    sources.export(repo_dir, commit, state / "src" / name)
+    directory = extension_directory(state, name, source)
+    if not directory.is_dir():
+        raise InstallError(f"{name}: {source.describe()} has no directory {source.subdir}")
     return Fetched(directory, lockfile.LockedSource(source=f"github:{source.github}", rev=commit, tag=tag, signer=signer,
                                                     unsigned=source.allow_unsigned))
 

@@ -108,9 +108,8 @@ def new_extension(name: str, directory: Path, template: str, prefix: Optional[st
 
 
 def extension_directory(project: projectfile.Project, name: str) -> Path:
-    """Where an installed extension's files are: in place for a path source, else under .le/src."""
-    source = project.extensions[name]
-    return source.path if source.path is not None else project.root / installer.STATE_DIR / "src" / name
+    """Where an installed extension's files are."""
+    return installer.extension_directory(project.root / installer.STATE_DIR, name, project.extensions[name])
 
 
 def _manifests(project: projectfile.Project, lock: lockfile.Lock, names: List[str]) -> List[extension_manifest.Manifest]:

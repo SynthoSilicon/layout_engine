@@ -7,7 +7,7 @@ prefix = "Blank"
 description = "Template extension that does nothing yet"
 
 [compatibility]
-layout_engine = ">=0.3, <0.4"
+layout_engine = ">=0.4, <0.5"
 extension_api = 1
 
 [contents]

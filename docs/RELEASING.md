@@ -74,9 +74,11 @@ GitHub then marks tags signed with it as Verified. The tagger email (your
 ## Making a release
 
 1. **Bump the version.** In `CMakeLists.txt`, change
-   `project(layout_engine_backend VERSION X.Y.Z ...)`. Merge it through a PR
-   like any other change. The release workflow refuses a tag that doesn't
-   match this version.
+   `project(layout_engine_backend VERSION X.Y.Z ...)`, and write what is new
+   in `docs/releases/X.Y.Z.md`, which becomes the release's page. A new minor
+   version also changes the `layout_engine` ranges in `examples/`. Merge it
+   through a PR like any other change. The release workflow refuses a tag
+   that doesn't match this version or has no notes.
 2. **Tag `main` and push the tag:**
 
    ```
@@ -94,7 +96,9 @@ GitHub then marks tags signed with it as Verified. The tagger email (your
    it, verifies the signature against `assets/keys/allowed_signers`, and only
    then publishes `layout_engine-linux-x86_64-vX.Y.Z.tar.gz`, the prebuilt SDK
    `layout_engine-sdk-linux-x86_64-vX.Y.Z.tar.gz`, `le`'s pip wheel
-   `layout_engine_le-X.Y.Z-py3-none-any.whl`, and a `.sig` for each.
+   `layout_engine_le-X.Y.Z-py3-none-any.whl`, and a `.sig` for each. While
+   the README says Layout Engine is an alpha, each release is marked as a
+   pre-release, so GitHub's "latest release" stays at the last one that isn't.
 
 To rehearse without publishing anything, run the workflow from the Actions
 tab (**Run workflow** on any branch). It builds and signs the same way, but
