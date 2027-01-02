@@ -280,6 +280,27 @@ namespace le::liberty
         friend bool operator==(const CompiledMode &, const CompiledMode &) = default;
     };
 
+    /// @brief A clock that a cell makes from the one at its master pin (a generated_clock group).
+    struct CompiledGeneratedClock
+    {
+        std::string name;
+        /// @brief Where it is, and the pin of the clock it is made from, as indices into the cell's pins.
+        std::vector<int> pins;
+        int master_pin = -1;
+        /// @brief At most one of these two and `edges` is given; with none, its edges are its master's.
+        int divided_by = 0;
+        int multiplied_by = 0;
+        bool invert = false;
+        /// @brief In percent, with multiplied_by.
+        std::optional<double> duty_cycle;
+        /// @brief The master's edges that make its own, 1 for its first rising one, and how
+        /// much later each of its own is, in seconds (empty: none is).
+        std::vector<int> edges;
+        std::vector<double> shifts;
+
+        friend bool operator==(const CompiledGeneratedClock &, const CompiledGeneratedClock &) = default;
+    };
+
     struct CompiledCell
     {
         LibertyCellId id;
@@ -307,6 +328,7 @@ namespace le::liberty
         std::optional<double> rail_voltage(const CompiledPin &pin, bool power) const;
         std::vector<CompiledArc> arcs;
         std::vector<CompiledMode> modes;
+        std::vector<CompiledGeneratedClock> generated_clocks;
 
         /// @brief Index into pins, or -1.
         int pin(std::string_view name) const;

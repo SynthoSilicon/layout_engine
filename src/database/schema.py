@@ -3684,6 +3684,7 @@ def _liberty_classes():
             _children("arcs", "LibertyArc", "Its timing arcs"),
             _children("sequentials", "LibertySequential", "Its ff, latch and statetable groups; one per bit of a bank"),
             _children("modes", "LibertyMode", "Its mode_definition groups"),
+            _children("generated_clocks", "LibertyGeneratedClock", "Its generated_clock groups: clocks that it makes from others"),
             _f("is_level_shifter", "bool", True, "is_level_shifter"),
             _f("level_shifter_type", "LibertyLevelShifterType", "HL_LH", "level_shifter_type"),
             _f("input_voltage_range", "voltage", 0.8, "input_voltage_range: lower and upper bound; empty when not given", is_list=True),
@@ -3902,6 +3903,22 @@ def _liberty_classes():
             _f("sdf_conds", "str", "SE == 1'b1", "Each value's sdf_cond, in the same order", is_list=True),
         ],
     )
+    generated_clock = _liberty_class(
+        "LibertyGeneratedClock",
+        "A cell's generated_clock group: a clock that it makes from the one at another of its pins",
+        [
+            Field(name="cell", description="Its cell", type="LibertyCell", parent="generated_clocks"),
+            Field(name="name", description="Its name", type="str", example="clk2", index=True, unique_per_parent=True, read_only=True),
+            _f("clock_pins", "str", "CK2", "clock_pin: the pins where the clock is, a bus by its bits", is_list=True),
+            _f("master_pin", "str", "CK", "master_pin: the pin with the clock that it is made from"),
+            _f("divided_by", "int", 2, "divided_by (0 when not given)"),
+            _f("multiplied_by", "int", 2, "multiplied_by (0 when not given)"),
+            _f("invert", "bool", True, "invert"),
+            _f("duty_cycle", "double", 50.0, "duty_cycle, in percent, with multiplied_by", is_optional=True),
+            _f("edges", "int", 3, "edges: the master's edges that make its own, 1 for its first rising one", is_list=True),
+            _f("shifts", "time", 1e-10, "shifts: how much later than each of these edges; empty when not given", is_list=True),
+        ],
+    )
     ocv_derate = _liberty_class(
         "LibertyOcvDerate",
         "An ocv_derate group: AOCV derate factor tables, of the library or of one cell",
@@ -3944,7 +3961,7 @@ def _liberty_classes():
         ],
     )
     return [library, voltage, operating_conditions, wire_load, wire_load_selection, cell, pin, pin_group, pg_pin, arc, table,
-            sequential, mode, ocv_derate, ccsn_stage]
+            sequential, mode, generated_clock, ocv_derate, ccsn_stage]
 
 
 schema.classes.extend(_liberty_enums() + _liberty_classes())

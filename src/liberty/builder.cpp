@@ -10,6 +10,7 @@
 #include <bit>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <map>
@@ -363,6 +364,14 @@ namespace le::liberty
             int line = 0;
         };
 
+        // A generated_clock group, checked once the cell's pins are known.
+        struct GeneratedClockSpec
+        {
+            std::string name;
+            std::vector<Attribute> attributes;
+            int line = 0;
+        };
+
         struct ModeSpec
         {
             LibertyModeData data{};
@@ -386,6 +395,7 @@ namespace le::liberty
             std::vector<BusSpec> buses;
             std::vector<SequentialSpec> sequentials;
             std::vector<ModeSpec> modes;
+            std::vector<GeneratedClockSpec> generated_clocks;
             std::map<std::string, BusType, std::less<>> types;
             int line = 0;
             std::map<std::string, int> derate_lines; // ocv_derate_group, ocv_derate_distance_group
@@ -455,6 +465,7 @@ namespace le::liberty
             sequential,
             mode_definition,
             mode_value,
+            generated_clock,
             skip,
         };
 
@@ -749,6 +760,7 @@ namespace le::liberty
                 case Ctx::sequential: return "sequential";
                 case Ctx::mode_definition: return "mode_definition";
                 case Ctx::mode_value: return "mode_value";
+                case Ctx::generated_clock: return "generated_clock";
                 default: return "";
                 }
             }
@@ -949,6 +961,11 @@ namespace le::liberty
                     cell_.modes.push_back(std::move(mode));
                     return Ctx::mode_definition;
                 }
+                if (name == "generated_clock")
+                {
+                    cell_.generated_clocks.push_back({trim(arg0), {}, loc.line});
+                    return Ctx::generated_clock;
+                }
                 return skip_group("cell", name);
             }
 
@@ -1108,6 +1125,9 @@ namespace le::liberty
                         unsupported("mode_value", name);
                     break;
                 }
+                case Ctx::generated_clock:
+                    cell_.generated_clocks.back().attributes.push_back(Attribute{std::string(name), std::move(values), line});
+                    break;
                 default: break;
                 }
             }
@@ -1953,6 +1973,7 @@ namespace le::liberty
                 build_sequentials();
                 check_pin_expressions();
                 finish_modes();
+                finish_generated_clocks();
                 auto check_whens = [&](const PinSpec &spec)
                 {
                     for (const TableSpec &table : spec.tables)
@@ -2450,6 +2471,105 @@ namespace le::liberty
                     for (std::size_t i = 0; i < mode.data.whens.size(); ++i)
                         expression(mode.data.whens[i], mode.lines[i], "when", -1, 0, false);
                     cell_.build.modes.push_back(std::move(mode.data));
+                }
+            }
+
+            void finish_generated_clocks()
+            {
+                const std::string &cell = cell_.build.data.name;
+                std::set<std::string> taken;
+                for (const GeneratedClockSpec &spec : cell_.generated_clocks)
+                {
+                    LibertyGeneratedClockData data{.name = spec.name};
+                    const auto wrong = [&](int line, const std::string &why) { error(bad_value_id, line, std::format("generated_clock {} of cell {} {}", spec.name, cell, why)); };
+                    if (spec.name.empty())
+                        wrong(spec.line, "needs a name");
+                    else if (!taken.insert(spec.name).second)
+                        wrong(spec.line, "is there twice");
+                    for (const Attribute &a : spec.attributes)
+                    {
+                        // Lists come as one string or as several values.
+                        std::string all;
+                        for (const std::string &value : a.values)
+                            all += (all.empty() ? "" : ", ") + value;
+                        if (a.name == "clock_pin" || a.name == "master_pin")
+                        {
+                            std::vector<std::string> pins;
+                            const std::vector<std::string> names = split_names(a.values[0]);
+                            if (names.empty())
+                                wrong(a.line, std::format("has an empty {}", a.name));
+                            for (const std::string &name : names)
+                            {
+                                const std::vector<int> found = resolve(name);
+                                if (found.empty())
+                                    error(unknown_pin_id, a.line, std::format("{} {} of generated_clock {} isn't a pin of cell {}", a.name, name, spec.name, cell));
+                                for (const int pin : found)
+                                    pins.push_back(cell_.build.pins[static_cast<std::size_t>(pin)].name);
+                            }
+                            if (a.name == "clock_pin")
+                                data.clock_pins = std::move(pins);
+                            else if (pins.size() > 1)
+                                wrong(a.line, "has several master pins");
+                            else if (!pins.empty())
+                                data.master_pin = pins.front();
+                        }
+                        else if (a.name == "divided_by" || a.name == "multiplied_by")
+                        {
+                            if (const auto n = number(a.values[0], a.line, a.name))
+                            {
+                                if (*n < 1 || *n > 1e6 || *n != std::floor(*n))
+                                    wrong(a.line, std::format("has {} {}, which isn't a whole number from 1", a.name, a.values[0]));
+                                else
+                                    (a.name == "divided_by" ? data.divided_by : data.multiplied_by) = static_cast<int>(*n);
+                            }
+                        }
+                        else if (a.name == "invert")
+                        {
+                            if (const auto b = boolean(a.values[0], a.line, a.name))
+                                data.invert = *b;
+                        }
+                        else if (a.name == "duty_cycle")
+                        {
+                            if (const auto n = number(a.values[0], a.line, a.name))
+                            {
+                                if (!(*n > 0 && *n < 100))
+                                    wrong(a.line, "has a duty_cycle that isn't between 0 and 100");
+                                else
+                                    data.duty_cycle = *n;
+                            }
+                        }
+                        else if (a.name == "edges")
+                        {
+                            if (const auto edges = numbers(all, a.line, a.name))
+                            {
+                                bool good = edges->size() >= 3 && edges->size() % 2 == 1 && edges->front() >= 1 && edges->back() <= 1e6;
+                                for (std::size_t i = 0; i < edges->size(); ++i)
+                                    good = good && (*edges)[i] == std::floor((*edges)[i]) && (i == 0 || (*edges)[i] >= (*edges)[i - 1]);
+                                if (!good)
+                                    wrong(a.line, "needs an odd number of edges, 3 or more, whole numbers from 1 that don't go down");
+                                else
+                                    data.edges.assign(edges->begin(), edges->end());
+                            }
+                        }
+                        else if (a.name == "shifts")
+                        {
+                            if (const auto shifts = numbers(all, a.line, a.name))
+                                for (const double shift : *shifts)
+                                    data.shifts.push_back(shift * library_->data.time_unit);
+                        }
+                        else
+                            unsupported("generated_clock", a.name);
+                    }
+                    const auto given = [&](std::string_view name) { return std::ranges::find(spec.attributes, name, &Attribute::name) != spec.attributes.end(); };
+                    if (!given("clock_pin") || !given("master_pin"))
+                        wrong(spec.line, "needs a clock_pin and a master_pin");
+                    if (given("divided_by") + given("multiplied_by") + given("edges") > 1)
+                        wrong(spec.line, "has more than one of divided_by, multiplied_by and edges");
+                    if (given("duty_cycle") && !given("multiplied_by"))
+                        wrong(spec.line, "has a duty_cycle without multiplied_by");
+                    if (given("shifts") && data.shifts.size() != data.edges.size())
+                        wrong(spec.line, "needs a shift for each of its edges");
+                    cell_.build.generated_clocks.push_back(std::move(data));
                 }
             }
 

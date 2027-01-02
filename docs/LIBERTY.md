@@ -43,7 +43,7 @@ SI. Fields of type time and capacitance read in user units; plain numbers
 |---|---|---|---|
 | `LibertyLibrary` | `liberty_library:NAME` | | `cells`, `voltages`, `operating_conditions`, `wire_loads`, `wire_load_selections`, `driver_waveforms`, `ocv_derates` |
 | `LibertyVoltage` | `liberty_voltage:LIB/NAME` | LibertyLibrary | |
-| `LibertyCell` | `liberty_cell:LIB/CELL` | LibertyLibrary | `pins`, `pin_groups`, `pg_pins`, `arcs`, `sequentials`, `modes`, `ocv_derates` |
+| `LibertyCell` | `liberty_cell:LIB/CELL` | LibertyLibrary | `pins`, `pin_groups`, `pg_pins`, `arcs`, `sequentials`, `modes`, `generated_clocks`, `ocv_derates` |
 | `LibertyPin` | `liberty_pin:LIB/CELL/PIN` | LibertyCell | `tables`, `ccsn_stages` |
 | `LibertyPinGroup` | `liberty_pin_group:LIB/CELL/NAME` | LibertyCell | |
 | `LibertyPgPin` | `liberty_pg_pin:LIB/CELL/NAME` | LibertyCell | |
@@ -53,6 +53,7 @@ SI. Fields of type time and capacitance read in user units; plain numbers
 | `LibertyOcvDerate` | `liberty_ocv_derate:<N>` | LibertyLibrary or LibertyCell (one of them) | `tables` |
 | `LibertySequential` | `liberty_sequential:LIB/CELL/NAME` | LibertyCell | |
 | `LibertyMode` | `liberty_mode:LIB/CELL/NAME` | LibertyCell | |
+| `LibertyGeneratedClock` | `liberty_generated_clock:LIB/CELL/NAME` | LibertyCell | |
 | `LibertyOperatingConditions` | `liberty_operating_conditions:LIB/NAME` | LibertyLibrary | |
 | `LibertyWireLoad` | `liberty_wire_load:LIB/NAME` | LibertyLibrary | |
 | `LibertyWireLoadSelection` | `liberty_wire_load_selection:LIB/NAME` | LibertyLibrary | |
@@ -303,6 +304,21 @@ names is there too, without a `when`.
 | `name` | string | |
 | `values`, `whens`, `sdf_conds` | lists of strings | Each `mode_value`, its `when` and its `sdf_cond`, in the same order |
 
+### LibertyGeneratedClock
+
+A `generated_clock` group: a clock that the cell makes from the one at another of its pins, such as a divider or a PLL.
+
+| Field | Type | |
+|---|---|---|
+| `name` | string | |
+| `clock_pins` | list of strings | `clock_pin`: where the clock is, a bus by its bits |
+| `master_pin` | string | The pin with the clock that it is made from |
+| `divided_by`, `multiplied_by` | integer | 0 when not given. At most one of these and `edges` is given; with none, the clock has its master's edges |
+| `invert` | bool | |
+| `duty_cycle` | number | In percent, with `multiplied_by` |
+| `edges` | list of integers | The master's edges that make its own, 1 for its first rising one |
+| `shifts` | list of times | How much later than each of these edges; empty when not given |
+
 ### LibertyOperatingConditions
 
 | Field | Type | |
@@ -344,7 +360,7 @@ info messages are printed.
 | `LIB-009` | error | A unit attribute (`time_unit`, `capacitive_load_unit`, `voltage_unit`, `current_unit`, `pulling_resistance_unit`, `leakage_power_unit`, `distance_unit`) isn't a unit of its quantity. | Use a unit such as `1ns`, `(1, pf)`, `1V`, `1mA`, `1kohm`, `1nW` or `1um`. |
 | `LIB-010` | error | A `related_pin`, `related_bus_pins` or `related_output_pin` names no pin, bus or bundle of the cell, or a pin group in a bus names no bit of it. | Fix the pin name. |
 | `LIB-011` | error | One `read_liberty` call reads two libraries of the same name (the same file twice, or two files with the same library name). A library already loaded isn't an error: the new one replaces it (`LIB-017`). | Read one of them. |
-| `LIB-012` | error | A value is of the wrong kind: not a number, not `true`/`false`, an unknown `direction`, `timing_type` or `timing_sense`, a bus with an unknown `bus_type`, or a file with no `library` group; an unknown `sigma_type`, `rf_type`, `derate_type` or `path_type`; an `ocv_derate_factors` without all three of those; or an `ocv_derate` with no `ocv_derate_factors`; a CCS noise stage with `is_needed` true and no `is_inverting`, an unknown `stage_type`, an `input_ccb` or `output_ccb` without a name, or a first stage (or input CCB) on an output pin or a last stage (or output CCB) on an input pin; a `hyperbolic_noise_*` group without all three coefficients; or a `tied_off` timing group with the I-V curve of the other level, or with noise immunity or propagation tables; a `voltage_map` without a name and voltage, or given twice; an unknown `pg_type`, `level_shifter_type` or `switch_cell_type`; a voltage range without two numbers; a `retention_pin` with an unknown class or a disable value other than 0 or 1; or a `related_bias_pin` that isn't a well pg_pin; or a timing group whose `mode` lacks the mode or its value, or that has two different ones. | Fix the value at the line given. |
+| `LIB-012` | error | A value is of the wrong kind: not a number, not `true`/`false`, an unknown `direction`, `timing_type` or `timing_sense`, a bus with an unknown `bus_type`, or a file with no `library` group; an unknown `sigma_type`, `rf_type`, `derate_type` or `path_type`; an `ocv_derate_factors` without all three of those; or an `ocv_derate` with no `ocv_derate_factors`; a CCS noise stage with `is_needed` true and no `is_inverting`, an unknown `stage_type`, an `input_ccb` or `output_ccb` without a name, or a first stage (or input CCB) on an output pin or a last stage (or output CCB) on an input pin; a `hyperbolic_noise_*` group without all three coefficients; or a `tied_off` timing group with the I-V curve of the other level, or with noise immunity or propagation tables; a `voltage_map` without a name and voltage, or given twice; an unknown `pg_type`, `level_shifter_type` or `switch_cell_type`; a voltage range without two numbers; a `retention_pin` with an unknown class or a disable value other than 0 or 1; or a `related_bias_pin` that isn't a well pg_pin; or a timing group whose `mode` lacks the mode or its value, or that has two different ones; or a `generated_clock` without a name, `clock_pin` or `master_pin`, with more than one of `divided_by`, `multiplied_by` and `edges`, or with values that they can't have. | Fix the value at the line given. |
 | `LIB-013` | error | Layout Engine refused one of a library's objects while it was being made (an internal error). Nothing is made. | Report it with the library file. |
 | `LIB-014` | error | A Boolean expression (`function`, `three_state`, `state_function`, `power_down_function`, `when`, or an ff, latch or bank attribute) doesn't parse, or is nested more than 1000 deep. | Fix the expression at the line given; names starting with a digit must be quoted. |
 | `LIB-015` | error | An expression names something that isn't a pin, state variable or internal node of the cell (a pg pin, for `power_down_function`), or names a whole bus where one bit is meant; or a statetable input node isn't one; or a pin's `driver_waveform*` names a `normalized_driver_waveform` the library doesn't define; or `ocv_derate_group`, `ocv_derate_distance_group` or their library defaults name no `ocv_derate` group of the cell or library; or `active_input_ccb`, `active_output_ccb` or `propagating_ccb` names no `input_ccb` or `output_ccb` of the cell; or a `voltage_name` or signal level isn't in the library's `voltage_map`; or `related_power_pin`, `related_ground_pin` or `related_bias_pin` names no pg_pin of the cell. | Fix the name. |

@@ -141,16 +141,21 @@ namespace le::liberty
             }
         std::vector<LibertySequentialData> sequentials;
         std::vector<LibertyModeData> modes;
+        std::vector<LibertyGeneratedClockData> generated_clocks;
         for (std::size_t c = 0; c < build.cells.size(); ++c)
         {
             for (auto &seq : build.cells[c].sequentials)
                 seq.cell = (*cell_ids)[c], sequentials.push_back(std::move(seq));
             for (auto &mode : build.cells[c].modes)
                 mode.cell = (*cell_ids)[c], modes.push_back(std::move(mode));
+            for (auto &clock : build.cells[c].generated_clocks)
+                clock.cell = (*cell_ids)[c], generated_clocks.push_back(std::move(clock));
         }
         if (auto r = view.create_liberty_sequential_batch(std::move(sequentials)); !r)
             return undo(r.error());
         if (auto r = view.create_liberty_mode_batch(std::move(modes)); !r)
+            return undo(r.error());
+        if (auto r = view.create_liberty_generated_clock_batch(std::move(generated_clocks)); !r)
             return undo(r.error());
         // ocv_derate groups (the library's, then each cell's), then their tables.
         std::vector<LibertyOcvDerateData> derates;

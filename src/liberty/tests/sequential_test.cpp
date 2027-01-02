@@ -346,6 +346,63 @@ TEST(LibertySequential, BadModes)
     }
 }
 
+TEST(LibertySequential, GeneratedClocks)
+{
+    BuildResult result = build(library(R"x(
+  type (two) { base_type : array; data_type : bit; bit_width : 2; bit_from : 1; bit_to : 0; }
+  cell (PLL) {
+    generated_clock (half) { clock_pin : "CK2 P"; master_pin : CK; divided_by : 2; invert : true; }
+    generated_clock (fast) { clock_pin : "CK4"; master_pin : "CK"; multiplied_by : 4; duty_cycle : 40.0; }
+    generated_clock (made) { clock_pin : CK3; master_pin : CK; edges (1, 3, 5); shifts ("0.5, -0.5, 0.0"); }
+    generated_clock (same) { clock_pin : CK3; master_pin : CK; }
+    pin (CK) { direction : input; clock : true; }
+    pin (CK2) { direction : output; }
+    pin (CK3) { direction : output; }
+    pin (CK4) { direction : output; }
+    bus (P) { bus_type : two; direction : output; }
+  })x"));
+    const CellBuild &c = cell(result, "PLL");
+    ASSERT_EQ(c.generated_clocks.size(), 4u);
+    const le::LibertyGeneratedClockData &half = c.generated_clocks[0], &fast = c.generated_clocks[1], &made = c.generated_clocks[2], &same = c.generated_clocks[3];
+    EXPECT_EQ(half.name, "half");
+    EXPECT_EQ(half.clock_pins, (std::vector<std::string>{"CK2", "P[1]", "P[0]"}));
+    EXPECT_EQ(half.master_pin, "CK");
+    EXPECT_EQ(half.divided_by, 2);
+    EXPECT_TRUE(half.invert);
+    EXPECT_FALSE(half.duty_cycle);
+    EXPECT_EQ(fast.multiplied_by, 4);
+    EXPECT_EQ(fast.duty_cycle, 40.0);
+    EXPECT_FALSE(fast.invert);
+    EXPECT_EQ(made.edges, (std::vector<int>{1, 3, 5}));
+    ASSERT_EQ(made.shifts.size(), 3u);
+    EXPECT_DOUBLE_EQ(made.shifts[0], 0.5e-9);
+    EXPECT_DOUBLE_EQ(made.shifts[1], -0.5e-9);
+    EXPECT_EQ(same.divided_by + same.multiplied_by, 0);
+    EXPECT_TRUE(same.edges.empty());
+}
+
+TEST(LibertySequential, BadGeneratedClocks)
+{
+    const auto ids = [](const std::string &clocks)
+    {
+        return error_ids(le::liberty::build_text(library("cell (M) { " + clocks + " pin (A) { direction : input; } pin (B) { direction : input; } pin (Z) { direction : output; } }"), "t.lib"));
+    };
+    const std::string pins = "clock_pin : Z; master_pin : A; ";
+    EXPECT_EQ(ids("generated_clock (g) { " + pins + "}"), std::vector<std::string>{});
+    for (const char *wrong : {"divided_by : 0;", "divided_by : 2.5;", "multiplied_by : x;", "divided_by : 2; multiplied_by : 2;", "divided_by : 2; edges (1, 3, 5);", "duty_cycle : 50;",
+                              "multiplied_by : 2; duty_cycle : 100;", "edges (1, 3);", "edges (0, 1, 2);", "edges (3, 1, 5);", "shifts (1, 1, 1);", "edges (1, 3, 5); shifts (1, 1);", "invert : maybe;"})
+        EXPECT_EQ(ids("generated_clock (g) { " + pins + wrong + " }"), (std::vector<std::string>{"LIB-012"})) << wrong;
+    EXPECT_EQ(ids("generated_clock () { " + pins + "}"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { " + pins + "} generated_clock (g) { " + pins + "}"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : Z; }"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { master_pin : A; }"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : Z; master_pin : \"\"; }"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : \" \"; master_pin : A; }"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : Z; master_pin : \"A B\"; }"), (std::vector<std::string>{"LIB-012"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : Y; master_pin : A; }"), (std::vector<std::string>{"LIB-010"}));
+    EXPECT_EQ(ids("generated_clock (g) { clock_pin : Z; master_pin : Y; }"), (std::vector<std::string>{"LIB-010"}));
+}
+
 // timing_sense left out of a combinational arc comes from the function;
 // a sense the library gives is kept.
 TEST(LibertySequential, InferredUnateness)

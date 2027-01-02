@@ -717,6 +717,60 @@ TEST(LibertyCompiled, AnArcsModeIsAnIndexIntoItsCells)
     EXPECT_EQ(c.arcs[2].mode, -1);
 }
 
+// Each thing a compiled generated clock is made from, changed alone.
+TEST(LibertyCompiled, AGeneratedClockFollowsItsObject)
+{
+    le::Session session;
+    create(session, build(library(R"(
+  cell (D) {
+    generated_clock (half) { clock_pin : Z; master_pin : A; divided_by : 2; }
+    pin (A) { direction : input; }
+    pin (B) { direction : input; }
+    pin (Z) { direction : output; }
+    pin (Y) { direction : output; }
+  })")));
+    const auto clock = [&] { return session.read().liberty_libraries()->library("t")->cell("D")->generated_clocks.at(0); };
+    le::liberty::CompiledGeneratedClock expected{.name = "half", .pins = {2}, .master_pin = 0, .divided_by = 2};
+    EXPECT_EQ(clock(), expected);
+    le::LibertyGeneratedClockId id;
+    {
+        const le::ReadView view = session.read();
+        id = view.root().get_liberty_cell_generated_clocks(view.root().get_liberty_library_cells(view.root().get_liberty_library_ids()[0])[0]).at(0);
+    }
+    const auto change = [&](const le::LibertyGeneratedClockChanges &changes)
+    {
+        le::WriteView view = session.write();
+        EXPECT_TRUE(view.update_liberty_generated_clock(id, changes));
+    };
+    change({.clock_pins = std::vector<std::string>{"Y", "Z"}});
+    expected.pins = {3, 2};
+    EXPECT_EQ(clock(), expected);
+    change({.master_pin = "B"});
+    expected.master_pin = 1;
+    EXPECT_EQ(clock(), expected);
+    change({.divided_by = 4});
+    expected.divided_by = 4;
+    EXPECT_EQ(clock(), expected);
+    change({.multiplied_by = 3});
+    expected.multiplied_by = 3;
+    EXPECT_EQ(clock(), expected);
+    change({.invert = true});
+    expected.invert = true;
+    EXPECT_EQ(clock(), expected);
+    change({.duty_cycle = 30.0});
+    expected.duty_cycle = 30.0;
+    EXPECT_EQ(clock(), expected);
+    change({.edges = std::vector<int>{1, 2, 3}});
+    expected.edges = {1, 2, 3};
+    EXPECT_EQ(clock(), expected);
+    change({.shifts = std::vector<double>{0, 1e-10, 0}});
+    expected.shifts = {0, 1e-10, 0};
+    EXPECT_EQ(clock(), expected);
+    le::WriteView view = session.write();
+    EXPECT_TRUE(view.delete_liberty_generated_clock(id));
+    EXPECT_TRUE(view.liberty_libraries()->library("t")->cell("D")->generated_clocks.empty());
+}
+
 // Changes of anything else leave them as they are.
 TEST(LibertyCompiled, OtherEditsDoNotCompileThemAgain)
 {

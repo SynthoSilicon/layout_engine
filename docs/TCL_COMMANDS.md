@@ -14,7 +14,7 @@ A `-filter` expression compares an object's properties: `.name =~ M* && .layer.n
 - [Abstract](#abstract) (35 commands)
 - [Layout](#layout) (58 commands)
 - [Schematic](#schematic) (57 commands)
-- [Liberty](#liberty) (18 commands)
+- [Liberty](#liberty) (19 commands)
 - [GUI](#gui) (48 commands)
 - [Settings](#settings) (34 commands)
 - [General](#general) (47 commands)
@@ -3288,7 +3288,7 @@ Writes an empty Verilog module for every design in -library (or the only library
 
 ## Liberty
 
-[`delete_liberty_library`](#delete_liberty_library), [`get_liberty_arcs`](#get_liberty_arcs), [`get_liberty_ccsn_stages`](#get_liberty_ccsn_stages), [`get_liberty_cells`](#get_liberty_cells), [`get_liberty_libraries`](#get_liberty_libraries), [`get_liberty_modes`](#get_liberty_modes), [`get_liberty_ocv_derates`](#get_liberty_ocv_derates), [`get_liberty_operating_conditions`](#get_liberty_operating_conditions), [`get_liberty_pg_pins`](#get_liberty_pg_pins), [`get_liberty_pin_groups`](#get_liberty_pin_groups), [`get_liberty_pins`](#get_liberty_pins), [`get_liberty_sequentials`](#get_liberty_sequentials), [`get_liberty_tables`](#get_liberty_tables), [`get_liberty_voltages`](#get_liberty_voltages), [`get_liberty_wire_load_selections`](#get_liberty_wire_load_selections), [`get_liberty_wire_loads`](#get_liberty_wire_loads), [`liberty_report`](#liberty_report), [`read_liberty`](#read_liberty)
+[`delete_liberty_library`](#delete_liberty_library), [`get_liberty_arcs`](#get_liberty_arcs), [`get_liberty_ccsn_stages`](#get_liberty_ccsn_stages), [`get_liberty_cells`](#get_liberty_cells), [`get_liberty_generated_clocks`](#get_liberty_generated_clocks), [`get_liberty_libraries`](#get_liberty_libraries), [`get_liberty_modes`](#get_liberty_modes), [`get_liberty_ocv_derates`](#get_liberty_ocv_derates), [`get_liberty_operating_conditions`](#get_liberty_operating_conditions), [`get_liberty_pg_pins`](#get_liberty_pg_pins), [`get_liberty_pin_groups`](#get_liberty_pin_groups), [`get_liberty_pins`](#get_liberty_pins), [`get_liberty_sequentials`](#get_liberty_sequentials), [`get_liberty_tables`](#get_liberty_tables), [`get_liberty_voltages`](#get_liberty_voltages), [`get_liberty_wire_load_selections`](#get_liberty_wire_load_selections), [`get_liberty_wire_loads`](#get_liberty_wire_loads), [`liberty_report`](#liberty_report), [`read_liberty`](#read_liberty)
 
 ### delete_liberty_library
 
@@ -3327,6 +3327,18 @@ Returns the LibertyCcsnStage objects matching the given names and filters, as to
 `get_liberty_cells [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
 
 Returns the LibertyCell objects matching the given names and filters, as tokens. LibertyCell: A library cell
+
+| Flag | Type | Required | Description |
+| --- | --- | --- | --- |
+| `<name-expr>` | `str` | no | Pattern (Tcl glob) matched against name - several match any of them |
+| `-of` | `token...` | no | Search only within these objects (tokens; an empty list is an error) - the current view if omitted |
+| `-filter` | `expr` | no | Keep only objects matching this expression over their properties, e.g. .name =~ M* && .type != {} (where {} is the empty string) |
+
+### get_liberty_generated_clocks
+
+`get_liberty_generated_clocks [<name-expr>...] [-of <token>...] [-filter <expr>] [-help]`
+
+Returns the LibertyGeneratedClock objects matching the given names and filters, as tokens. LibertyGeneratedClock: A cell's generated_clock group: a clock that it makes from the one at another of its pins
 
 | Flag | Type | Required | Description |
 | --- | --- | --- | --- |

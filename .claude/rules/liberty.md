@@ -87,6 +87,7 @@ Modes: `CompiledCell::modes` has a cell's `mode_definition` groups, and an arc's
 `mode` and `mode_value` are indices into them (-1: an arc of every mode). The
 builder adds the modes that only an arc names (`define_mode`). Arcs can differ in
 nothing but their mode, so whatever matches arcs between cells has to compare it.
+`CompiledCell::generated_clocks` has the clocks a cell makes (`generated_clock`).
 
 Functions and sequentials: the expressions are
 `src/io`'s `Function`. The builder checks every

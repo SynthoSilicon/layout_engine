@@ -263,6 +263,7 @@ namespace le::liberty
         case LibertyTable:
         case LibertySequential:
         case LibertyMode:
+        case LibertyGeneratedClock:
         case LibertyOcvDerate:
         case LibertyCcsnStage:
         case LibertyVoltage:
@@ -514,6 +515,23 @@ namespace le::liberty
                     for (std::size_t i = 0; i < mode->values.size(); ++i)
                         compiled.values.push_back({mode->values[i], i < mode->whens.size() ? mode->whens[i] : std::string()});
                     cell.modes.push_back(std::move(compiled));
+                }
+            for (LibertyGeneratedClockId clock_id : root.get_liberty_cell_generated_clocks(cell_id))
+                if (const LibertyGeneratedClockData *clock = root.get_liberty_generated_clock(clock_id))
+                {
+                    CompiledGeneratedClock compiled{.name = clock->name,
+                                                    .pins = {},
+                                                    .master_pin = cell.pin(clock->master_pin),
+                                                    .divided_by = clock->divided_by,
+                                                    .multiplied_by = clock->multiplied_by,
+                                                    .invert = clock->invert,
+                                                    .duty_cycle = clock->duty_cycle,
+                                                    .edges = {clock->edges.begin(), clock->edges.end()},
+                                                    .shifts = {clock->shifts.begin(), clock->shifts.end()}};
+                    for (const std::string &pin : clock->clock_pins)
+                        if (const int index = cell.pin(pin); index >= 0)
+                            compiled.pins.push_back(index);
+                    cell.generated_clocks.push_back(std::move(compiled));
                 }
             for (LibertyArcId arc_id : root.get_liberty_cell_arcs(cell_id))
             {
