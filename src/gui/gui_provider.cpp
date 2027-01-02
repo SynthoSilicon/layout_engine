@@ -382,6 +382,7 @@ namespace le::gui
         }
         schematic_.selected.clear();
         schematic_.knows_registers = !view.cell_logic().empty();
+        schematic_.joins_buses = view.schematic_contents().joins_buses();
         for (const SelectedObject &selected : view.selection())
             if (const auto *object = std::get_if<SchematicObject>(&selected); object && exists(root, *object))
                 schematic_.selected.push_back(*object);

@@ -64,8 +64,8 @@ namespace le::schematic
             groups_.clear();
             joins_buses_ = false;
         }
-        /// @brief Draws bits of a bus that lead to the same symbols as one
-        /// port, pin and wire.
+        /// @brief Draws the bits of a bus as one port, pin and wire, with
+        /// branches where some go elsewhere.
         void set_joins_buses(bool joins) { joins_buses_ = joins; }
         bool joins_buses() const { return joins_buses_; }
 

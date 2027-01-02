@@ -8,6 +8,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -102,16 +103,25 @@ namespace le::schematic
                 std::vector<NetId> nets;
                 NetId name;
                 std::string tied_to; // it is a constant or a supply
-                std::uint32_t index = 0; // in the level's nets
-                bool used = false;
-                std::vector<std::uint32_t> bits; // it is drawn with these, the first for all
-                std::uint32_t drawn_as = 0; // the first of its bits, else itself
+                bool on_path = false; // drawn on its own
             };
             struct Signals
             {
                 SchematicId schematic;
                 std::vector<Signal> all;
                 std::unordered_map<NetId, std::uint32_t> of;
+
+                std::uint32_t index_of(const Signal &signal) const { return static_cast<std::uint32_t>(&signal - all.data()); }
+            };
+            // The signals of a wire's bits, from left to right as names have
+            // them: d[7:0] starts with d[7].
+            using Bits = std::vector<std::uint32_t>;
+            // A pin of a level's graph, and the wire it is on.
+            struct End
+            {
+                Bits bits;
+                GridPin at;
+                std::vector<std::string> names; // what the symbol calls each bit
             };
 
             Signal *signal_of(Signals &signals, NetId net) const
@@ -122,7 +132,7 @@ namespace le::schematic
                 if (const auto it = signals.of.find(net); it != signals.of.end())
                     return &signals.all[it->second];
                 const std::uint32_t at = static_cast<std::uint32_t>(signals.all.size());
-                Signal signal{.nets = {net}, .drawn_as = at};
+                Signal signal{.nets = {net}};
                 signals.of.emplace(net, at);
                 const auto add = [&](NetId other)
                 {
@@ -432,19 +442,27 @@ namespace le::schematic
                 {
                     const std::optional<BitName> bit = bit_name(root_.get_instance(member)->name, true);
                     buses.insert(bit ? bit->base : "");
+                }
+                const bool is_bus = buses.size() == 1 && !buses.contains("");
+                const std::set<PinId> taken = is_bus ? merge_members(symbol, nets, members, signals, occurrence) : std::set<PinId>{};
+                for (const InstanceId member : members)
+                {
+                    const std::optional<BitName> bit = bit_name(root_.get_instance(member)->name, true);
                     SceneSymbol each{.instance = member};
                     std::vector<NetId> each_nets;
                     add_pins(each, each_nets);
                     for (std::size_t i = 0; i < each.pins.size(); ++i)
                     {
                         ScenePin &pin = each.pins[i];
+                        if (taken.contains(pin.pin))
+                            continue;
                         const auto [it, added] = found.emplace((pin.side == Side::RIGHT ? ">" : "<") + pin.name, names.size());
                         if (added)
                             names.push_back({pin.name, {}});
                         Name &name = names[it->second].second;
                         const Signal *signal = signal_of(signals, each_nets[i]);
                         const std::string tied_to = signal && !signal->tied_to.empty() ? signal->tied_to : pin.tied_to;
-                        const std::pair<NetId, std::string> key{signal && tied_to.empty() ? signals.all[signal->drawn_as].name : NetId{}, tied_to};
+                        const std::pair<NetId, std::string> key{signal && tied_to.empty() ? signal->name : NetId{}, tied_to};
                         const auto [on, first] = name.on.try_emplace(key, pin);
                         if (first)
                             name.net.emplace(key, each_nets[i]);
@@ -453,7 +471,6 @@ namespace le::schematic
                         name.bits[key].push_back(pin.name + "[" + std::to_string(bit ? bit->index : 0) + "]");
                     }
                 }
-                const bool is_bus = buses.size() == 1 && !buses.contains("");
                 for (auto &[text, name] : names)
                 {
                     const std::size_t first_pin = symbol.pins.size();
@@ -532,93 +549,118 @@ namespace le::schematic
 
             bool is_open(const Occurrence &occurrence, InstanceId instance) const { return contents_.is_open({instance, occurrence}) && inside(root_, instance).valid(); }
 
-            // Finds the signals that are drawn as one wire: those that lead to
-            // the same pins of the same symbols, where the bits of a bus are
-            // one pin and one port. None that the path takes.
-            void join_bits(Signals &signals, const Occurrence &occurrence, const std::vector<PortId> &ports,
-                           const std::unordered_map<InstanceId, std::vector<InstanceId>> &group_at, const std::unordered_set<PinId> &on_path) const
+            // Whether a Schematic has the bus `base` as [0:7], not [7:0].
+            bool ascends(SchematicId schematic, const std::string &base) const
             {
-                enum : std::uint8_t
-                {
-                    PORT,
-                    PORT_BUS,
-                    PIN,
-                    PATH,
-                };
-                using End = std::tuple<std::uint8_t, std::uint32_t, std::string>;
-                using Ends = std::map<End, std::uint32_t>; // with how often each is there
-                std::vector<Ends> ends;
-                const auto add = [&](NetId net, End end)
-                {
-                    const Signal *signal = signal_of(signals, net);
-                    if (!signal || !signal->tied_to.empty())
-                        return;
-                    ends.resize(signals.all.size());
-                    ++ends[static_cast<std::size_t>(signal - signals.all.data())][std::move(end)];
-                };
-                for (const PortId port : ports)
-                {
-                    const std::string &name = root_.get_port(port)->name;
-                    const std::optional<BitName> bit = occurrence.empty() ? bit_name(name) : std::nullopt;
-                    add(port_net(root_, port), bit ? End{PORT_BUS, is_output(root_.get_port(port)->direction), bit->base} : End{PORT, 0, name});
-                }
-                std::unordered_map<InstanceId, InstanceId> symbol_of;
-                for (const auto &[first, members] : group_at)
-                    for (const InstanceId member : members)
-                        symbol_of.emplace(member, first);
-                for (const InstanceId instance : contents_.instances(occurrence))
-                {
-                    const InstanceData *data = root_.get_instance(instance);
-                    if (!data || data->schematic != signals.schematic)
-                        continue;
-                    const auto group = symbol_of.find(instance);
-                    const bool takes_bits = group == symbol_of.end() && !is_open(occurrence, instance);
-                    for (const PinId pin : root_.get_instance_pins(instance))
-                    {
-                        const PinData &on = *root_.get_pin(pin);
-                        const std::optional<BitName> bit = takes_bits ? bit_name(on.name) : std::nullopt;
-                        // `[` keeps the bus d apart from a pin of that name.
-                        add(on.net, {PIN, (group == symbol_of.end() ? instance : group->second).index, bit ? bit->base + "[" : on.name});
-                        if (on_path.contains(pin))
-                            add(on.net, {PATH, pin.index, ""});
-                    }
-                }
-                std::map<Ends, std::vector<std::uint32_t>> alike;
-                for (std::uint32_t i = 0; i < ends.size(); ++i)
-                    if (!ends[i].empty())
-                        alike[std::move(ends[i])].push_back(i);
-                for (const auto &[key, bits] : alike)
-                {
-                    if (bits.size() < 2)
-                        continue;
-                    for (const std::uint32_t bit : bits)
-                        signals.all[bit].drawn_as = bits.front();
-                    signals.all[bits.front()].bits = bits;
-                }
+                if (!root_.get_schematic(schematic))
+                    return false;
+                if (const PortBusData *ports = root_.get_port_bus(root_.get_port_bus_by_name(schematic, base)))
+                    return ports->msb < ports->lsb;
+                const NetBusData *nets = root_.get_net_bus(root_.get_net_bus_by_name(schematic, base));
+                return nets && nets->msb < nets->lsb;
             }
 
-            // Makes the pins that are bits of a bus one, where their nets are.
+            // Whether a pin on `net` can be one of a bus's.
+            bool takes_bit(Signals &signals, NetId net) const
+            {
+                const Signal *signal = signal_of(signals, net);
+                return signal && signal->tied_to.empty() && !signal->on_path;
+            }
+
+            // The bits of a register have one pin for each name whose nets
+            // differ, its bits from left to right. Not for what controls the
+            // register: how many clocks it has is to be seen. Returns the
+            // members' pins that are in them.
+            std::set<PinId> merge_members(SceneSymbol &symbol, std::vector<NetId> &nets, const std::vector<InstanceId> &members, Signals &signals, const Occurrence &occurrence) const
+            {
+                struct Bit
+                {
+                    unsigned index = 0;
+                    ScenePin pin;
+                    NetId net;
+                };
+                std::map<std::pair<Side, std::string>, std::vector<Bit>> buses;
+                bool up = false; // as the nets of most such names are
+                for (const InstanceId member : members)
+                {
+                    const InstanceData &data = *root_.get_instance(member);
+                    const DesignData *design = root_.get_design(data.reference_design);
+                    const CellLogic *logic = design ? logic_of(design->name) : nullptr;
+                    SceneSymbol each{.instance = member};
+                    std::vector<NetId> each_nets;
+                    add_pins(each, each_nets);
+                    for (std::size_t i = 0; i < each.pins.size(); ++i)
+                    {
+                        const std::string &name = each.pins[i].name;
+                        if (!takes_bit(signals, each_nets[i]) || (logic && (name == logic->clock || logic->sets.contains(name) || logic->resets.contains(name))))
+                            continue;
+                        const unsigned index = bit_name(data.name, true)->index;
+                        if (const auto bit = bit_name(root_.get_net(each_nets[i])->name); bit && bit->index == index)
+                            up |= ascends(signals.schematic, bit->base);
+                        buses[{each.pins[i].side, name}].push_back({index, each.pins[i], each_nets[i]});
+                    }
+                }
+                std::set<PinId> taken;
+                for (auto &[key, bits] : buses)
+                {
+                    std::set<std::uint32_t> different;
+                    for (const Bit &bit : bits)
+                        different.insert(signals.index_of(*signal_of(signals, bit.net)));
+                    if (different.size() < 2)
+                        continue;
+                    std::ranges::stable_sort(bits, [&](const Bit &a, const Bit &b) { return up ? a.index < b.index : a.index > b.index; });
+                    ScenePin pin = bits.front().pin;
+                    pin.count = static_cast<std::uint32_t>(bits.size());
+                    std::vector<std::string> names;
+                    bool wired = false;
+                    for (const Bit &bit : bits)
+                    {
+                        taken.insert(bit.pin.pin);
+                        pin.bits.push_back(bit.pin.pin);
+                        names.push_back(pin.name + "[" + std::to_string(bit.index) + "]");
+                        wired = wired || pin_is_wired(signals, occurrence, members, bit.net, pin.side);
+                    }
+                    pin.member = bits_name(names).substr(pin.name.size());
+                    symbol.pins.push_back(std::move(pin));
+                    nets.push_back(wired ? bits.front().net : NetId{});
+                }
+                return taken;
+            }
+
+            // Makes the pins that are bits of a bus one, those tied to the same
+            // constant one, and those on no net. The path's stay.
             void merge_bits(SceneSymbol &symbol, std::vector<NetId> &nets, Signals &signals) const
             {
-                std::map<std::tuple<std::uint32_t, Side, std::string>, std::vector<std::size_t>> of_bus;
+                std::map<std::tuple<Side, std::string, bool, std::string>, std::vector<std::pair<unsigned, std::size_t>>> buses;
                 for (std::size_t i = 0; i < symbol.pins.size(); ++i)
                     if (const std::optional<BitName> bit = bit_name(symbol.pins[i].name))
-                        if (const Signal *signal = signal_of(signals, nets[i]); signal && !signals.all[signal->drawn_as].bits.empty())
-                            of_bus[{signal->drawn_as, symbol.pins[i].side, bit->base}].push_back(i);
+                    {
+                        const Signal *signal = signal_of(signals, nets[i]);
+                        if (!signal || !signal->on_path)
+                            buses[{symbol.pins[i].side, bit->base, signal && signal->tied_to.empty(), signal ? signal->tied_to : symbol.pins[i].tied_to}].emplace_back(bit->index, i);
+                    }
+                const SchematicId below = root_.get_design_schematic(root_.get_instance(symbol.instance)->reference_design);
                 std::vector<bool> gone(symbol.pins.size());
-                for (const auto &[key, bits] : of_bus)
+                for (auto &[key, bits] : buses)
                 {
                     if (bits.size() < 2)
                         continue;
-                    ScenePin &first = symbol.pins[bits.front()];
+                    std::ranges::sort(bits);
+                    const std::size_t at = bits.front().second;
+                    if (!ascends(below, std::get<1>(key)))
+                        std::ranges::reverse(bits);
+                    ScenePin one = symbol.pins[bits.front().second];
                     std::vector<std::string> names;
-                    for (const std::size_t bit : bits)
+                    for (const auto &[index, pin] : bits)
                     {
-                        names.push_back(symbol.pins[bit].name);
-                        first.bits.push_back(symbol.pins[bit].pin);
-                        gone[bit] = bit != bits.front();
+                        names.push_back(symbol.pins[pin].name);
+                        one.bits.push_back(symbol.pins[pin].pin);
+                        gone[pin] = true;
                     }
-                    first.name = range_name(names);
+                    one.name = bits_name(names);
+                    nets[at] = nets[bits.front().second];
+                    symbol.pins[at] = std::move(one);
+                    gone[at] = false;
                 }
                 std::size_t kept = 0;
                 for (std::size_t i = 0; i < gone.size(); ++i)
@@ -630,6 +672,238 @@ namespace le::schematic
                     }
                 symbol.pins.resize(kept);
                 nets.resize(kept);
+            }
+
+            // Draws the level's nets: one for each different `bits` of its ends,
+            // and a BUS_TAP where wires part from a bus or make one.
+            //
+            // Each signal that is in a bus has one that it comes from: one that
+            // is driven as a bus if there is any, else the largest. An end with
+            // other bits than that bus gets them from taps of the buses they
+            // come from, and from the wires of single signals.
+            void connect(SceneLevel &level, Signals &signals, std::vector<End> &ends, const Occurrence &occurrence, const std::unordered_set<PinId> &left_out) const
+            {
+                struct Part
+                {
+                    Bits bits;
+                    std::string name;
+                };
+                struct Bus
+                {
+                    Bits bits;
+                    std::vector<std::string> names; // as its driver, else its first end, calls them
+                    bool driven = false;
+                    std::vector<Part> parting, making;
+                };
+                std::vector<Bus> buses;
+                std::map<Bits, std::size_t> bus_of;
+                std::vector<char> is_single(signals.all.size()), is_driven(signals.all.size());
+                for (End &end : ends)
+                {
+                    // One signal on all bits is one wire.
+                    if (std::ranges::all_of(end.bits, [&](std::uint32_t bit) { return bit == end.bits.front(); }))
+                        end.bits.resize(1);
+                    const bool drives = end.at.side == Side::RIGHT;
+                    if (end.bits.size() == 1)
+                    {
+                        is_single[end.bits.front()] = 1;
+                        is_driven[end.bits.front()] |= drives;
+                        continue;
+                    }
+                    const auto [it, added] = bus_of.emplace(end.bits, buses.size());
+                    if (added)
+                        buses.push_back({.bits = end.bits, .names = end.names});
+                    Bus &bus = buses[it->second];
+                    if (drives && !bus.driven)
+                        bus.names = end.names;
+                    bus.driven |= drives;
+                }
+
+                // The bus that each signal comes from.
+                constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+                std::vector<std::size_t> order(buses.size()), home(signals.all.size(), kNone);
+                std::iota(order.begin(), order.end(), std::size_t{0});
+                std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b)
+                                         { return std::pair(buses[a].driven, buses[a].bits.size()) > std::pair(buses[b].driven, buses[b].bits.size()); });
+                for (const std::size_t bus : order)
+                    for (const std::uint32_t bit : buses[bus].bits)
+                        if (home[bit] == kNone)
+                            home[bit] = bus;
+
+                const auto net_names = [&](const Bits &bits)
+                {
+                    std::vector<std::string> names;
+                    for (const std::uint32_t bit : bits)
+                        names.push_back(root_.get_net(signals.all[bit].name)->name);
+                    return names;
+                };
+                const auto of_one_bus = [&](const std::vector<std::string> &names)
+                {
+                    const std::optional<BitName> first = bit_name(names.front());
+                    return first && std::ranges::all_of(names, [&](const std::string &name)
+                                                        {
+                                                            const std::optional<BitName> bit = bit_name(name);
+                                                            return bit && bit->base == first->base;
+                                                        });
+                };
+                const auto called = [](const Bus &bus, const std::vector<std::size_t> &places)
+                {
+                    std::vector<std::string> names;
+                    for (const std::size_t place : places)
+                        names.push_back(bus.names[place]);
+                    return names;
+                };
+                const auto single = [](Bits bits)
+                {
+                    if (std::ranges::all_of(bits, [&](std::uint32_t bit) { return bit == bits.front(); }))
+                        bits.resize(1);
+                    return bits;
+                };
+                // Named by the nets, when these are of one bus, else by what the
+                // bus's end calls its bits.
+                const auto part_from = [&](Bus &bus, const Bits &bits)
+                {
+                    if (std::ranges::any_of(bus.parting, [&](const Part &part) { return part.bits == bits; }))
+                        return;
+                    std::vector<std::string> names = net_names(bits);
+                    if (!of_one_bus(names))
+                    {
+                        std::vector<std::size_t> places;
+                        for (const std::uint32_t bit : bits)
+                            places.push_back(static_cast<std::size_t>(std::ranges::find(bus.bits, bit) - bus.bits.begin()));
+                        names = called(bus, places);
+                    }
+                    bus.parting.push_back({bits, bits_name(names)});
+                };
+                // `bits` go to `places` of `bus`: named by what its end calls
+                // these, with the nets where their numbers are others.
+                const auto make_of = [&](Bus &bus, const Bits &bits, const std::vector<std::size_t> &places)
+                {
+                    std::string name = bits_name(called(bus, places));
+                    Bits all;
+                    for (const std::size_t place : places)
+                        all.push_back(bus.bits[place]);
+                    if (const std::vector<std::string> nets = net_names(all); of_one_bus(nets))
+                    {
+                        const std::string net = bits_name(nets);
+                        name = net.substr(net.rfind('[')) == name.substr(std::min(name.rfind('['), name.size())) ? net : name + "=" + net;
+                    }
+                    (bus.driven ? bus.parting : bus.making).push_back({bits, name});
+                };
+
+                for (std::size_t b = 0; b < buses.size(); ++b)
+                {
+                    Bus &bus = buses[b];
+                    std::map<std::size_t, std::vector<std::size_t>> from; // places, by the bus they come from
+                    for (std::size_t place = 0; place < bus.bits.size(); ++place)
+                        if (home[bus.bits[place]] != b)
+                            from[home[bus.bits[place]]].push_back(place);
+                    for (const auto &[source, places] : from)
+                    {
+                        Bits bits;
+                        for (const std::size_t place : places)
+                            bits.push_back(bus.bits[place]);
+                        bits = single(std::move(bits));
+                        if (bits.size() == 1)
+                            is_single[bits.front()] = 1;
+                        else if (bits != buses[source].bits)
+                            part_from(buses[source], bits);
+                        if (bits != bus.bits)
+                            make_of(bus, bits, places);
+                    }
+                }
+                for (std::size_t b = 0; b < buses.size(); ++b)
+                {
+                    Bus &bus = buses[b];
+                    std::map<std::uint32_t, std::vector<std::size_t>> places;
+                    for (std::size_t place = 0; place < bus.bits.size(); ++place)
+                        if (home[bus.bits[place]] == b && is_single[bus.bits[place]])
+                            places[bus.bits[place]].push_back(place);
+                    for (const auto &[bit, at] : places)
+                        if (!bus.driven && is_driven[bit])
+                            make_of(bus, {bit}, at);
+                        else
+                            part_from(bus, {bit});
+                }
+
+                for (const Bus &bus : buses)
+                    for (const bool parts : {true, false})
+                        if (!(parts ? bus.parting : bus.making).empty())
+                            add_tap(level, ends, bus.bits, parts ? bus.parting : bus.making, parts);
+
+                std::map<Bits, std::uint32_t> net_of;
+                std::vector<char> counted(signals.all.size());
+                for (const End &end : ends)
+                {
+                    const auto [it, added] = net_of.emplace(end.bits, static_cast<std::uint32_t>(level.nets.size()));
+                    if (added)
+                    {
+                        level.nets.push_back(net_named(signals, end.bits));
+                        level.graph.nets.emplace_back();
+                    }
+                    level.graph.nets[it->second].pins.push_back(end.at);
+                }
+                // What isn't shown of a signal is said where it is driven, if
+                // that is in the drawing.
+                for (const bool driven : {true, false})
+                    for (const auto &[bits, net] : net_of)
+                        if (const bool has_driver = std::ranges::any_of(level.graph.nets[net].pins, [&](const GridPin &pin)
+                                                                        { return pin.side == Side::RIGHT && level.symbols[pin.node].kind != SymbolKind::BUS_TAP; });
+                            has_driver == driven)
+                            for (const std::uint32_t bit : std::set<std::uint32_t>(bits.begin(), bits.end()))
+                                find_not_shown(level.nets[net], signals.all[bit].nets, occurrence, left_out, !std::exchange(counted[bit], 1));
+            }
+
+            SceneNet net_named(const Signals &signals, const Bits &bits) const
+            {
+                SceneNet net;
+                std::vector<std::string> names;
+                std::set<std::uint32_t> seen;
+                for (const std::uint32_t bit : bits)
+                {
+                    const Signal &signal = signals.all[bit];
+                    names.push_back(root_.get_net(signal.name)->name);
+                    if (bits.size() > 1)
+                        net.bits.push_back(signal.name);
+                    if (!seen.insert(bit).second)
+                        continue;
+                    const std::size_t first = net.nets.size();
+                    net.nets.insert(net.nets.end(), signal.nets.begin(), signal.nets.end());
+                    std::swap(net.nets[first], *std::ranges::find(net.nets, signal.name));
+                }
+                net.net = net.nets.front();
+                net.name = bits_name(names);
+                return net;
+            }
+
+            // The symbol where `parts` leave the bus `bits`, to its right, or
+            // make it, to its left: the bus's pin halfway down the other side.
+            template <typename Part>
+            void add_tap(SceneLevel &level, std::vector<End> &ends, const Bits &bits, const std::vector<Part> &parts, bool leave) const
+            {
+                const std::uint32_t node = static_cast<std::uint32_t>(level.symbols.size());
+                const Side bus_side = leave ? Side::LEFT : Side::RIGHT;
+                const Side part_side = leave ? Side::RIGHT : Side::LEFT;
+                const int above = static_cast<int>(parts.size() / 2);
+                SceneSymbol symbol{.kind = SymbolKind::BUS_TAP};
+                symbol.pins.push_back({.side = bus_side, .row = above, .count = static_cast<std::uint32_t>(bits.size())});
+                ends.push_back({bits, {node, bus_side, above}, {}});
+                std::vector<const Part *> sorted;
+                for (const Part &part : parts)
+                    sorted.push_back(&part);
+                const auto place = [&](const Part *part) { return std::ranges::find(bits, part->bits.front()) - bits.begin(); };
+                std::ranges::stable_sort(sorted, {}, place);
+                std::size_t longest = 0;
+                for (int i = 0; const Part *part : sorted)
+                {
+                    const int row = i + (i >= above);
+                    ++i;
+                    longest = std::max(longest, part->name.size());
+                    symbol.pins.push_back({.side = part_side, .row = row, .count = static_cast<std::uint32_t>(part->bits.size()), .name = part->name});
+                    ends.push_back({part->bits, {node, part_side, row}, {}});
+                }
+                level.symbols.push_back(std::move(symbol));
+                level.graph.nodes.push_back({.width = text_width(longest) + 3, .rows = static_cast<int>(parts.size()) + 1});
             }
 
             // A register's bits may be cells of several sizes, and some with a
@@ -711,38 +985,23 @@ namespace le::schematic
                 SceneLevel level{.occurrence = occurrence, .schematic = schematic};
                 Signals signals{.schematic = schematic};
 
-                const auto connect = [&](NetId net, std::uint32_t node, ScenePin &pin)
+                std::vector<End> ends;
+                const auto add_end = [&](const std::vector<NetId> &nets, std::uint32_t node, ScenePin &pin, std::vector<std::string> names)
                 {
-                    Signal *signal = signal_of(signals, net);
-                    if (!signal)
-                        return;
-                    if (!signal->tied_to.empty())
+                    End end{.at = {node, pin.side, pin.row}, .names = std::move(names)};
+                    for (const NetId net : nets)
                     {
-                        pin.tied_to = signal->tied_to;
-                        return;
-                    }
-                    signal = &signals.all[signal->drawn_as];
-                    if (!signal->used)
-                    {
-                        signal->used = true;
-                        signal->index = static_cast<std::uint32_t>(level.nets.size());
-                        SceneNet drawn{.net = signal->name, .nets = signal->nets, .name = root_.get_net(signal->name)->name};
-                        std::ranges::iter_swap(drawn.nets.begin(), std::ranges::find(drawn.nets, drawn.net));
-                        std::vector<std::string> names;
-                        for (const std::uint32_t bit : signal->bits)
+                        const Signal *signal = signal_of(signals, net);
+                        if (!signal)
+                            return;
+                        if (!signal->tied_to.empty())
                         {
-                            const Signal &each = signals.all[bit];
-                            drawn.bits.push_back(each.name);
-                            names.push_back(root_.get_net(each.name)->name);
-                            if (&each != signal)
-                                drawn.nets.insert(drawn.nets.end(), each.nets.begin(), each.nets.end());
+                            pin.tied_to = signal->tied_to;
+                            return;
                         }
-                        if (!names.empty())
-                            drawn.name = range_name(names);
-                        level.nets.push_back(std::move(drawn));
-                        level.graph.nets.emplace_back();
+                        end.bits.push_back(signals.index_of(*signal));
                     }
-                    level.graph.nets[signal->index].pins.push_back({node, pin.side, pin.row});
+                    ends.push_back(std::move(end));
                 };
 
                 // Open blocks' pins that aren't shown.
@@ -765,6 +1024,10 @@ namespace le::schematic
                     if (pin.occurrence == occurrence)
                         path.push_back(pin.id);
                 const std::unordered_set<PinId> on_path(path.begin(), path.end());
+                for (const PinId pin : path)
+                    if (const PinData *data = root_.get_pin(pin))
+                        if (Signal *signal = signal_of(signals, data->net))
+                            signal->on_path = true;
 
                 // Each group's members that are there, by the first of them,
                 // and the others, which it stands for.
@@ -780,48 +1043,54 @@ namespace le::schematic
                     group_at.emplace(members.front(), std::move(members));
                 }
 
-                if (contents_.joins_buses())
-                    join_bits(signals, occurrence, ports, group_at, on_path);
-
                 // Each port's symbol: itself, or the bits of a bus.
                 std::vector<std::vector<PortId>> port_symbols;
-                std::map<std::tuple<std::uint32_t, std::string, bool>, std::size_t> of_bus;
+                std::map<std::pair<std::string, bool>, std::size_t> of_bus;
                 for (const PortId port : ports)
                 {
                     const PortData &data = *root_.get_port(port);
-                    if (const Signal *signal = signal_of(signals, port_net(root_, port)); occurrence.empty() && signal && !signals.all[signal->drawn_as].bits.empty())
-                        if (const std::optional<BitName> bit = bit_name(data.name))
+                    if (const std::optional<BitName> bit = bit_name(data.name); bit && occurrence.empty() && contents_.joins_buses() && takes_bit(signals, port_net(root_, port)))
+                    {
+                        const auto [it, first] = of_bus.try_emplace({bit->base, is_output(data.direction)}, port_symbols.size());
+                        if (!first)
                         {
-                            const auto [it, first] = of_bus.try_emplace({signal->drawn_as, bit->base, is_output(data.direction)}, port_symbols.size());
-                            if (!first)
-                            {
-                                port_symbols[it->second].push_back(port);
-                                continue;
-                            }
+                            port_symbols[it->second].push_back(port);
+                            continue;
                         }
+                    }
                     port_symbols.push_back({port});
                 }
-                const auto name_of = [&](const std::vector<PortId> &bits)
-                {
-                    std::vector<std::string> names;
-                    for (const PortId bit : bits)
-                        names.push_back(root_.get_port(bit)->name);
-                    return bits.size() == 1 ? names.front() : range_name(names);
-                };
+                std::vector<std::vector<std::string>> port_names;
                 std::size_t longest = 0;
-                for (const std::vector<PortId> &bits : port_symbols)
-                    longest = std::max(longest, name_of(bits).size());
-                for (const std::vector<PortId> &bits : port_symbols)
+                for (std::vector<PortId> &bits : port_symbols)
                 {
+                    const auto index = [&](PortId port) { return bit_name(root_.get_port(port)->name)->index; };
+                    if (bits.size() > 1)
+                    {
+                        std::ranges::sort(bits, {}, index);
+                        if (!ascends(schematic, bit_name(root_.get_port(bits.front())->name)->base))
+                            std::ranges::reverse(bits);
+                    }
+                    port_names.emplace_back();
+                    for (const PortId bit : bits)
+                        port_names.back().push_back(root_.get_port(bit)->name);
+                    longest = std::max(longest, bits_name(port_names.back()).size());
+                }
+                for (std::size_t i = 0; i < port_symbols.size(); ++i)
+                {
+                    const std::vector<PortId> &bits = port_symbols[i];
                     const PortId port = bits.front();
                     const PortData &data = *root_.get_port(port);
                     const bool output = is_output(data.direction);
                     const std::uint32_t node = static_cast<std::uint32_t>(level.symbols.size());
-                    SceneSymbol symbol{.kind = output ? SymbolKind::OUTPUT_PORT : SymbolKind::INPUT_PORT, .port = port, .name = name_of(bits)};
+                    SceneSymbol symbol{.kind = output ? SymbolKind::OUTPUT_PORT : SymbolKind::INPUT_PORT, .port = port, .name = bits_name(port_names[i])};
                     if (bits.size() > 1)
                         symbol.ports = bits;
                     symbol.pins.push_back({.side = output ? Side::LEFT : Side::RIGHT, .name = symbol.name});
-                    connect(port_net(root_, port), node, symbol.pins.back());
+                    std::vector<NetId> nets;
+                    for (const PortId bit : bits)
+                        nets.push_back(port_net(root_, bit));
+                    add_end(nets, node, symbol.pins.back(), port_names[i]);
                     level.symbols.push_back(std::move(symbol));
                     // All as wide, so that an open block's reach its edge.
                     level.graph.nodes.push_back({.width = text_width(longest) + 2, .rows = 1, .column = output ? Column::LAST : Column::FIRST});
@@ -886,15 +1155,28 @@ namespace le::schematic
                         shape_open_block(symbol, nets, box, left_out);
                     }
                     for (std::size_t i = 0; i < symbol.pins.size(); ++i)
-                        connect(nets[i], node, symbol.pins[i]);
+                    {
+                        ScenePin &pin = symbol.pins[i];
+                        if (pin.bits.empty() || !root_.get_net(nets[i]))
+                        {
+                            add_end({nets[i]}, node, pin, {pin.name});
+                            continue;
+                        }
+                        std::vector<NetId> on;
+                        std::vector<std::string> names;
+                        for (const PinId bit : pin.bits)
+                        {
+                            const PinData &data = *root_.get_pin(bit);
+                            on.push_back(data.net);
+                            names.push_back(pin.count > 1 ? data.name + "[" + std::to_string(bit_name(root_.get_instance(data.instance)->name, true)->index) + "]" : data.name);
+                        }
+                        add_end(on, node, pin, std::move(names));
+                    }
                     level.symbols.push_back(std::move(symbol));
                     level.graph.nodes.push_back(box);
                 }
 
-                for (const Signal &signal : signals.all)
-                    if (signal.used)
-                        find_not_shown(level.nets[signal.index], occurrence, left_out);
-
+                connect(level, signals, ends, occurrence, left_out);
                 level.graph.spine = spine(level, path);
                 GridOptions grid = options_.grid;
                 grid.one_group = !occurrence.empty();
@@ -904,19 +1186,22 @@ namespace le::schematic
                 return index;
             }
 
-            void find_not_shown(SceneNet &on, const Occurrence &occurrence, const std::unordered_set<PinId> &left_out) const
+            // Notes on `on` what isn't shown of one of its signals.
+            void find_not_shown(SceneNet &on, const std::vector<NetId> &nets, const Occurrence &occurrence, const std::unordered_set<PinId> &left_out, bool count) const
             {
                 const std::set<InstanceId> &shown = contents_.instances(occurrence);
-                for (const NetId net : on.nets)
+                for (const NetId net : nets)
                 {
                     for (const PinId pin : root_.get_net_pins(net))
                         if (const PinData *data = root_.get_pin(pin); data && (!shown.contains(data->instance) || left_out.contains(pin)))
-                            ++on.pins_not_shown;
+                        {
+                            on.leads_on = true;
+                            on.pins_not_shown += count;
+                        }
                     if (occurrence.empty())
                         for (const PortId port : net_ports(root_, net))
                             on.leads_on |= !contents_.ports().contains(port);
                 }
-                on.leads_on |= on.pins_not_shown > 0;
             }
 
             // A frame around the block's level, its pins at the level's port
@@ -981,6 +1266,44 @@ namespace le::schematic
     }
 
     std::string pin_label(const ScenePin &pin) { return pin.count > 1 && pin.member.empty() ? pin.name + " x" + std::to_string(pin.count) : pin.name + pin.member; }
+
+    TapWires tap_wires(const SceneLevel &level, std::size_t net)
+    {
+        TapWires wires;
+        for (const GridPin &pin : level.graph.nets[net].pins)
+        {
+            const SceneSymbol &symbol = level.symbols[pin.node];
+            if (symbol.kind != SymbolKind::BUS_TAP)
+                continue;
+            // The bus runs up and down one unit from its side, and each part
+            // leaves it at 45 degrees, away from the bus's own pin.
+            const GridPoint at = level.layout.nodes[pin.node];
+            const double width = level.graph.nodes[pin.node].width;
+            const ScenePin &bus = symbol.pins.front();
+            const bool leave = bus.side == Side::LEFT;
+            const auto x = [&](double from_bus) { return leave ? at.x + from_bus : at.x + width - from_bus; };
+            const auto y = [&](int row) { return static_cast<double>(at.y + kRowPitch * row); };
+            const auto branch = [&](int row) { return y(row) + (row < bus.row ? 1 : -1); };
+            if (pin.side == bus.side)
+            {
+                wires.lines.push_back({{x(0), y(bus.row)}, {x(1), y(bus.row)}});
+                double top = y(bus.row), bottom = y(bus.row);
+                for (std::size_t i = 1; i < symbol.pins.size(); ++i)
+                {
+                    top = std::min(top, branch(symbol.pins[i].row));
+                    bottom = std::max(bottom, branch(symbol.pins[i].row));
+                }
+                if (top < bottom)
+                    wires.lines.push_back({{x(1), top}, {x(1), bottom}});
+                continue;
+            }
+            wires.lines.push_back({{x(1), branch(pin.row)}, {x(2), y(pin.row)}});
+            wires.lines.push_back({{x(2), y(pin.row)}, {x(width), y(pin.row)}});
+            const auto part = std::ranges::find(symbol.pins.begin() + 1, symbol.pins.end(), pin.row, &ScenePin::row);
+            wires.names.push_back({.at = {x(2.3), y(pin.row) - 0.7}, .align = leave ? 0.0 : 1.0, .words = part->name});
+        }
+        return wires;
+    }
 
     Scene build_scene(const Root &root, const Contents &contents, const SceneOptions &options)
     {
