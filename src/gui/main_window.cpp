@@ -452,7 +452,8 @@ namespace le::gui
         PanelList make_panels(GuiProvider &provider, LeHandle *handle)
         {
             PanelList panels;
-            panels.add({kBrowserWindowTitle, kBrowserWindowTitle, DockSlot::LEFT, [&provider] { draw_library_browser(provider); }});
+            panels.add({kBrowserWindowTitle, kBrowserWindowTitle, DockSlot::LEFT,
+                        [&provider, browser = std::make_shared<LibraryBrowser>()] { browser->draw(provider); }});
             panels.add({kPropertiesWindowTitle, kPropertiesWindowTitle, DockSlot::RIGHT, [&provider] { draw_property_viewer(provider); }});
             panels.add({kLayersWindowTitle, kLayersWindowTitle, DockSlot::RIGHT, [&provider] { draw_layer_manager(provider); }});
             panels.add({kSettingsWindowTitle, kSettingsWindowTitle, DockSlot::RIGHT, [&provider, handle] {
