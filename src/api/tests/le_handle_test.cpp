@@ -1524,3 +1524,17 @@ TEST(LeHandle, PurposeDefaultsComeFromTheRegistry)
             EXPECT_FALSE(it->second) << info.label;
         }
 }
+
+// Another database in place of this one, as long a log and as many libraries.
+TEST(LeHandle, LibertyLibrariesFollowARootPutInPlaceOfThisOne)
+{
+    LeHandle handle;
+    handle.root.create_liberty_library({.name = "a"});
+    ASSERT_EQ(handle.liberty_libraries()->libraries().size(), 1u);
+    Root other;
+    other.create_liberty_library({.name = "b"});
+    ASSERT_EQ(other.change_log().end_sequence(), handle.root.change_log().end_sequence());
+    handle.root = std::move(other);
+    EXPECT_TRUE(handle.liberty_libraries()->library("b"));
+    EXPECT_FALSE(handle.liberty_libraries()->library("a"));
+}
