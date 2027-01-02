@@ -248,5 +248,33 @@ check_error "a net" {schematic_expand net:n} "schematic_expand: *net:n*is not*"
 check_error "no instance" {schematic_expand {}} "*expected one list*"
 check "kept after errors" {1 1 1} [symbols]
 
+# A clock tree of three buffers, and its two registers on a net each.
+set file [file tempfile path .v]
+puts $file {module clock_fork(input ck, d);
+  wire n, a, b, x, y;
+  BUF b0(.A(ck), .Z(n));
+  BUF b1(.A(n), .Z(a));
+  BUF b2(.A(n), .Z(b));
+  DFF r0(.D(d), .CK(a), .Q(x));
+  DFF r1(.D(d), .CK(b), .Q(y));
+endmodule}
+close $file
+read_verilog -netlist -library lib $path
+file delete $path
+current_schematic [get_schematics -of [get_designs clock_fork]]
+schematic_show_clock port:ck
+proc tree_texts {} {
+    set text [picture]
+    return [list [string match "*>3 buffers, 2 levels<*" $text] [string match "*>2 DFF<*" $text] [string match "*>2 nets<*" $text]]
+}
+schematic_collapse
+check "no tree unless asked for" {0 0 0} [tree_texts]
+schematic_collapse trees
+check "a tree" {1 1 1} [tree_texts]
+schematic_expand instance:b1
+check "the tree apart" {0 1} [lrange [tree_texts] 0 1]
+schematic_collapse {trees registers}
+check "a tree again" 1 [lindex [tree_texts] 0]
+
 check_error "a file that can't be written" {schematic_write_svg /nowhere/x.svg} "*can't write*"
 puts "all schematic view checks passed"

@@ -53,7 +53,8 @@ namespace le::schematic
 
     /// @brief Shows cells, nets, pins and top Ports, and what drives them or
     /// is driven by them, across the hierarchy. A cell or a block is traced from its
-    /// inputs or its outputs, also a register; supplies are left out.
+    /// inputs or its outputs, also a register; supplies are left out. Cells
+    /// shown already leave their groups, but for trees of buffers.
     /// `contents` is of `connectivity`'s top, and unchanged after an error.
     std::expected<void, std::string> show_fan(const Root &root, const FlatConnectivity &connectivity, Contents &contents,
                                               std::span<const SchematicObject> from, const FanOptions &options);

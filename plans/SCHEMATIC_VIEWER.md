@@ -48,6 +48,12 @@ netlists with `schematic_profile --show`, they need:
   path of 34 cells is a third as high as it was. With more inputs wired, pins
   are in the cell's own order.
 
+- A tree of buffers as one symbol, agreed with John, 2027-01-01: the number of
+  buffers and levels above it, an output for each group of loads with its
+  number of nets, the registers of one kind of cell together, and one inverter
+  drawn where a branch has an odd number. Only when asked for
+  (`schematic_collapse trees`). Loads on the same nets share an output.
+
 ## Liberty functions: decided by John, 2027-01-01
 
 The whole `liberty` extension is part of the core, so that one `read_liberty`

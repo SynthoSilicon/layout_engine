@@ -180,7 +180,7 @@ int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std:
 /// @brief With what drives the objects, or is driven by them, `levels` cells
 /// deep; 0 for all.
 int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add);
-int schematic_collapse_cmd(int buses, int registers, int buffers);
+int schematic_collapse_cmd(int buses, int registers, int buffers, int trees);
 /// @brief Takes the groups of Instances apart; everything collapsed for none.
 int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);

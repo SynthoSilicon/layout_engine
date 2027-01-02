@@ -99,15 +99,13 @@ namespace le::schematic
             for (std::size_t n = 0; n < level.nets.size(); ++n)
             {
                 const char *color = level.nets[n].leads_on ? "#c06a00" : "#1f5fbf";
-                // At its driver: how many bits it is, and pins that aren't shown.
-                std::string words = level.nets[n].bits.empty() ? "" : "/" + std::to_string(level.nets[n].bits.size());
-                if (level.nets[n].pins_not_shown > 0)
-                    words += (words.empty() ? "+" : " +") + std::to_string(level.nets[n].pins_not_shown);
-                if (!words.empty())
+                if (const std::string words = net_label(level.nets[n]); !words.empty())
                     for (const GridPin &pin : level.graph.nets[n].pins)
                         if (pin.side == Side::RIGHT && level.symbols[pin.node].kind != SymbolKind::BUS_TAP)
-                            text(level.layout.nodes[pin.node].x + level.graph.nodes[pin.node].width + (level.symbols[pin.node].kind == SymbolKind::GROUP ? 0.6 : 0.2), level.layout.nodes[pin.node].y + 2 * pin.row - 0.8, "start",
-                                 level.nets[n].pins_not_shown > 0 ? "#c06a00" : color, words);
+                        {
+                            const SymbolDrawing::Text label = net_label_at(level, pin, words);
+                            text(label.at.x, label.at.y, label.align == 0 ? "start" : "end", level.nets[n].pins_not_shown > 0 ? "#c06a00" : color, label.words);
+                        }
                 const auto wire = [&](const auto &line, const char *stroke, double width)
                 {
                     svg << "<path d=\"M" << x(line.a.x) << ' ' << y(line.a.y) << "L" << x(line.b.x) << ' ' << y(line.b.y) << "\" stroke=\"" << stroke

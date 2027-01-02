@@ -62,6 +62,9 @@ namespace le::schematic
         /// @brief A GROUP that is a chain of buffers, whose two pins are those
         /// at its ends.
         bool is_chain = false;
+        /// @brief A GROUP that is a tree of buffers: it has one input, and an
+        /// output for each set of signals that the loads shown are on.
+        bool is_tree = false;
         /// @brief Of a port's symbol.
         PortId port;
         /// @brief When it stands for bits of a bus: the Port of each, in the
@@ -88,7 +91,8 @@ namespace le::schematic
 
     /// @brief The Nets of one Schematic that are one signal, or the bits of a
     /// bus drawn as one wire. A signal is in several when it parts from a bus:
-    /// in the bus, and in what leads on from its BUS_TAP.
+    /// in the bus, and in what leads on from its BUS_TAP. So is one of a tree
+    /// of buffers, when its loads are of several sets.
     struct SceneNet
     {
         /// @brief The Net it is named after: a Port's, else the first by name.
@@ -97,7 +101,11 @@ namespace le::schematic
         std::vector<NetId> nets;
         /// @brief Of a bus: the Net each bit is named after, `net` first, in
         /// the order in which all of its pins have them.
+        /// Of a tree's wire: each signal's.
         std::vector<NetId> bits;
+        /// @brief Its signals, if several, come from one tree of buffers, and
+        /// are no bus.
+        bool of_tree = false;
         std::string name;
         /// @brief It has pins or ports the schematic doesn't show.
         bool leads_on = false;
@@ -110,6 +118,10 @@ namespace le::schematic
 
         friend bool operator==(const SceneNet &, const SceneNet &) = default;
     };
+
+    /// @brief What is written at a net's driver: how many bits, or nets of a
+    /// tree, it is, and how many pins aren't shown.
+    std::string net_label(const SceneNet &net);
 
     /// @brief One occurrence of a Schematic: graph.nodes[i] is symbols[i], and
     /// graph.nets[i] is nets[i].
@@ -140,6 +152,10 @@ namespace le::schematic
         std::vector<SymbolDrawing::Text> names;
     };
     TapWires tap_wires(const SceneLevel &level, std::size_t net);
+
+    /// @brief Where the words at a net's driver `pin` go, in the level's
+    /// coordinates: after the symbol, or on a tree's own output line.
+    SymbolDrawing::Text net_label_at(const SceneLevel &level, const GridPin &pin, std::string words);
 
     struct Scene
     {

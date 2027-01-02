@@ -1218,15 +1218,15 @@ int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, i
     return 0;
 }
 
-int schematic_collapse_cmd(int buses, int registers, int buffers)
+int schematic_collapse_cmd(int buses, int registers, int buffers, int trees)
 {
     le::WriteView view = write_view();
     auto contents = schematic_to_change(view, true);
     if (!contents)
         return fail("schematic_collapse: " + contents.error());
-    if ((registers != 0 || buffers != 0) && view.cell_logic().empty())
+    if ((registers != 0 || buffers != 0 || trees != 0) && view.cell_logic().empty())
         return fail("schematic_collapse: which cells are registers and buffers isn't known: read their Liberty files with read_liberty, or collapse only buses");
-    le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0, .split = view.schematic_register_split()});
+    le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0, .trees = trees != 0, .split = view.schematic_register_split()});
     view.set_schematic_contents(std::move(*contents));
     return 0;
 }

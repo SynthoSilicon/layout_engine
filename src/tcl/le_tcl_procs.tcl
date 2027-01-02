@@ -1670,24 +1670,24 @@ register_command_help schematic_close \
 proc schematic_collapse {args} {
     _return_usage_if_help schematic_collapse $args
     if {[llength $args] > 1 || ([llength $args] == 1 && [llength [lindex $args 0]] == 0)} {
-        error "schematic_collapse: expected one list of buses, registers and buffers, got \"$args\""
+        error "schematic_collapse: expected one list of buses, registers, buffers and trees, got \"$args\""
     }
     set kinds [expr {[llength $args] ? [lindex $args 0] : {buses registers buffers}}]
     foreach kind $kinds {
-        if {$kind ni {buses registers buffers}} {
-            error "schematic_collapse: expected buses, registers or buffers, got \"$kind\""
+        if {$kind ni {buses registers buffers trees}} {
+            error "schematic_collapse: expected buses, registers, buffers or trees, got \"$kind\""
         }
     }
-    if {[schematic_collapse_cmd [expr {"buses" in $kinds}] [expr {"registers" in $kinds}] [expr {"buffers" in $kinds}]] != 0} {
+    if {[schematic_collapse_cmd [expr {"buses" in $kinds}] [expr {"registers" in $kinds}] [expr {"buffers" in $kinds}] [expr {"trees" in $kinds}]] != 0} {
         error [last_error_cmd]
     }
     return ""
 }
 register_command_help schematic_collapse \
-    "schematic_collapse \[<kinds>\] \[-help\] - Draws buses, registers and buffer chains of the schematic view as one each" \
-    "Makes what the view shows smaller. buses: the ports or pins that are bits of a bus are one, and so is the wire between them, which is thick and has their number at its driver. Where some of its bits go elsewhere, they branch off, named by their numbers in the order in which they connect: addr\[7:0\], or addr\[0:7\] where the bits are reversed. registers: registers and latches that are bits of one bus by their names, such as data_reg\[3\] or data_reg_3_, are one symbol, with one bus pin for their data; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers and buffers need read_liberty. What is shown later isn't collapsed, but for its buses." \
+    "schematic_collapse \[<kinds>\] \[-help\] - Draws buses, registers, buffer chains and buffer trees of the schematic view as one each" \
+    "Makes what the view shows smaller. buses: the ports or pins that are bits of a bus are one, and so is the wire between them, which is thick and has their number at its driver. Where some of its bits go elsewhere, they branch off, named by their numbers in the order in which they connect: addr\[7:0\], or addr\[0:7\] where the bits are reversed. registers: registers and latches that are bits of one bus by their names, such as data_reg\[3\] or data_reg_3_, are one symbol, with one bus pin for their data; set_schematic_register_split keeps those with different clock, set or reset nets apart. buffers: a chain of buffers and inverters, each driving only the next, is one; with an odd number of inverters, one of them stays on its own. trees: all the buffers and inverters that one net leads to through others, such as a clock's, are one buffer, with their number and how many are in a row, such as 212 buffers, 4 to 5 levels. The registers that they clock are one symbol for each kind of cell, whatever net they are on, unless registers is given too: then those of a bus stay apart. The tree has an output for each group of loads, which says how many nets it stands for. Branches with an odd number of inverters have one drawn after the tree, or before it where all branches are odd. Trees take symbols collapsed before apart, and what follows a clock gate is a tree of its own. Of the cells of a path shown by schematic_show_path, only the buffers between its ends are collapsed. Registers, buffers and trees need read_liberty. What is shown later isn't collapsed, but for its buses." \
     {
-        {<kinds> {type str... required 0 description {A list of buses, registers and buffers; all three if omitted}}}
+        {<kinds> {type str... required 0 description {A list of buses, registers, buffers and trees; the first three if omitted}}}
         {-help {type flag required 0 description {Show this usage message and return immediately}}}
     }
 

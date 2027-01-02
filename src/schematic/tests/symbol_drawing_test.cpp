@@ -124,3 +124,24 @@ TEST(SymbolDrawing, AStateBoxMarksItsClockAndActiveLowPins)
     flop.kind = CellLogic::Kind::LATCH;
     EXPECT_EQ(notches(draw_state_box(flop, pins, 8, 5)), 0);
 }
+
+TEST(SymbolDrawing, ATreeIsABufferWithARowForEachOutput)
+{
+    for (const int outputs : {0, 1, 2, 5})
+        for (const int width : {1, 40})
+            for (const bool inverted : {false, true})
+            {
+                const GateSymbol symbol = draw_tree("A", inverted, outputs, 1, width / 2, width);
+                EXPECT_GE(symbol.width, width);
+                EXPECT_EQ(symbol.end_row, 1 + std::max(1, outputs));
+                EXPECT_EQ(symbol.drawing.bubbles.size(), inverted ? 1u : 0u);
+                ASSERT_TRUE(symbol.rows.contains("A"));
+                EXPECT_GE(symbol.rows.at("A"), 1);
+                EXPECT_LT(symbol.rows.at("A"), symbol.end_row);
+                // A line reaches the right edge at each output's row.
+                for (int i = 0; i < outputs; ++i)
+                    EXPECT_TRUE(std::ranges::any_of(symbol.drawing.outlines, [&](const auto &outline)
+                                                    { return outline.points.back() == DrawPoint{static_cast<double>(symbol.width), static_cast<double>(kRowPitch * (1 + i))}; }))
+                        << outputs << " " << i;
+            }
+}

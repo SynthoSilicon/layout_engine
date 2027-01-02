@@ -1,5 +1,7 @@
 #include "routes.hpp"
 
+#include "collapse.hpp"
+
 #include <algorithm>
 #include <format>
 #include <map>
@@ -278,6 +280,8 @@ namespace le::schematic
             }
             std::swap(nets, next);
         }
+        if (options.logic)
+            keep_trees(root, *options.logic, contents, traced);
         contents = std::move(traced);
         return {};
     }

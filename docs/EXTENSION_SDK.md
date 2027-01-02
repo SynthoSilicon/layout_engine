@@ -1517,7 +1517,8 @@ release without notice.
   `docs/LIBERTY.md`
 - `<le/schematic.hpp>`: `le::schematic::Contents`, what the schematic view
   shows, `show_path`, `show_clock` and `show_fan`, which fill it, `collapse`,
-  which makes it smaller, and `CellLogicLibrary`
+  which makes it smaller (`CollapseOptions`: buses, registers, chains of
+  buffers and, when asked for, whole trees of them), and `CellLogicLibrary`
   and `read_cell_logic`, which its symbols are drawn from
 - the `le::tbb` CMake target (oneTBB, capped by `set_max_concurrency`)
 - `le_add_extension()` (linking each `[dependencies]` extension's core

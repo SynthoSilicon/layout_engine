@@ -219,7 +219,7 @@ int schematic_show_cmd(const std::vector<std::string> &objects, int all, int add
 int schematic_show_path_cmd(const std::vector<std::string> &points, int add);
 int schematic_show_clock_cmd(const std::vector<std::string> &sources, const std::vector<std::string> &through, int group, int add);
 int schematic_show_fan_cmd(const std::vector<std::string> &objects, int fanin, int levels, int add);
-int schematic_collapse_cmd(int buses, int registers, int buffers);
+int schematic_collapse_cmd(int buses, int registers, int buffers, int trees);
 int schematic_expand_cmd(const std::vector<std::string> &objects);
 int schematic_hide_cmd(const std::vector<std::string> &objects);
 int schematic_open_cmd(const std::vector<std::string> &objects, int open);

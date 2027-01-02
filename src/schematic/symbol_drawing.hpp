@@ -69,6 +69,11 @@ namespace le::schematic
     /// `through`, if it has it, so that a path runs straight through.
     GateSymbol draw_gates(const CellLogic &logic, const std::string &through, int first_row);
 
+    /// @brief The symbol of a tree of buffers: one buffer with `outputs` outputs
+    /// in the rows from `first_row` on, their lines longer than `label`, which
+    /// reach `width` or further. Only its input is in `rows`.
+    GateSymbol draw_tree(const std::string &input, bool inverted, int outputs, int first_row, int label, int width);
+
     struct BoxPin
     {
         std::string name;

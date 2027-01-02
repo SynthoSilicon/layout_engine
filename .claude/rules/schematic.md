@@ -18,8 +18,17 @@ What a schematic view shows, where it goes, and a picture of it. Links
   then; a group that is a chain (`buffer_chain`, asked anew for each scene) is
   drawn as one buffer (`SceneSymbol::is_chain`). A chain hides an even number
   of inverters, so its buffer never inverts: an odd one is left drawn at an
-  end. Chains on the path collapse too, its other cells never. Registers of one
-  bus are kept apart by their clock, set or reset nets only as
+  end. Chains on the path collapse too, its other cells never.
+  `CollapseOptions::trees` groups all the buffers one net leads to, and the
+  registers they clock by Design, whatever groups they are in (off by default).
+  A group of it is an even number of inverters deep (`buffer_tree`, asked anew
+  for each scene too), or only inverters beside each other, whose inputs are
+  all outputs of one other group: `SceneSymbol::is_tree`. Its leaf nets are
+  never bits of a bus (`takes_bit`); each set of them that a shown load is on
+  has an output and a `SceneNet` (`of_tree`) of its own, made by `add_trees`
+  after all other symbols. A net that something else drives too stays
+  single.
+  Registers of one bus are kept apart by their clock, set or reset nets only as
   `CollapseOptions::split` says (the session's setting
   `schematic_register_split`, all off by default); a pin with several nets is
   then drawn once per net, named by its bits (`CK[3:0]`).
