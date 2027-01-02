@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from le import agents, build, cli, doctor, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
+from le import agents, authoring, build, cli, doctor, install as installer, lock as lockfile, project as projectfile, toolchain as toolchains
 from tests import helpers
 
 REPO = Path(__file__).resolve().parents[3]
@@ -133,7 +133,13 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(self.le("install"), 0, self.last_error)  # from the lock, with the source already there
         self.assertEqual(self.recorder.calls[-1]["extension_dirs"], [directory])
 
-        # Another subdir of the same commit is used at once; one the repository lacks is named.
+        # `le test` finds the extension there too.
+        with mock.patch.object(authoring, "_run", lambda command, *args: commands.append(command) or 0):
+            commands = []
+            self.assertEqual(self.le("test", "tool"), 0, self.last_error)
+        self.assertIn("tool_test_deps", commands[0])
+
+        # Without the subdir, or with one the repository lacks, it's an error.
         self.assertEqual(self.add("tool", "--subdir", "elsewhere", *pin), 1)
         self.assertIn("has no directory elsewhere", self.last_error)
         self.assertEqual(self.add("tool", *pin), 1)  # no manifest at the repository's root
