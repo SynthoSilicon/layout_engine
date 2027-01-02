@@ -923,6 +923,7 @@ target_link_libraries(imgui_lib PUBLIC glfw)
 
 add_library(gui STATIC
     src/gui/le_gui.cpp
+    src/gui/main_window.cpp
     src/gui/gui_provider.cpp
     src/gui/panels.cpp
     src/gui/theme.cpp
@@ -1536,6 +1537,26 @@ foreach directory [::tcl::tm::path list] {
     add_dependencies(le_tcl_session_test le_tcl)
     gtest_discover_tests(le_tcl_session_test)
 
+    # The whole design window (src/gui/tests/window_test.cpp), drawn without a
+    # screen and driven by mouse and key events, its queued Tcl commands run.
+    # Dear ImGui is compiled again with the hooks that tell where each widget
+    # is, so what ships has none of them.
+    get_target_property(imgui_sources imgui_lib SOURCES)
+    add_library(imgui_test_lib STATIC ${imgui_sources})
+    target_include_directories(imgui_test_lib PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+    target_link_libraries(imgui_test_lib PUBLIC glfw)
+    target_compile_definitions(imgui_test_lib PUBLIC IMGUI_ENABLE_TEST_ENGINE)
+    add_executable(gui_window_tests src/gui/tests/window_test.cpp src/gui/tests/window_driver.cpp $<TARGET_OBJECTS:gui>)
+    target_include_directories(gui_window_tests PRIVATE src/gui src/api ${TCL_INCLUDE_PATH})
+    target_link_libraries(gui_window_tests PRIVATE imgui_test_lib api le::extension_sdk spdlog::spdlog OpenGL::GL ${TCL_LIBRARY} GTest::gtest_main)
+    target_compile_definitions(gui_window_tests PRIVATE
+        API_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/api/tests/fixtures"
+        TCL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures"
+        LE_TCL_MODULE_PATH="$<TARGET_FILE:le_tcl>"
+        LE_TCL_PROCS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl")
+    add_dependencies(gui_window_tests le_tcl)
+    gtest_discover_tests(gui_window_tests)
+
     # le_shell refuses an extensions.json written for another extension API,
     # naming the mismatch, rather than loading procs that may not fit.
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/test_fixtures/extensions_wrong_api.json
@@ -1897,15 +1918,15 @@ target_compile_definitions(lef_roundtrip_diff PRIVATE
 
 
 # LE_COMPILE_OPTIONS on every target this file defines (core, le_shell,
-# le_tcl, the tests and tools, extensions' targets), but not imgui_lib,
-# which compiles Dear ImGui's own sources. Fetched dependencies are defined
+# le_tcl, the tests and tools, extensions' targets), but not imgui_lib and
+# imgui_test_lib, which compile Dear ImGui's own sources. Fetched dependencies are defined
 # in their own directories and keep their own options.
 get_property(le_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(le_coverage_targets "")
 set(le_coverage_binaries "")
 foreach(target IN LISTS le_targets)
     get_target_property(type ${target} TYPE)
-    if(type MATCHES "^(STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY|EXECUTABLE)$" AND NOT target STREQUAL "imgui_lib")
+    if(type MATCHES "^(STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY|EXECUTABLE)$" AND NOT target MATCHES "^imgui_(test_)?lib$")
         target_compile_options(${target} PRIVATE ${LE_COMPILE_OPTIONS})
         le_enable_coverage_instrumentation(${target})
         le_links_database(${target} links_database)
