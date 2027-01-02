@@ -38,6 +38,11 @@
 /// (le_handle.hpp).
 struct LeHandle;
 
+namespace le::liberty
+{
+    class CompiledLibraries; // liberty/compiled.hpp
+}
+
 namespace le
 {
     /// @brief A point in microns.
@@ -127,6 +132,10 @@ namespace le
         /// of leaf Designs is kept apart. An error if `top` has no
         /// Schematic or contains itself.
         std::expected<std::shared_ptr<const FlatConnectivity>, std::string> connectivity(DesignId top, const ConnectivityOptions &options = {}) const;
+        /// @brief Only when valid(): the loaded Liberty libraries, compiled
+        /// (liberty/compiled.hpp): immutable, readable after the view ends.
+        /// Compiled again, by whoever asks first, only after one changes.
+        std::shared_ptr<const liberty::CompiledLibraries> liberty_libraries() const;
         /// @brief Only when valid(): the selection, in the order it was made.
         std::span<const SelectedObject> selection() const;
         /// @brief Only when valid(): bumped on every selection change.
@@ -411,6 +420,9 @@ namespace le
         /// view's edits so far. Drop it before making more: a held one is
         /// copied before the next patch.
         std::expected<std::shared_ptr<const FlatConnectivity>, std::string> connectivity(DesignId top, const ConnectivityOptions &options = {}) const;
+        /// @brief The loaded Liberty libraries, compiled, as ReadView's, with
+        /// this view's own changes.
+        std::shared_ptr<const liberty::CompiledLibraries> liberty_libraries() const;
         UserUnits user_units() const;
         /// @brief Sets the session's units for physical quantities: what
         /// get_properties, -filter, create_/update_<type> and the

@@ -435,5 +435,8 @@ expect "a list emptied" [get_properties $probe .pins] {}
 update_hello_probe $probe -net {}
 expect "cleared" [get_properties $probe .net] {}
 
+# Layout Engine's synthetic Liberty libraries are there for tests.
+expect "a library read" [read_liberty [file join $::env(LE_LIBERTY_TEST_DATA_DIR) sta_tt_0p9v_nldm.lib]] liberty_library:sta_tt_0p9v
+
 puts "hello_ext Tcl test passed"
 

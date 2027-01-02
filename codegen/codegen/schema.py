@@ -495,7 +495,7 @@ class Schema:
 
 # The sections of the Tcl command reference, in order (Klass.tcl_category,
 # and the hand-written commands' table in le_tcl_procs.tcl).
-TCL_CATEGORIES = ("Technology", "Abstract", "Layout", "Schematic", "GUI", "Settings", "General")
+TCL_CATEGORIES = ("Technology", "Abstract", "Layout", "Schematic", "Liberty", "GUI", "Settings", "General")
 
 # The classes whose current object le_tcl_shim.cpp's Lookup holds, so a
 # name unique within one of them can be a friendly id (Klass.tcl_id_scope_field).

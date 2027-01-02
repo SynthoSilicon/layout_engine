@@ -3,11 +3,13 @@
 #include "computed_properties.hpp"
 
 #include "object_tokens.hpp"
+#include "liberty_ops.hpp"
 #include "views.hpp"
 #include "../core/saved_value_check.hpp"
 #include "../core/themes.hpp"
 #include "../database/hierarchical_resolver.hpp"
 #include "../database/library_helpers.hpp"
+#include "../liberty/report.hpp"
 #include "../schematic/collapse.hpp"
 #include "../schematic/routes.hpp"
 #include "../schematic/svg.hpp"
@@ -30,6 +32,7 @@
 #include <optional>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1082,15 +1085,86 @@ int schematic_open_cmd(const std::vector<std::string> &objects, int open)
     return 0;
 }
 
-int schematic_read_liberty_cmd(const std::vector<std::string> &files)
+namespace
 {
-    // Read before the lock is taken: a large file takes seconds.
-    le::schematic::CellLogicLibrary logic = read_view().cell_logic();
-    for (const std::string &file : files)
-        if (const auto done = le::schematic::read_cell_logic(file, logic); !done)
-            return fail("schematic_read_liberty: " + done.error());
-    write_view().set_cell_logic(std::move(logic));
-    return 0;
+    std::vector<std::string> &liberty_messages()
+    {
+        static thread_local std::vector<std::string> messages;
+        return messages;
+    }
+
+    // What cells do, and nothing else of the files.
+    int read_symbols(const std::vector<std::string> &files)
+    {
+        le::schematic::CellLogicLibrary logic = read_view().cell_logic();
+        for (const std::string &file : files)
+            if (const auto done = le::schematic::read_cell_logic(file, logic); !done)
+                return fail("read_liberty: " + done.error(), -1);
+        write_view().set_cell_logic(std::move(logic));
+        return keep_search_results(std::vector<std::string>{}, std::identity{});
+    }
+}
+
+int read_liberty_cmd(const std::vector<std::string> &files, const std::vector<std::string> &skip, int verbose, int symbols)
+{
+    namespace liberty = le::liberty;
+    liberty_messages().clear();
+    // Files are read before the lock is taken: a large one takes seconds.
+    if (symbols != 0)
+        return read_symbols(files);
+    liberty::BuildOptions options;
+    for (const std::string &kind : skip)
+        if (kind == "ccs")
+            options.skip_ccs = true;
+        else if (kind == "noise")
+            options.skip_noise = true;
+        else if (kind == "lvf")
+            options.skip_lvf = true;
+        else
+            return fail(std::format("read_liberty: -skip takes ccs, noise and lvf, not '{}'", kind), -1);
+    auto builds = liberty::build_files(files, options);
+
+    le::WriteView view = write_view();
+    const auto loaded = liberty::load_libraries(view, std::move(builds), files);
+    if (!loaded)
+    {
+        std::string errors = "read_liberty: ";
+        for (const liberty::Error &error : loaded.error())
+            errors += std::format("{}[{}] {}", &error == &loaded.error().front() ? "" : "\n", error.id, error.text);
+        return fail(std::move(errors), -1);
+    }
+    for (const std::string &name : loaded->replaced)
+        liberty_messages().push_back(std::format("[LIB-017] Warning: library {} was loaded already; the one read now replaces it", name));
+    for (const le::LibertyLibraryId id : loaded->libraries)
+    {
+        const le::LibertyLibraryData &library = *view.root().get_liberty_library(id);
+        std::map<std::string, int> unread;
+        for (std::size_t i = 0; verbose != 0 && i < library.unsupported_attributes.size() && i < library.unsupported_counts.size(); ++i)
+            unread[library.unsupported_attributes[i]] = library.unsupported_counts[i];
+        for (const auto &[name, count] : unread)
+            liberty_messages().push_back(std::format("[LIB-018] Info: library {}: {} isn't read ({} {})", library.name, name, count,
+                                                     count == 1 ? "time" : "times"));
+    }
+    return keep_search_results(loaded->libraries, [&](le::LibertyLibraryId id) { return view.format_token(le::ObjectId(id)); });
+}
+
+const char *read_liberty_at_cmd(int index) { return search_result_at(index); }
+
+const char *read_liberty_messages_cmd()
+{
+    std::string text;
+    for (const std::string &message : liberty_messages())
+        text += message + "\n";
+    return return_string(std::move(text));
+}
+
+const char *liberty_report_cmd(const char *library, const char *cells, int unread)
+{
+    const le::ReadView view = read_view();
+    const auto id = view.resolve_token<le::LibertyLibraryId>(library ? library : "");
+    if (!id || !view.root().get_liberty_library(*id))
+        return fail_text(std::format("liberty_report: '{}' isn't a loaded library (liberty_library:NAME)", library ? library : ""));
+    return return_string(le::liberty::report_library(view.root(), *id, {.cells = cells ? cells : "", .unsupported = unread != 0}));
 }
 
 int schematic_layer_cmd(const char *name, int selectable, int value)
@@ -1151,7 +1225,7 @@ int schematic_collapse_cmd(int buses, int registers, int buffers)
     if (!contents)
         return fail("schematic_collapse: " + contents.error());
     if ((registers != 0 || buffers != 0) && view.cell_logic().empty())
-        return fail("schematic_collapse: which cells are registers and buffers isn't known: read their Liberty files with schematic_read_liberty, or collapse only buses");
+        return fail("schematic_collapse: which cells are registers and buffers isn't known: read their Liberty files with read_liberty, or collapse only buses");
     le::schematic::collapse(view.root(), view.cell_logic(), *contents, {.buses = buses != 0, .registers = registers != 0, .buffers = buffers != 0, .split = view.schematic_register_split()});
     view.set_schematic_contents(std::move(*contents));
     return 0;

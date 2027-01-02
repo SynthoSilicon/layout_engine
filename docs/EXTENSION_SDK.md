@@ -293,6 +293,7 @@ le::ext::ExtensionContext ctx(session.handle(), "my_ext");
 | `transaction(label)` | A `Transaction`: the edits made while it lives, through any of its views, become one undo step named `label`, rendered once when it ends. Call `fail()` if the operation failed: those edits are rolled back when it ends. Inside a step that is already open it joins that one, and `fail()` rolls back only the edits made since it opened. |
 | `data<T>()` | Your state of type `T` for this session, default-constructed on first use and destroyed with the session. Unsynchronized. |
 | `with_data<T>(fn)` | Calls `fn(T &)` on that state with it locked against every other `with_data<T>()` on any thread, and returns what `fn` returns. Use it for state another thread also touches (below). Don't nest it for the same `T`. |
+| `liberty_libraries()` | The view's `liberty_libraries()`, for code that has the `Root` but not its view. Call it with a view open: it takes no lock. |
 | `other(name)` | A context on the same session for the extension called `name`, to reach its `data<T>()`/`with_data<T>()` (usually a dependency's, behind the C++ API it publishes); an error (`std::expected`) if no such extension is built in. `ExtGuiContext::other` does the same in GUI callbacks. |
 | `current_layout()`, `current_schematic()`, `current_abstract()`, `current_technology()` | The session's current object (what Tcl's `current_layout` etc. set), as an `le::LayoutId` etc.; invalid if none. `ReadView` and `WriteView` have the same accessors. |
 
@@ -465,7 +466,8 @@ database change, except reading a file. Every read is on `ReadView` and
 | `select_entry(entry)`, `deselect(entry)`, `clear_selection()` | Adds or removes one `SelectedObject` (a single piece, say), or clears the selection. |
 | `schematic_contents()`, `set_schematic_contents(contents)` | What the schematic view shows: a `le::schematic::Contents`. `le::schematic::show_path(root, contents, points)` and `show_clock(root, connectivity, contents, nets, options)` (`<le/schematic.hpp>`) fill one with a path, such as one of your own timing paths, or a clock network, and `show_fan(root, connectivity, contents, from, options)` with what drives an object or is driven by it. `collapse(root, logic, contents, options)` draws the bits of a bus, the registers of one and chains of buffers as one each, with named branches where bits of a bus go elsewhere (`SymbolKind::BUS_TAP` in a `Scene`, whose wires are `tap_wires`); an inverter stays out where a chain would otherwise invert, and `options.split` (the user's setting: `schematic_register_split()`) keeps registers with different clock, set or reset nets apart. Setting them opens the schematic window. Not undoable. |
 | `open_schematic(design)` | Shows a Design's netlist there, and makes it the current Schematic. |
-| `cell_logic()`, `set_cell_logic(logic)` | What each cell does, by its name, which its symbol there is drawn from: a `le::schematic::CellLogicLibrary`. `le::schematic::read_cell_logic(path, logic)` (`<le/schematic.hpp>`) adds a Liberty file's cells to one. Not undoable, nor saved. |
+| `cell_logic()`, `set_cell_logic(logic)` | What each cell does, by its name, which its symbol there is drawn from: a `le::schematic::CellLogicLibrary`. `le::schematic::read_cell_logic(path, logic)` (`<le/schematic.hpp>`) adds a Liberty file's cells to one, and `load_libraries` (below) those of the libraries it loads. Not undoable, nor saved. |
+| `liberty_libraries()` | The loaded Liberty libraries, compiled: a `std::shared_ptr<const le::liberty::CompiledLibraries>` (`<le/liberty.hpp>`) of cells, pins, arcs and tables to look values up in, in SI. Immutable, and readable after the view ends. Made again, by whoever asks first, only after a library changes. |
 | `schematic_layer_visible(layer)`, `schematic_layer_selectable(layer)` and their `set_` forms | The rows of the Layers panel for the schematic window, a `le::SchematicLayer` each. |
 | `view()` | A `le::ViewState`: the open Abstract or Layout, the visible dbu area, the scale (pixels per dbu), the viewport's pixel size and its `le::ViewFlip`. |
 | `open_abstract(design)`, `open_layout(design)` | Opens one view of a Design, closing the other, and makes it the current Abstract or Layout. Changing the view clears the selection and rulers. |
@@ -1484,6 +1486,12 @@ none named).
       error "expected no things, got [my_ext_thing_count]"
   }
   ```
+
+  `$::env(LE_LIBERTY_TEST_DATA_DIR)` is the directory of Layout Engine's small
+  synthetic Liberty libraries (`sta_tt_0p9v_nldm.lib` and others with CCS, LVF,
+  noise and several supplies) and `cells.v`, stubs of their cells. C++ tests get
+  it from the CMake target `liberty`'s property of the same name. Neither is set
+  with the prebuilt SDK, which has no tests' data.
 - **Golden files:** an extension made from the full template has none, so
   its golden test skips until you write the first with
   `DISABLED_WriteGoldenFileForThisSchemaVersion`.
@@ -1501,9 +1509,12 @@ release without notice.
 - `<le/global_route.hpp>` (`le::ext::GlobalRouteBuilder`) and
   `le::edit::check_global_route`, for the core `GlobalRoute` class
   (`docs/GLOBAL_ROUTES.md`)
-- `<le/liberty.hpp>`: `le::liberty::parse_file`, which reads a Liberty file
-  (`.gz` too) through a `Visitor` of yours, and `le::liberty::Function`, a
-  pin's Boolean expression
+- `<le/liberty.hpp>`: `le::liberty::CompiledLibraries` and what it holds;
+  `build_files` and `load_libraries`, which load libraries as `read_liberty`
+  does; `report_library`; `le::liberty::parse_file`, which reads a Liberty file
+  (`.gz` too) through a `Visitor` of yours; and `le::liberty::Function`, a
+  pin's Boolean expression. The core `Liberty...` classes are in
+  `docs/LIBERTY.md`
 - `<le/schematic.hpp>`: `le::schematic::Contents`, what the schematic view
   shows, `show_path`, `show_clock` and `show_fan`, which fill it, `collapse`,
   which makes it smaller, and `CellLogicLibrary`
@@ -1835,6 +1846,17 @@ The first version.
 - Liberty files (added after 0.3.1, without a version bump: it can't break
   an extension): `<le/liberty.hpp>`'s streaming parser and its reader of
   Boolean functions. The prebuilt SDK now needs zlib's development files.
+- Liberty libraries (added after 0.3.1, without a version bump): the core
+  `Liberty...` classes, `liberty_libraries()` on the views, `<le/liberty.hpp>`'s
+  `build_files`, `load_libraries` and `CompiledLibraries`, and Tcl
+  `read_liberty` and `liberty_report` (`docs/LIBERTY.md`). They replace the
+  `liberty` extension, which a build now refuses: remove it from
+  `le_project.toml` and from your `[dependencies]`, include `<le/liberty.hpp>`
+  instead of its headers, write `le::liberty::` for `liberty::`,
+  `view.liberty_libraries()` (or `ctx.liberty_libraries()`) for
+  `liberty::libraries(ctx, root)`, `LE_LIBERTY_TEST_DATA_DIR` for
+  `liberty::test_data` in tests, and
+  `read_liberty` for `liberty_read`.
 - The schematic view (added after 0.3.1, without a version bump: it can't
   break an extension): `ReadView::schematic_contents()`,
   `WriteView::set_schematic_contents()`, and `<le/schematic.hpp>`'s

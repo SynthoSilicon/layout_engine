@@ -109,6 +109,15 @@ class TestManifests(unittest.TestCase):
         self.assertIn("needs layout_engine >=9", text)
         self.assertIn("depends on missing", text)
 
+    def test_an_extension_that_is_built_in_now_is_refused(self):
+        liberty = em.load(write_extension(self.root, "liberty", manifest_text("liberty", "Liberty")))
+        a = em.load(write_extension(self.root, "a", manifest_text("a", "Aa", deps='liberty = ">=0.1"')))
+        with self.assertRaises(em.ManifestError) as raised:
+            em.check_and_order([a, liberty], "0.2.0", 1)
+        text = str(raised.exception)
+        self.assertIn("extension liberty is now part of Layout Engine: remove it from the project", text)
+        self.assertIn("a depends on liberty, which is now part of Layout Engine: remove it from its le_extension.toml", text)
+
     def test_cycles_are_rejected(self):
         a = em.load(write_extension(self.root, "a", manifest_text("a", "Aa", deps='b = ">=1"')))
         b = em.load(write_extension(self.root, "b", manifest_text("b", "Bb", deps='a = ">=1"')))

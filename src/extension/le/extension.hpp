@@ -338,6 +338,11 @@ namespace le::ext
         // write(), use the view's own accessors instead.
 #include "generated/api/view_current_decls.inc"
 
+        /// @brief The view's liberty_libraries(), for code that has the
+        /// session's Root but not the view it came from. It takes no lock: call
+        /// it with a view of this session open on this thread.
+        std::shared_ptr<const liberty::CompiledLibraries> liberty_libraries() const;
+
         /// @brief Redraws the design view's overlays - for when what an
         /// overlay draws changed without the database changing (its data<T>()).
         void request_redraw();

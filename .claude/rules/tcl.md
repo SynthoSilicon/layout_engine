@@ -41,7 +41,7 @@ in schema order.
 
 - `Klass.tcl_category` puts a class's generated commands in that section
   of the command reference (`docs/TCL_COMMANDS.md`: Technology, Abstract,
-  Layout, Schematic, GUI, Settings, General); hand-written commands get
+  Layout, Schematic, Liberty, GUI, Settings, General); hand-written commands get
   theirs from `::command_categories` in `le_tcl_procs.tcl`. `le_tcl_help`
   fails on a core command without one.
 - Object tokens: a `unique_per_parent` name is `type:NAME` in the current

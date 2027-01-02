@@ -6,7 +6,7 @@ paths:
 # Schematic
 
 What a schematic view shows, where it goes, and a picture of it. Links
-`database`, and `io` for its Liberty reader. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
+`database`, and `io` and `liberty` for what cells do. Design and next steps: `plans/SCHEMATIC_VIEWER.md`.
 
 - `Contents`: the Instances shown per occurrence, the top Ports, and the
   opened blocks. Ids only, never validated; what was shown in a closed block is
@@ -62,7 +62,7 @@ What a schematic view shows, where it goes, and a picture of it. Links
   twice, or has more than 12, has none and its cell is a box.
   `symbol_drawing.*` makes the lines, in grid units from the symbol's first pin
   row; `SceneSymbol::drawing` is one of `Scene::drawings`. The session's
-  library is `LeHandle::cell_logic` (Tcl `schematic_read_liberty`), counted by
+  library is `LeHandle::cell_logic` (Tcl `read_liberty`, whole or with `-symbols`; both go through `understand`), counted by
   `cell_logic_version`.
 - `pick.*`: what of a `Scene` is at a point or in a rectangle, and the netlist
   objects it stands for (`SchematicObject`, a selection entry), by

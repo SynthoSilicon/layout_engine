@@ -71,6 +71,8 @@ le_shell > show_gui
   bundle.
 - [docs/TCL_COMMANDS.md](docs/TCL_COMMANDS.md): every Tcl command, by
   section.
+- [docs/LIBERTY.md](docs/LIBERTY.md): Liberty libraries, their objects and
+  messages.
 - [docs/EXTENSION_SDK.md](docs/EXTENSION_SDK.md): writing extensions, and
   the API changelog.
 - [docs/SCHEMA.md](docs/SCHEMA.md): the syntax of `schema.py` and

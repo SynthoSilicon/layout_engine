@@ -28,6 +28,9 @@ _CONSTRAINT = re.compile(r"^(>=|<=|==|!=|>|<)?\s*(\d+(?:\.\d+){0,2})$")
 class ManifestError(Exception):
     pass
 
+# Extensions whose classes and commands are Layout Engine's own now.
+BUILT_IN = {"liberty"}
+
 
 def parse_version(text: str) -> Tuple[int, int, int]:
     match = _VERSION.match(text)
@@ -195,6 +198,14 @@ def check_and_order(manifests: List[Manifest], layout_engine_version: str, exten
     ties broken by name). Reports every problem at once.
     """
     problems: List[str] = []
+    for m in manifests:
+        if m.name in BUILT_IN:
+            problems.append(f"extension {m.name} is now part of Layout Engine: remove it from the project")
+        for dependency in sorted(BUILT_IN & m.dependencies.keys()):
+            problems.append(f"{m.name} depends on {dependency}, which is now part of Layout Engine: remove it from its {MANIFEST_NAME}")
+    if problems:
+        raise ManifestError("\n".join(problems))
+
     by_name: Dict[str, Manifest] = {}
     prefixes: Dict[str, str] = {}
     for m in manifests:

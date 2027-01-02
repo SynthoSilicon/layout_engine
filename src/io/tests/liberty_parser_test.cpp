@@ -266,6 +266,8 @@ TEST(LibertyParser, NumberLists)
     EXPECT_FALSE(parse_numbers("1, x, 3", d));
     EXPECT_EQ(d.size(), 1u);
     EXPECT_FALSE(parse_numbers("1x", d));
+    EXPECT_FALSE(parse_numbers("1, nan", d));
+    EXPECT_FALSE(parse_numbers("-inf", d));
 }
 
 TEST(LibertyParser, ValueNumbers)
@@ -274,6 +276,8 @@ TEST(LibertyParser, ValueNumbers)
     EXPECT_EQ((Value{" -2e-3 "}.number()), -2e-3);
     EXPECT_FALSE((Value{"1ns"}.number()).has_value());
     EXPECT_FALSE((Value{""}.number()).has_value());
+    EXPECT_FALSE((Value{"nan"}.number()).has_value());
+    EXPECT_FALSE((Value{"infinity"}.number()).has_value());
 }
 
 TEST(LibertyParser, MissingFile)

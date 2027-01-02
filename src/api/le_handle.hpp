@@ -12,6 +12,7 @@
 #include "../editing/editing.hpp"
 #include "../pipelines/pipeline_options.hpp"
 #include "../pipelines/view_style.hpp"
+#include "../liberty/compiled.hpp"
 #include "../schematic/cell_logic.hpp"
 #include "../schematic/collapse.hpp"
 #include "../schematic/contents.hpp"
@@ -1547,6 +1548,12 @@ struct LeHandle
             return placement_type_values_;
         }
 
+        // The loaded Liberty libraries, compiled: again only after the change
+        // log has an entry of one of their classes, and then only the
+        // libraries it can be about. Immutable, so one held stays as it is.
+        // Read under a shared lock, so it has a mutex of its own.
+        std::shared_ptr<const le::liberty::CompiledLibraries> liberty_libraries() const;
+
         // The connectivity of `top` with `options`' leaf Designs, built on
         // first use, then patched from the change log as each write ends
         // and when read, and rebuilt when a patch can't follow a change.
@@ -1802,6 +1809,13 @@ struct LeHandle
         mutable std::mutex placement_type_values_mutex_;
         mutable std::vector<std::string> placement_type_values_;
         mutable uint64_t placement_type_values_version_ = std::numeric_limits<uint64_t>::max();
+
+        mutable std::mutex liberty_mutex_;
+        mutable std::shared_ptr<const le::liberty::CompiledLibraries> liberty_;
+        // What liberty_ was compiled from: Root::serial() and the change-log
+        // sequence it is current at.
+        mutable uint64_t liberty_serial_ = 0;
+        mutable uint64_t liberty_sequence_ = 0;
 
         struct ConnectivityEntry
         {

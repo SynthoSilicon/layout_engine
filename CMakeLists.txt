@@ -807,6 +807,17 @@ set(LE_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts" CACHE PATH
     "Directory of bundled fonts default_blend2d_font_face() (pipelines.cpp) loads from")
 target_compile_definitions(pipelines PRIVATE LE_FONT_DIR="${LE_FONT_DIR}")
 
+# --- liberty: Liberty libraries as database objects, and compiled for
+# timing. ---
+add_library(liberty STATIC src/liberty/builder.cpp src/liberty/compiled.cpp src/liberty/report.cpp src/liberty/units.cpp)
+# Its headers are included as "liberty/...".
+target_include_directories(liberty PUBLIC src)
+target_link_libraries(liberty PUBLIC database io PRIVATE TBB::tbb)
+# Small synthetic libraries, for its tests and extensions': their CMake files
+# read the property, their Tcl tests get it in the environment.
+set(LE_LIBERTY_TEST_DATA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/liberty/tests/data)
+set_property(TARGET liberty PROPERTY LE_LIBERTY_TEST_DATA_DIR ${LE_LIBERTY_TEST_DATA_DIR})
+
 # --- schematic: what a schematic view shows of a netlist, and its placement
 # and wiring on a grid. ---
 add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/contents.cpp src/schematic/scene.cpp
@@ -814,7 +825,7 @@ add_library(schematic STATIC src/schematic/grid_layout.cpp src/schematic/content
     src/schematic/cell_logic.cpp src/schematic/symbol_drawing.cpp src/schematic/bit_names.cpp src/schematic/collapse.cpp)
 # Its headers are included as "schematic/...".
 target_include_directories(schematic PUBLIC src)
-target_link_libraries(schematic PUBLIC database PRIVATE io)
+target_link_libraries(schematic PUBLIC database PRIVATE io liberty)
 
 # --- io: every file format - LEF/DEF readers and writers, the
 # SystemVerilog/Verilog netlist+RTL reader (slang), and the native
@@ -851,14 +862,14 @@ target_link_libraries(io
 # (le_handle.hpp) stays out of both public headers. ---
 add_library(api STATIC src/api/renderer.cpp
     src/api/api.cpp src/api/input.cpp src/api/selection.cpp src/api/session.cpp src/api/settings.cpp
-    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/global_route_ops.cpp src/api/spef_ops.cpp src/api/extension.cpp src/api/views.cpp
+    src/api/view_options.cpp src/api/edit_ops.cpp src/api/report_ops.cpp src/api/parasitics_ops.cpp src/api/global_route_ops.cpp src/api/spef_ops.cpp src/api/liberty_ops.cpp src/api/extension.cpp src/api/views.cpp
     src/api/object_tokens.cpp ${LE_API_SOURCES})
 # Both headers include "generated/api/..." themselves, so their consumers
 # need the build tree's root on their include path (and the codegen step)
 # too; views.hpp's types are the database's and geometry's.
 target_include_directories(api PUBLIC src/api ${PROJECT_BINARY_DIR})
 add_dependencies(api le_codegen)
-target_link_libraries(api PUBLIC database geometry schematic PRIVATE editing pipelines io)
+target_link_libraries(api PUBLIC database geometry schematic liberty PRIVATE editing pipelines io)
 # extension.cpp implements the extension SDK (src/extension/le/extension.hpp).
 target_include_directories(api PRIVATE src/extension)
 target_compile_definitions(api PRIVATE LE_EXTENSION_API_VERSION=${LE_EXTENSION_API_VERSION})
@@ -1087,6 +1098,16 @@ if(SWIG_FOUND AND TCL_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures/clock_tree.lef
             ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/fixtures/clock_tree.v
+    )
+
+    # Liberty libraries: read_liberty, liberty_report and their objects.
+    add_test(
+        NAME le_tcl_liberty
+        COMMAND ${TCL_TCLSH}
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/tests/liberty_test.tcl
+            $<TARGET_FILE:le_tcl>
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tcl/le_tcl_procs.tcl
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/liberty/tests/data
     )
 
     # write_verilog's arguments, errors and round trip.
@@ -1691,6 +1712,26 @@ add_executable(pipelines_tests
 )
 target_link_libraries(pipelines_tests PRIVATE database geometry pipelines blend2d::blend2d GTest::gtest_main)
 gtest_discover_tests(pipelines_tests)
+
+# --- liberty_tests: libraries read, loaded and compiled, over a session. Its
+# synthetic libraries (LE_LIBERTY_TEST_DATA_DIR) are written by tests/gen/gen_liberty.py. ---
+add_executable(liberty_tests
+    src/liberty/tests/builder_test.cpp
+    src/liberty/tests/ccs_test.cpp
+    src/liberty/tests/interpolate_test.cpp
+    src/liberty/tests/mv_test.cpp
+    src/liberty/tests/noise_test.cpp
+    src/liberty/tests/ocv_test.cpp
+    src/liberty/tests/parser_test.cpp
+    src/liberty/tests/sequential_test.cpp
+    src/liberty/tests/store_test.cpp
+    src/liberty/tests/units_test.cpp
+)
+target_link_libraries(liberty_tests PRIVATE le::extension_sdk TBB::tbb GTest::gtest_main)
+target_compile_definitions(liberty_tests PRIVATE LIBERTY_TEST_DATA_DIR="${LE_LIBERTY_TEST_DATA_DIR}")
+gtest_discover_tests(liberty_tests)
+add_test(NAME liberty_generated_libraries
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/src/liberty/tests/gen/gen_liberty.py --check ${LE_LIBERTY_TEST_DATA_DIR})
 
 add_executable(schematic_tests
     src/schematic/tests/grid_layout_test.cpp
