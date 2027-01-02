@@ -675,6 +675,48 @@ TEST(LibertyCompiled, MoreChangesThanTheLogHoldsAreSeen)
     EXPECT_DOUBLE_EQ(f.compiled()->library("t")->data().nom_voltage, 0.65);
 }
 
+TEST(LibertyCompiled, AnArcsModeIsAnIndexIntoItsCells)
+{
+    le::Session session;
+    create(session, build(library(R"(
+  cell (B) {
+    mode_definition (test) { mode_value (off) { when : "!A"; } mode_value (on) { when : "A"; } }
+    mode_definition (rw) { mode_value (read) { } }
+    pin (A) { direction : input; }
+    pin (Z) { direction : output;
+      timing () { related_pin : "A"; }
+      timing () { related_pin : "A"; mode (test, on); }
+      timing () { related_pin : "A"; mode (rw, read); }
+      timing () { related_pin : "A"; mode (rw, write); }
+    }
+  })")));
+    const auto before = session.read().liberty_libraries();
+    const le::liberty::CompiledCell &b = *before->library("t")->cell("B");
+    ASSERT_EQ(b.modes.size(), 2u);
+    EXPECT_EQ(b.modes[0].name, "test");
+    EXPECT_EQ(b.modes[0].values, (std::vector<le::liberty::CompiledMode::Value>{{"off", "!A"}, {"on", "A"}}));
+    EXPECT_EQ(b.modes[1].values, (std::vector<le::liberty::CompiledMode::Value>{{"read", ""}, {"write", ""}}));
+    std::vector<std::pair<int, int>> modes;
+    for (const le::liberty::CompiledArc &arc : b.arcs)
+        modes.emplace_back(arc.mode, arc.mode_value);
+    EXPECT_EQ(modes, (std::vector<std::pair<int, int>>{{-1, -1}, {0, 1}, {1, 0}, {1, 1}}));
+
+    // A condition edited in place, and a mode deleted.
+    {
+        le::WriteView view = session.write();
+        const le::LibertyCellId cell = view.root().get_liberty_library_cells(view.root().get_liberty_library_ids()[0])[0];
+        const std::vector<le::LibertyModeId> ids = view.root().get_liberty_cell_modes(cell);
+        ASSERT_EQ(ids.size(), 2u);
+        ASSERT_TRUE(view.update_liberty_mode(ids[0], {.whens = std::vector<std::string>{"A", "!A"}}));
+        ASSERT_TRUE(view.delete_liberty_mode(ids[1]));
+    }
+    const auto after = session.read().liberty_libraries();
+    const le::liberty::CompiledCell &c = *after->library("t")->cell("B");
+    ASSERT_EQ(c.modes.size(), 1u);
+    EXPECT_EQ(c.modes[0].values[0].when, "A");
+    EXPECT_EQ(c.arcs[2].mode, -1);
+}
+
 // Changes of anything else leave them as they are.
 TEST(LibertyCompiled, OtherEditsDoNotCompileThemAgain)
 {

@@ -595,7 +595,7 @@ namespace le::liberty
                     if (name == "mode_value")
                     {
                         ModeSpec &mode = cell_.modes.back();
-                        mode.data.values.push_back(arg0);
+                        mode.data.values.push_back(trim(arg0));
                         mode.data.whens.emplace_back();
                         mode.data.sdf_conds.emplace_back();
                         mode.lines.push_back(loc.line);
@@ -945,7 +945,7 @@ namespace le::liberty
                 if (name == "mode_definition")
                 {
                     ModeSpec mode;
-                    mode.data.name = arg0;
+                    mode.data.name = trim(arg0);
                     cell_.modes.push_back(std::move(mode));
                     return Ctx::mode_definition;
                 }
@@ -2453,6 +2453,24 @@ namespace le::liberty
                 }
             }
 
+            // Gives the cell a mode that a timing group names, where no
+            // mode_definition has it: without a condition.
+            void define_mode(const std::string &group, const std::string &value)
+            {
+                std::vector<LibertyModeData> &modes = cell_.build.modes;
+                auto mode = std::ranges::find(modes, group, &LibertyModeData::name);
+                if (mode == modes.end())
+                {
+                    mode = modes.insert(modes.end(), LibertyModeData{});
+                    mode->name = group;
+                }
+                if (std::ranges::find(mode->values, value) != mode->values.end())
+                    return;
+                mode->values.push_back(value);
+                mode->whens.emplace_back();
+                mode->sdf_conds.emplace_back();
+            }
+
             // timing_sense, when the library leaves it out of a
             // combinational arc, from the pin's function.
             void infer_senses()
@@ -2594,9 +2612,17 @@ namespace le::liberty
                     }
                     else if (a.name == "mode")
                     {
-                        base.data.mode_name = trim(a.values[0]);
-                        if (a.values.size() > 1)
-                            base.data.mode_value = trim(a.values[1]);
+                        const std::string group = trim(v), value = a.values.size() == 2 ? trim(a.values[1]) : std::string();
+                        if (group.empty() || value.empty())
+                            error(bad_value_id, a.line, "mode needs the name of a mode_definition and of one of its values");
+                        else if (!base.data.mode_name.empty() && (base.data.mode_name != group || base.data.mode_value != value))
+                            error(bad_value_id, a.line, std::format("the timing group has two modes, {} {} and {} {}", base.data.mode_name, base.data.mode_value, group, value));
+                        else
+                        {
+                            base.data.mode_name = group;
+                            base.data.mode_value = value;
+                            define_mode(group, value);
+                        }
                     }
                     else
                         unsupported("timing", a.name);

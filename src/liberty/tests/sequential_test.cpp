@@ -314,6 +314,38 @@ TEST(LibertySequential, ModeDefinitions)
     EXPECT_EQ(m.arcs.at(0).data.mode_name, "rw");
 }
 
+// A mode that only a timing group names is the cell's too.
+TEST(LibertySequential, ModesThatOnlyArcsName)
+{
+    BuildResult result = build(library(R"x(
+  cell (M) {
+    mode_definition (rw) { mode_value (read) { when : "R"; } }
+    pin (R) { direction : input; }
+    pin (Z) { direction : output;
+      timing () { related_pin : "R"; mode (rw, "read"); }
+      timing () { related_pin : "R"; mode (rw, " write "); }
+      timing () { related_pin : "R"; mode (margin, slow); mode (margin, slow); }
+    }
+  })x"));
+    const CellBuild &m = cell(result, "M");
+    ASSERT_EQ(m.modes.size(), 2u);
+    EXPECT_EQ(m.modes[0].values, (std::vector<std::string>{"read", "write"}));
+    EXPECT_EQ(m.modes[0].whens, (std::vector<std::string>{"R", ""}));
+    EXPECT_EQ(m.modes[0].sdf_conds, (std::vector<std::string>{"", ""}));
+    EXPECT_EQ(m.modes[1].name, "margin");
+    EXPECT_EQ(m.modes[1].values, (std::vector<std::string>{"slow"}));
+}
+
+TEST(LibertySequential, BadModes)
+{
+    for (const char *mode : {"mode (rw);", "mode (rw, \"\");", "mode (rw, a, b);", "mode (rw, a); mode (rw, b);", "mode (rw, a); mode (other, a);"})
+    {
+        const BuildResult result = le::liberty::build_text(library(std::format("cell (M) {{ pin (R) {{ direction : input; }} pin (Z) {{ direction : output; "
+                                                                               "timing () {{ related_pin : \"R\"; {} }} }} }}", mode)), "t.lib");
+        EXPECT_EQ(error_ids(result), (std::vector<std::string>{"LIB-012"})) << mode;
+    }
+}
+
 // timing_sense left out of a combinational arc comes from the function;
 // a sense the library gives is kept.
 TEST(LibertySequential, InferredUnateness)

@@ -83,6 +83,11 @@ are checked once the cell (or, for voltages, the library) ends. Compiled:
 cells of `mv_cells()` (level shifters, isolation, header switch, retention,
 always-on, back-bias) on two supplies.
 
+Modes: `CompiledCell::modes` has a cell's `mode_definition` groups, and an arc's
+`mode` and `mode_value` are indices into them (-1: an arc of every mode). The
+builder adds the modes that only an arc names (`define_mode`). Arcs can differ in
+nothing but their mode, so whatever matches arcs between cells has to compare it.
+
 Functions and sequentials: the expressions are
 `src/io`'s `Function`. The builder checks every
 expression's names once the cell is complete, expands banks to one
