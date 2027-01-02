@@ -20,8 +20,9 @@ User documentation, with every class and message: `docs/LIBERTY.md`.
   them: delete a half-made library by hand.
 - `compiled.*`: the immutable `CompiledLibraries` that timing reads, from
   `Read/WriteView::liberty_libraries`. `LeHandle::liberty_libraries` keeps it by
-  `Root::serial()` and the change log's sequence, and keeps each library that
-  nothing in the log can be about. Read tables through
+  `Root::serial()` and the change log's sequence: the same object while no
+  library class changed, however much else did (`ChangeLog::changed_since`).
+  After one changed it keeps each library that nothing in the log can be about. Read tables through
   `CompiledTable::lookup(TableArgs)`, which follows the template's index order.
   A new compiled field goes into its `operator==`, which the saved-value check
   uses (defaulted but for `CompiledPin` and `CompiledLibrary`).

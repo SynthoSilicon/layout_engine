@@ -806,14 +806,18 @@ std::shared_ptr<const le::liberty::CompiledLibraries> LeHandle::liberty_librarie
     // deleted on its own. A whole library read or deleted leaves the others
     // as they were; objects made many at a time don't say whose they are, but
     // compile() sees a library that grew.
-    bool changed = !liberty_ || liberty_serial_ != root.serial() || !log.covers(liberty_sequence_);
-    bool everything = changed;
-    if (!changed)
+    bool everything = !liberty_ || liberty_serial_ != root.serial();
+    bool changed = everything;
+    // Asked by class, not by whether the log covers them: a large edit of
+    // the netlist passes its capacity and leaves the libraries as they are.
+    for (std::size_t klass = 0; !changed && klass < std::size_t(le::ChangeKlass::None); ++klass)
+        changed = le::liberty::is_library_class(le::ChangeKlass(klass)) && log.changed_since(le::ChangeKlass(klass), liberty_sequence_);
+    everything = everything || (changed && !log.covers(liberty_sequence_));
+    if (changed && !everything)
         log.for_each_since(liberty_sequence_, [&](const le::ChangeLogEntry &change)
                            {
             if (!le::liberty::is_library_class(change.klass))
                 return;
-            changed = true;
             const bool whole = change.klass == le::ChangeKlass::LibertyLibrary && (change.op == le::ChangeOp::CREATE || change.op == le::ChangeOp::DELETE);
             const bool gone = change.op == le::ChangeOp::DELETE && !le::liberty::is_loaded(root, change.parent);
             everything = everything || !(whole || gone || change.op == le::ChangeOp::BULK); });
